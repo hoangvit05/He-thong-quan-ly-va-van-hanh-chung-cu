@@ -1,6 +1,7 @@
+import { ScreenScroll } from '../components/ScreenScroll';
 // Phụ trách: Thuần — chỉ nghiệm thu phiếu của mình đã COMPLETED.
 import React, { useState } from 'react';
-import { Modal, ScrollView, Text, View } from 'react-native';
+import { Modal, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { Ticket } from '../api/maintenance';
@@ -10,7 +11,7 @@ import { TicketList, TicketSummary } from '../components/MaintenanceUI';
 import { Action, ErrorBox, Field, Loading, s } from '../components/ResidentUI';
 
 function RatingForm({ id, close, done }: { id: number; close: () => void; done: (ticket: Ticket) => void }) {
-  const detail = useResource<Ticket>(API_ENDPOINTS.TICKETS.DETAIL(id));
+  const detail = useResource<Ticket>(API_ENDPOINTS.TICKETS.DETAIL(id), 15000);
   const request = useSubmit<Ticket>();
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
@@ -26,7 +27,7 @@ function RatingForm({ id, close, done }: { id: number; close: () => void; done: 
     if (ticket) done(ticket);
   }
   return <Modal visible animationType="slide" onRequestClose={close}><SafeAreaView style={s.page}>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
+    <ScreenScroll keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
       <Action secondary title="Đóng nghiệm thu" onPress={close} />
       {detail.loading && <Loading />}
       <ErrorBox message={detail.error} retry={() => { void detail.reload(); }} />
@@ -45,7 +46,7 @@ function RatingForm({ id, close, done }: { id: number; close: () => void; done: 
           <Action title={request.pending ? 'Đang gửi đánh giá...' : 'Gửi đánh giá và đóng phiếu'} disabled={request.pending} onPress={() => { void send(); }} />
         </>}
       </>}
-    </ScrollView>
+    </ScreenScroll>
   </SafeAreaView></Modal>;
 }
 export function RatingScreen() {

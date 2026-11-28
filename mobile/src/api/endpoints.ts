@@ -44,6 +44,7 @@ export const API_ENDPOINTS = {
   },
 
   // 5. Phân hệ Thông báo & Push Notification (Phụ trách: Đặng Hoàng)
+  MEDIA: { SIGNATURE: '/api/media/signature', CONFIRM: '/api/media/confirm' },
   NOTIFICATIONS: {
     CREATE: '/api/notifications',
     LIST: '/api/notifications',

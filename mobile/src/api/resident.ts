@@ -50,6 +50,18 @@ export function validatePassword(current: string, next: string, confirm: string)
   return null;
 }
 export function validMonth(value: string) { return value === '' || /^\d{4}-(0[1-9]|1[0-2])$/.test(value); }
+// Accept month-first/year-first input and whitespace without changing text while the IME is composing.
+export function normalizeMonth(value: string): string | null {
+  const text = value.trim();
+  if (!text) return '';
+  const yearFirst = /^(\d{4})(?:\s*[-/]\s*|\s+)(\d{1,2})$/.exec(text);
+  const monthFirst = /^(\d{1,2})(?:\s*[-/]\s*|\s+)(\d{4})$/.exec(text);
+  if (!yearFirst && !monthFirst) return null;
+  const year = yearFirst ? yearFirst[1] : monthFirst![2];
+  const month = yearFirst ? yearFirst[2] : monthFirst![1];
+  const result = year + '-' + month.padStart(2, '0');
+  return validMonth(result) ? result : null;
+}
 export function money(value: string | number) {
   const amount = Number(value);
   return Number.isFinite(amount) ? amount.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' ₫' : '—';

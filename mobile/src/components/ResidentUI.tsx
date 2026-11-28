@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, TextInputProps, View } from 'react-native';
 
 export const colors = { ink: '#17323B', muted: '#536B73', brand: '#126B60', background: '#F3F7F6', border: '#CFDDDA', danger: '#AA3030' };
@@ -10,9 +10,22 @@ export function Action({ title, onPress, disabled = false, secondary = false }: 
     <Text style={[s.buttonText, secondary && { color: colors.brand }]}>{title}</Text>
   </Pressable>;
 }
-export function Field({ label, ...props }: TextInputProps & { label: string }) {
+export function Field({ label, multiline, style, ...props }: TextInputProps & { label: string }) {
   return <View style={s.field}><Text style={s.label}>{label}</Text>
-    <TextInput accessibilityLabel={label} placeholderTextColor={colors.muted} style={s.input} {...props} /></View>;
+    <TextInput accessibilityLabel={label} placeholderTextColor={colors.muted}
+      multiline={multiline} scrollEnabled={multiline ? false : undefined}
+      textAlignVertical={multiline ? "top" : "center"}
+      style={[s.input, multiline && { minHeight: 120 }, style]} {...props} /></View>;
+}
+// Keep passwords byte-for-byte as entered; never remove accents or trim them.
+export function PasswordField({ label, ...props }: TextInputProps & { label: string }) {
+  const [visible, setVisible] = useState(false);
+  return <View style={s.field}>
+    <Field label={label} {...props} autoCapitalize="none" autoCorrect={false} spellCheck={false}
+      secureTextEntry={!visible} />
+    <Action secondary title={(visible ? 'Ẩn: ' : 'Hiện: ') + label}
+      disabled={props.editable === false} onPress={() => setVisible(value => !value)} />
+  </View>;
 }
 export function ErrorBox({ message, retry }: { message: string; retry?: () => void }) {
   if (!message) return null;

@@ -1,5 +1,6 @@
+import { ScreenScroll } from './ScreenScroll';
 import React, { useState } from 'react';
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import { RefreshControl, Text, View } from 'react-native';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { Ticket, statusLabel } from '../api/maintenance';
 import { dateLabel } from '../api/resident';
@@ -29,8 +30,8 @@ export function TicketList({ title, status, empty, choose, action }: {
 }) {
   const [page, setPage] = useState(1);
   const resource = useResource<Ticket[]>(API_ENDPOINTS.TICKETS.MY_TICKETS + '?page=' + page + '&limit=10' +
-    (status ? '&status=' + encodeURIComponent(status) : ''));
-  return <ScrollView contentContainerStyle={s.content}
+    (status ? '&status=' + encodeURIComponent(status) : ''), 15000);
+  return <ScreenScroll contentContainerStyle={s.content}
     refreshControl={<RefreshControl refreshing={resource.loading} onRefresh={() => { void resource.reload(); }} />}>
     <Text style={s.title}>{title}</Text>
     <Action secondary title="Tải lại danh sách" disabled={resource.loading} onPress={() => { void resource.reload(); }} />
@@ -42,5 +43,5 @@ export function TicketList({ title, status, empty, choose, action }: {
       <Action title={action + ' #' + ticket.id} onPress={() => choose(ticket)} />
     </View>)}
     <Pager page={page} totalPages={resource.pagination?.totalPages ?? page} loading={resource.loading} change={setPage} />
-  </ScrollView>;
+  </ScreenScroll>;
 }

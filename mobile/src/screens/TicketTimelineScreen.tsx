@@ -1,6 +1,7 @@
+import { ScreenScroll } from '../components/ScreenScroll';
 // Phụ trách: Thuần — trạng thái hiện tại từ server, không suy diễn lịch sử chuyển trạng thái.
 import React, { useState } from 'react';
-import { Modal, ScrollView, Text, View } from 'react-native';
+import { Modal, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { Ticket, ticketSteps } from '../api/maintenance';
@@ -10,10 +11,10 @@ import { TicketList, TicketSummary } from '../components/MaintenanceUI';
 import { Action, ErrorBox, Loading, Row, s } from '../components/ResidentUI';
 
 function TicketDetail({ id, close }: { id: number; close: () => void }) {
-  const resource = useResource<Ticket>(API_ENDPOINTS.TICKETS.DETAIL(id));
+  const resource = useResource<Ticket>(API_ENDPOINTS.TICKETS.DETAIL(id), 15000);
   const ticket = resource.data;
   return <Modal visible animationType="slide" onRequestClose={close}><SafeAreaView style={s.page}>
-    <ScrollView contentContainerStyle={s.content}>
+    <ScreenScroll contentContainerStyle={s.content}>
       <Action secondary title="Đóng chi tiết phiếu" onPress={close} />
       <Action secondary title="Cập nhật tiến độ" disabled={resource.loading} onPress={() => { void resource.reload(); }} />
       {resource.loading && <Loading />}
@@ -24,7 +25,7 @@ function TicketDetail({ id, close }: { id: number; close: () => void }) {
           {ticket.technician?.phone && <Row label="Điện thoại thợ" value={ticket.technician.phone} />}
           <Row label="Cập nhật gần nhất" value={dateLabel(ticket.updatedAt)} />
         </View>
-        <View style={s.card}><Text style={s.subtitle}>Tiến độ xử lý</Text>
+        <View style={s.card}><Text style={s.subtitle}>Tiến độ xử lý</Text><Text style={s.muted}>Tự cập nhật mỗi 15 giây khi màn hình đang mở.</Text>
           {ticketSteps.map(step => <Text key={step.status} style={ticket.status === step.status ? s.subtitle : s.muted}>
             {step.label}{ticket.status === step.status ? ' — Hiện tại' : ''}
           </Text>)}
@@ -34,7 +35,7 @@ function TicketDetail({ id, close }: { id: number; close: () => void }) {
         {ticket.rating != null && <View style={s.card}><Row label="Đánh giá" value={ticket.rating + '/5 sao'} />
           {ticket.ratingComment && <Text style={s.muted}>{ticket.ratingComment}</Text>}</View>}
       </>}
-    </ScrollView>
+    </ScreenScroll>
   </SafeAreaView></Modal>;
 }
 export function TicketTimelineScreen() {
