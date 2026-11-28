@@ -15,13 +15,54 @@ const storage = {
   setItem: async (key, value) => { memory.set(key, value); },
   removeItem: async key => { memory.delete(key); },
 };
+
+const appStateListeners = new Set();
+const appState = { currentState: 'active', addEventListener: (event, handler) => {
+  appStateListeners.add(handler); return { remove: () => appStateListeners.delete(handler) };
+} };
+async function setAppState(state) { await act(async () => { appState.currentState = state; for (const handler of appStateListeners) handler(state); }); }
+let pickerResult = { canceled: true, assets: null };
+let cameraGranted = true;
+let pickerOptions;
+const picker = {
+  MediaTypeOptions: { All: 'All', Images: 'Images' },
+  requestCameraPermissionsAsync: async () => ({ granted: cameraGranted }),
+  launchCameraAsync: async options => { pickerOptions = options; return pickerResult; },
+  launchImageLibraryAsync: async options => { pickerOptions = options; return pickerResult; },
+};
+let fileInfo = { exists: true, isDirectory: false, size: 1024 };
+const sockets = [];
+function createSocket(url, options) {
+  const events = new Map();
+  const socket = { url, options, events, connects: 0, disconnected: false,
+    on(name, handler) { events.set(name, handler); return socket; },
+    connect() { socket.connects++; return socket; },
+    disconnect() { socket.disconnected = true; return socket; },
+    removeAllListeners() { events.clear(); return socket; },
+    fire(name, ...args) { events.get(name)?.(...args); },
+  };
+  sockets.push(socket); return socket;
+}
+const OriginalFormData = global.FormData;
+class NativeFormData {
+  constructor() { this.parts = []; }
+  append(name, value) { this.parts.push([name, value]); }
+  getParts() { return this.parts; }
+  toString() { return '[object FormData]'; }
+}
+
 const native = { Platform: { OS: 'android', select: values => values.android ?? values.default },
   StyleSheet: { create: styles => styles } };
 for (const name of ['View', 'Text', 'TextInput', 'Pressable', 'ScrollView', 'RefreshControl',
   'ActivityIndicator', 'KeyboardAvoidingView', 'Image', 'Modal']) native[name] = name;
+native.AppState = appState;
 const load = Module._load;
 Module._load = function(name, ...args) {
   if (name === 'react-native') return native;
+  if (name === '@expo/vector-icons/Ionicons') return 'Ionicons';
+  if (name === 'expo-image-picker') return picker;
+  if (name === 'expo-file-system') return { getInfoAsync: async () => fileInfo };
+  if (name === 'socket.io-client') return { io: createSocket };
   if (name === '@react-native-async-storage/async-storage') return storage;
   if (name === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView', SafeAreaProvider: React.Fragment };
   if (name === '@react-navigation/native') return {
@@ -634,4 +675,289 @@ test('maintenance input limits match backend contracts, including no Base64 feed
   assert.ok(validateFeedback('abc', '1234'));
   assert.ok(validateFeedback('abc', 'a'.repeat(2001)));
   assert.ok(validateFeedback('abc', 'data:image/png;base64,aaaa'));
+});
+
+const { validateAttachment, pickAttachment, uploadAttachment, uploadClient, mediaLimits } = require('../src/api/media.ts');
+const { useNotificationUpdates } = require('../src/api/useNotificationUpdates.ts');
+const photo = { uri: 'file:///photo.jpg', name: 'attachment.jpg', kind: 'image', format: 'jpg', mimeType: 'image/jpeg', bytes: 1024 };
+const signature = { cloudName: 'demo-cloud', apiKey: 'public-key', timestamp: 12345, signature: 'test-signature',
+  folder: 'apartment/tickets', publicId: 'tickets_u1_test', resourceType: 'image', deliveryType: 'authenticated',
+  uploadUrl: 'https://api.cloudinary.com/v1_1/demo-cloud/image/upload', allowedFormats: ['jpg', 'jpeg', 'png', 'webp'],
+  maxFileSize: mediaLimits.image, tags: 'apartment,tickets,u_1', context: 'uploaded_by=1|purpose=tickets', intentToken: 'test-intent' };
+const confirmedPhoto = { publicId: 'apartment/tickets/tickets_u1_test',
+  secureUrl: 'https://res.cloudinary.com/demo-cloud/image/authenticated/v1/apartment/tickets/tickets_u1_test.jpg',
+  resourceType: 'image', format: 'jpg', bytes: 1024, purpose: 'tickets' };
+let cloudCalls = [];
+function mediaAdapters(overrides = {}) {
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, { ...signature, ...overrides.signature });
+    if (config.url === '/api/media/confirm') return ok(config, { ...confirmedPhoto, ...overrides.confirmed });
+    if (config.url === '/api/tickets') return ok(config, ticketFixture);
+    throw Error('Unexpected request '+config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, statusText: 'OK', headers: {}, data: {
+      public_id: confirmedPhoto.publicId, resource_type: 'image', ...overrides.uploaded,
+    } };
+  };
+}
+beforeEach(() => {
+  appState.currentState = 'active'; sockets.length = 0; pickerResult = { canceled: true, assets: null };
+  cameraGranted = true; pickerOptions = null; fileInfo = { exists: true, isDirectory: false, size: 1024 };
+  cloudCalls = []; global.FormData = NativeFormData;
+});
+afterEach(() => { global.FormData = OriginalFormData; });
+
+test('attachment policy accepts exact limits and rejects oversize, unsupported and unsafe files', () => {
+  validateAttachment({ ...photo, bytes: mediaLimits.image });
+  validateAttachment({ ...photo, kind: 'video', format: 'mp4', mimeType: 'video/mp4', bytes: mediaLimits.video });
+  for (const invalid of [{ bytes: 0 }, { bytes: NaN }, { bytes: mediaLimits.image + 1 }, { uri: 'data:image/jpeg;base64,aaaa' },
+    { uri: 'https://example.com/photo.jpg' }, { format: 'heic', mimeType: 'image/heic' }, { mimeType: 'video/mp4' }]) {
+    assert.throws(() => validateAttachment({ ...photo, ...invalid }));
+  }
+  assert.throws(() => validateAttachment({ ...photo, kind: 'video', format: 'mov', mimeType: 'video/quicktime', bytes: mediaLimits.video + 1 }));
+});
+
+test('picker handles cancellation, camera denial and filesystem size fallback without Base64', async () => {
+  assert.equal(await pickAttachment(), null);
+  cameraGranted = false;
+  await assert.rejects(pickAttachment(true), /quyền camera/);
+  cameraGranted = true;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileName: null }] };
+  const picked = await pickAttachment(true);
+  assert.equal(picked.bytes, 1024); assert.equal(picked.format, 'jpg');
+  assert.equal(pickerOptions.base64, false); assert.equal(pickerOptions.exif, false);
+  assert.equal(pickerOptions.mediaTypes, 'Images');
+  fileInfo = { exists: false };
+  await assert.rejects(pickAttachment(), /dung lượng/);
+});
+
+test('picker accepts MP4 and rejects oversized video before any network request', async () => {
+  pickerResult = { canceled: false, assets: [{ uri: 'file:///clip.mp4', type: 'video', mimeType: 'video/mp4', fileSize: 100 }] };
+  assert.equal((await pickAttachment()).kind, 'video');
+  pickerResult.assets[0].fileSize = mediaLimits.video + 1;
+  await assert.rejects(pickAttachment(), /20 MB/);
+  assert.equal(calls.length, 0);
+});
+
+test('signed upload sends multipart without resident JWT, then confirms before returning URL', async () => {
+  await setAuthToken('resident-secret'); mediaAdapters();
+  const result = await uploadAttachment(photo, new AbortController().signal);
+  assert.equal(result.secureUrl, confirmedPhoto.secureUrl);
+  assert.deepEqual(calls.map(c => c.url), ['/api/media/signature', '/api/media/confirm']);
+  assert.deepEqual(JSON.parse(calls[0].data), { purpose: 'tickets', resourceType: 'image' });
+  assert.equal(calls[0].headers.get('Authorization'), 'Bearer resident-secret');
+  assert.equal(cloudCalls[0].headers.get('Authorization'), undefined);
+  const parts = new Map(cloudCalls[0].data.getParts());
+  assert.deepEqual(parts.get('file'), { uri: photo.uri, name: photo.name, type: photo.mimeType });
+  assert.equal(parts.get('type'), 'authenticated'); assert.equal(parts.get('overwrite'), 'false');
+  assert.equal(parts.has('intentToken'), false);
+  assert.deepEqual(JSON.parse(calls[1].data), { publicId: confirmedPhoto.publicId, resourceType: 'image', intentToken: signature.intentToken });
+});
+
+test('upload rejects untrusted destinations, public delivery and server limits before sending file', async () => {
+  await setAuthToken('resident');
+  for (const invalid of [{ uploadUrl: 'https://evil.example/upload' }, { deliveryType: 'upload' },
+    { maxFileSize: 10 }, { allowedFormats: ['png'] }, { resourceType: 'video' }]) {
+    mediaAdapters({ signature: invalid });
+    await assert.rejects(uploadAttachment(photo, new AbortController().signal));
+  }
+  assert.equal(cloudCalls.length, 0);
+});
+
+test('upload refuses mismatched asset IDs and unconfirmed URLs', async () => {
+  await setAuthToken('resident'); mediaAdapters({ uploaded: { public_id: 'someone-else' } });
+  await assert.rejects(uploadAttachment(photo, new AbortController().signal), /không khớp/);
+  assert.equal(calls.some(c => c.url === '/api/media/confirm'), false);
+  calls = [];
+  mediaAdapters({ confirmed: { secureUrl: 'https://evil.example/file.jpg' } });
+  await assert.rejects(uploadAttachment(photo, new AbortController().signal), /chưa xác nhận/);
+  assert.equal(calls.some(c => c.url === '/api/tickets'), false);
+});
+
+test('changing session during file transfer prevents confirmation and ticket creation', async () => {
+  await setAuthToken('old'); mediaAdapters();
+  let finish;
+  uploadClient.defaults.adapter = config => new Promise(resolve => {
+    finish = () => resolve({ config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } });
+  });
+  const pending = uploadAttachment(photo, new AbortController().signal);
+  await flush();
+  await setAuthToken('new'); finish();
+  await assert.rejects(pending, /Phiên đăng nhập đã thay đổi/);
+  assert.equal(calls.some(c => c.url === '/api/media/confirm'), false);
+});
+
+test('ticket with selected attachment uses only confirmed URL and blocks double tap across upload', async () => {
+  await setAuthToken('resident'); mediaAdapters();
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  let finish;
+  uploadClient.defaults.adapter = config => new Promise(resolve => { cloudCalls.push(config); finish = () =>
+    resolve({ config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } }); });
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  assert.equal(renderer.root.findAllByType('Image').length, 1);
+  const send = visibleButton('Gửi báo hỏng').props.onPress;
+  await act(async () => { send(); send(); }); await flush();
+  assert.equal(cloudCalls.length, 1);
+  assert.equal(calls.some(c => c.url === '/api/tickets'), false);
+  await act(async () => finish());
+  const post = calls.find(c => c.url === '/api/tickets');
+  assert.equal(JSON.parse(post.data).mediaUrl, confirmedPhoto.secureUrl);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+});
+
+test('upload failure keeps selected file and prevents ticket POST; removing file allows plain ticket', async () => {
+  await setAuthToken('resident'); mediaAdapters();
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  uploadClient.defaults.adapter = async config => fail(config, 503, 'Dịch vụ tệp tạm ngưng.');
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video'); await press('Gửi báo hỏng');
+  assert.match(text(), /Dịch vụ tệp tạm ngưng/);
+  assert.equal(calls.some(c => c.url === '/api/tickets'), false);
+  assert.equal(renderer.root.findAllByType('Image').length, 1);
+  await press('Bỏ tệp đính kèm'); await press('Gửi báo hỏng');
+  assert.equal(JSON.parse(calls.find(c => c.url === '/api/tickets').data).mediaUrl, undefined);
+});
+
+test('resource polling refreshes visible data and pauses in background and on unmount', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let state = 'PENDING';
+  function PollProbe() { const r = useResource('/poll', 15000); return React.createElement('Text', null, r.data?.status || 'loading'); }
+  adapter(config => ok(config, { status: state }));
+  await mount(PollProbe); assert.match(text(), /PENDING/);
+  state = 'COMPLETED'; await act(async () => t.mock.timers.tick(15000)); assert.match(text(), /COMPLETED/);
+  await setAppState('background'); const pausedCount = calls.length;
+  await act(async () => t.mock.timers.tick(45000)); assert.equal(calls.length, pausedCount);
+  await setAppState('active'); assert.equal(calls.length, pausedCount + 1);
+  await act(async () => renderer.unmount()); renderer = null;
+  const unmountedCount = calls.length;
+  await act(async () => t.mock.timers.tick(45000)); assert.equal(calls.length, unmountedCount);
+});
+
+test('poll does not cancel a slow in-flight request or overlap requests', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let finish;
+  adapter(config => new Promise(resolve => { finish = () => resolve(ok(config, { status: 'ASSIGNED' })); }));
+  function PollProbe() { const r = useResource('/slow-poll', 15000); return React.createElement('Text', null, r.data?.status || 'loading'); }
+  await mount(PollProbe);
+  await act(async () => t.mock.timers.tick(45000));
+  assert.equal(calls.length, 1); assert.equal(calls[0].signal.aborted, false);
+  await act(async () => finish()); assert.match(text(), /ASSIGNED/);
+});
+
+test('foreground socket authenticates with JWT, refreshes on events/reconnect and disconnects on logout', async () => {
+  await setAuthToken('resident-secret');
+  let refreshed = 0;
+  function UpdatesProbe() { useNotificationUpdates(() => { refreshed++; }); return null; }
+  await mount(UpdatesProbe);
+  const socket = sockets[0]; assert.ok(socket);
+  assert.deepEqual(socket.options.auth, { token: 'resident-secret' });
+  assert.equal(socket.events.has('notification:new'), true);
+  await act(async () => { socket.fire('connect'); socket.fire('notification:new', { roomId: 999 }); });
+  assert.equal(refreshed, 2);
+  assert.equal(socket.events.has('join'), false);
+  await setAppState('background'); assert.equal(socket.disconnected, true); assert.equal(socket.events.size, 0);
+  await setAppState('active'); assert.equal(sockets.length, 2);
+  await act(async () => { sockets[1].fire('disconnect', 'io server disconnect'); });
+  assert.equal(sockets[1].connects, 2);
+  await act(async () => clearAuthToken());
+  assert.equal(sockets[1].disconnected, true);
+  assert.equal(sockets[1].events.size, 0);
+});
+
+test('notification event reloads authorized API page one instead of rendering untrusted event payload', async () => {
+  await setAuthToken('resident');
+  adapter(config => ok(config, [{ id: 1, title: 'Thông báo thật', content: 'Từ API', createdAt: '2026-11-20', targetRoom: null }], pagination(1, 2)));
+  await mount(NotificationScreen); await press('Trang sau');
+  assert.match(calls.at(-1).url, /page=2/);
+  await act(async () => sockets[0].fire('notification:new', { title: 'Tin không được phép', content: 'payload' }));
+  assert.equal(calls.at(-1).url, '/api/notifications?page=1&limit=20');
+  assert.doesNotMatch(text(), /Tin không được phép/);
+  assert.match(text(), /Thông báo thật/);
+});
+
+test('ticket progress renders all five server states and refreshes without inventing completion', async () => {
+  let status = 'PENDING';
+  adapter(config => ok(config, config.url === '/api/tickets/42'
+    ? { ...ticketFixture, status } : [ticketFixture], pagination()));
+  await mount(TicketTimelineScreen); await press('Xem phiếu #42');
+  for (const [value, label] of [['PENDING', 'Mới gửi'], ['ASSIGNED', 'Đã gán thợ'], ['IN_PROGRESS', 'Đang sửa'], ['COMPLETED', 'Đã sửa xong'], ['CLOSED', 'Đóng phiếu']]) {
+    status = value; await press('Cập nhật tiến độ');
+    assert.ok(text().includes(label + ' — Hiện tại'));
+    assert.equal((text().match(/— Hiện tại/g) || []).length, 1);
+  }
+});
+
+test('month lookup accepts whitespace and month-first notation without rewriting typing', async () => {
+  adapter(config => ok(config, [invoice]));
+  await mount(InvoiceScreen);
+  const label = 'Tháng (YYYY-MM, để trống để xem tất cả)';
+  for (const value of [' 2026 - 11 ', '11 / 2026', '2026 11', '2026/11']) {
+    await input(label, value);
+    assert.equal(renderer.root.findAllByType('TextInput').find(n => n.props.accessibilityLabel === label).props.value, value);
+    await press('Tra cứu');
+    assert.equal(calls.at(-1).url, '/api/invoices/my-invoice?month=2026-11');
+  }
+});
+test('clearing month immediately restores all invoices and explicit reset clears the field', async () => {
+  adapter(config => ok(config, config.url.includes('?month=') ? [invoice] : [invoice, { ...invoice, id: 8, month: '2026-10' }]));
+  await mount(InvoiceScreen);
+  const label = 'Tháng (YYYY-MM, để trống để xem tất cả)';
+  await input(label, '2026-11'); await press('Tra cứu');
+  assert.doesNotMatch(text(), /Tháng 2026-10/);
+  await input(label, '');
+  assert.equal(calls.at(-1).url, '/api/invoices/my-invoice');
+  assert.match(text(), /Tháng 2026-10/);
+  await input(label, '2026-11'); await press('Tra cứu'); await press('Xóa bộ lọc');
+  assert.equal(renderer.root.findAllByType('TextInput')[0].props.value, '');
+  assert.match(text(), /Tháng 2026-10/);
+});
+test('month normalization rejects invalid dates and ambiguous partial input', () => {
+  const { normalizeMonth } = require('../src/api/resident.ts');
+  assert.equal(normalizeMonth('2/2026'), '2026-02');
+  assert.equal(normalizeMonth('  '), '');
+  for (const value of ['2026-13', '2026-00', '2026-1x', '11/27/2026', '202611', '2026-', 'abcd']) {
+    assert.equal(normalizeMonth(value), null, value);
+  }
+});
+test('password visibility preserves English and Vietnamese passwords exactly in change request', async () => {
+  adapter(config => ok(config, config.url.endsWith('change-password') ? null : resident));
+  await mount(ProfileScreen, true); await press('Đổi mật khẩu');
+  const next = '  Mật khẩu English 107!  ';
+  await input('Mật khẩu hiện tại', 'oldpass');
+  await input('Mật khẩu mới (6–100 ký tự)', next);
+  await input('Nhập lại mật khẩu mới', next);
+  await press('Hiện: Mật khẩu mới (6–100 ký tự)');
+  const field = renderer.root.findAllByType('TextInput').find(n => n.props.accessibilityLabel === 'Mật khẩu mới (6–100 ký tự)');
+  assert.equal(field.props.value, next);
+  assert.equal(field.props.secureTextEntry, false);
+  assert.equal(field.props.autoCorrect, false);
+  assert.equal(field.props.autoCapitalize, 'none');
+  await press('Ẩn: Mật khẩu mới (6–100 ký tự)');
+  await press('Lưu mật khẩu mới');
+  assert.deepEqual(JSON.parse(calls.find(c => c.method === 'post').data), {
+    currentPassword: 'oldpass', newPassword: next, confirmPassword: next,
+  });
+});
+test('ticket input preserves Vietnamese composition and English content in submitted payload', async () => {
+  adapter(config => ok(config, { id: 99, isDuplicate: false }));
+  await mount(CreateTicketScreen);
+  for (const value of ['N', 'Nu', 'Nư', 'Nướ', 'Nước']) await input('Danh mục sự cố', value);
+  await input('Tiêu đề (không bắt buộc)', 'Ống nước / Water leak');
+  await input('Mô tả sự cố', 'Nước rò rỉ ở bếp. Please inspect the kitchen pipe.');
+  await press('Gửi báo hỏng');
+  const body = JSON.parse(calls.find(c => c.method === 'post').data);
+  assert.equal(body.category, 'Nước');
+  assert.equal(body.title, 'Ống nước / Water leak');
+  assert.equal(body.description, 'Nước rò rỉ ở bếp. Please inspect the kitchen pipe.');
+});
+test('feedback accepts Vietnamese and English without ASCII conversion', async () => {
+  adapter(config => ok(config, config.method === 'post' ? { id: 99 } : []));
+  await mount(FeedbackScreen);
+  await input('Tiêu đề góp ý', 'Vệ sinh / Cleaning');
+  await input('Nội dung góp ý', 'Đề nghị vệ sinh hành lang. Please clean the hallway.');
+  await press('Gửi góp ý');
+  const body = JSON.parse(calls.find(c => c.method === 'post').data);
+  assert.equal(body.title, 'Vệ sinh / Cleaning');
+  assert.equal(body.content, 'Đề nghị vệ sinh hành lang. Please clean the hallway.');
 });

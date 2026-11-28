@@ -1,6 +1,7 @@
+import { ScreenScroll } from '../components/ScreenScroll';
 // Phụ trách: Thuần — góp ý cá nhân và phản hồi BQL.
 import React, { useState } from 'react';
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import { RefreshControl, Text, View } from 'react-native';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { Feedback, validateFeedback } from '../api/maintenance';
 import { dateLabel } from '../api/resident';
@@ -16,7 +17,7 @@ export function FeedbackScreen() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const request = useSubmit<Feedback>();
-  const list = useResource<Feedback[]>(API_ENDPOINTS.FEEDBACK.MY_FEEDBACK + '?page=' + page + '&limit=10');
+  const list = useResource<Feedback[]>(API_ENDPOINTS.FEEDBACK.MY_FEEDBACK + '?page=' + page + '&limit=10', 30000);
   async function send() {
     const invalid = validateFeedback(title, content);
     setError(invalid); setMessage(''); if (invalid) return;
@@ -28,7 +29,7 @@ export function FeedbackScreen() {
       if (page === 1) void list.reload(); else setPage(1);
     }
   }
-  return <View style={s.page}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}
+  return <View style={s.page}><ScreenScroll keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}
     refreshControl={<RefreshControl refreshing={list.loading} onRefresh={() => { void list.reload(); }} />}>
     <Text style={s.title}>Góp ý của tôi</Text>
     <View style={s.card}>
@@ -53,5 +54,5 @@ export function FeedbackScreen() {
       {feedback.repliedAt && <Row label="Ngày phản hồi" value={dateLabel(feedback.repliedAt)} />}
     </View>)}
     <Pager page={page} totalPages={list.pagination?.totalPages ?? page} loading={list.loading} change={setPage} />
-  </ScrollView></View>;
+  </ScreenScroll></View>;
 }

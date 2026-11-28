@@ -9,6 +9,16 @@
       "android",
       "ios",
       "web"
+    ],
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Cho phép chọn ảnh/video để đính kèm phiếu sự cố.",
+          "cameraPermission": "Cho phép chụp ảnh sự cố để gửi Ban quản lý.",
+          "microphonePermission": false
+        }
+      ]
     ]
   }
 }

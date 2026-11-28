@@ -1,11 +1,12 @@
+import { ScreenScroll } from '../components/ScreenScroll';
 import React, { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { RefreshControl, Text, View } from 'react-native';
 import { useAuth } from '../auth/AuthContext';
 import { apiClient } from '../api/apiClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { Envelope, errorMessage, Resident, unwrap, validatePassword } from '../api/resident';
 import { useResource } from '../api/useResource';
-import { Action, ErrorBox, Field, Loading, Row, s } from '../components/ResidentUI';
+import { Action, ErrorBox, PasswordField, Loading, Row, s } from '../components/ResidentUI';
 
 export function ProfileScreen() {
   const auth = useAuth();
@@ -34,8 +35,7 @@ export function ProfileScreen() {
     finally { pending.current = false; setBusy(false); }
   }
   const user = profile.data;
-  return <KeyboardAvoidingView style={s.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}
+  return <ScreenScroll keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}
       refreshControl={<RefreshControl refreshing={profile.loading} onRefresh={() => { void profile.reload(); }} />}>
       <Text style={s.title}>Căn hộ của tôi</Text>
       <Text style={s.muted}>Thông tin cư dân và quản lý tài khoản</Text>
@@ -55,9 +55,9 @@ export function ProfileScreen() {
       {!!message && <Text accessibilityLiveRegion="polite" style={s.muted}>{message}</Text>}
       <View style={s.card}><Text style={s.subtitle}>Bảo mật tài khoản</Text>
         {changing ? <>
-          <Field label="Mật khẩu hiện tại" value={current} onChangeText={setCurrent} secureTextEntry maxLength={100} editable={!busy} />
-          <Field label="Mật khẩu mới (6–100 ký tự)" value={next} onChangeText={setNext} secureTextEntry maxLength={100} editable={!busy} />
-          <Field label="Nhập lại mật khẩu mới" value={confirm} onChangeText={setConfirm} secureTextEntry maxLength={100} editable={!busy} />
+          <PasswordField label="Mật khẩu hiện tại" value={current} onChangeText={setCurrent} maxLength={100} editable={!busy} />
+          <PasswordField label="Mật khẩu mới (6–100 ký tự)" value={next} onChangeText={setNext} maxLength={100} editable={!busy} />
+          <PasswordField label="Nhập lại mật khẩu mới" value={confirm} onChangeText={setConfirm} maxLength={100} editable={!busy} />
           <ErrorBox message={error} />
           <Action title={busy ? 'Đang lưu…' : 'Lưu mật khẩu mới'} disabled={busy} onPress={() => { void changePassword(); }} />
           <Action secondary title="Hủy" disabled={busy} onPress={() => {
@@ -66,6 +66,6 @@ export function ProfileScreen() {
         </> : <Action secondary title="Đổi mật khẩu" onPress={() => { setChanging(true); setMessage(''); }} />}
         <Action title="Đăng xuất" disabled={busy} onPress={() => { void auth.signOut(); }} />
       </View>
-    </ScrollView>
-  </KeyboardAvoidingView>;
+    </ScreenScroll>
+  ;
 }
