@@ -15,7 +15,7 @@
 | **Backend Modules (Users, Rooms, Notifications, Media)** | **[ĐÃ HOÀN THIỆN]** | Đã hoàn thiện controllers, validators, Socket.IO realtime, Cloudinary upload, kết nối CSDL và test suites | **Việt Hoàng** |
 | **Hạ tầng CI/CD & Testing Sandbox** | **[ĐÃ HOÀN THIỆN]** | GitHub Actions Workflow [`ci.yml`](.github/workflows/ci.yml), Least-Privilege PL/pgSQL Assertions, Safe Teardown | **Hiếu** |
 | **Web Portal Admin & BQL (React + Vite)** | **[ĐANG PHÁT TRIỂN / TÍCH HỢP]** | PR1 (Web Foundation & Auth/RBAC) và PR2 (Residents, Tickets, Billing) đã tích hợp vào main; đang chờ PR3 (Technician, Announcements, Feedback) | **Đăng Hoàng**, **Đức**, **Oanh** |
-| **Mobile App Cư dân (React Native)** | **[ĐÃ TRIỂN KHAI / ĐANG NGHIỆM THU]** | TypeScript, 62/62 tests, 76/76 kiểm tra API demo PASS; Android 44/45 ca ở lượt gần nhất; còn điều tra nhập nhanh/Expo Go ANR, kiểm thử iOS và nghiệp vụ xuyên suốt | **Nguyệt**, **Thuần** |
+| **Mobile App Cư dân (React Native)** | **[ĐÃ TRIỂN KHAI / ĐANG NGHIỆM THU]** | TypeScript, 62/62 tests, 76/76 API demo PASS; Android 38/38 ca bổ sung đạt ở lượt cuối; bundle iOS PASS; còn iOS native, Cloudinary và nghiệm thu ngân hàng | **Nguyệt**, **Thuần** |
 
 ---
 
@@ -395,17 +395,17 @@ Nhóm cần nắm rõ trạng thái thực tế của từng API để không hi
 * **API Dependencies phụ thuộc vào Backend:**
   * `[ĐÃ TRIỂN KHAI]`: `POST /api/auth/login`, `POST /api/auth/change-password`, `GET /api/auth/me` (Việt Hoàng & Hiếu).
   * `[ĐÃ TRIỂN KHAI]`: `GET /api/invoices/my-invoice`, `GET /api/invoices/:id/vietqr` (Hiếu).
-  * `[ĐÃ TRIỂN KHAI]`: `GET /api/notifications` (Việt Hoàng): có xác thực, lọc theo căn hộ và phân trang. Mobile đã tích hợp nhận `notification:new` khi màn hình bảng tin đang mở; API demo đã đạt lọc đúng phòng/phân trang, Android đã mở chi tiết thông báo; còn nghiệm thu phát sự kiện và kết nối lại socket.
+  * `[ĐÃ TRIỂN KHAI]`: `GET /api/notifications` (Việt Hoàng): có xác thực, lọc theo căn hộ và phân trang. **Đã kiểm thử Android với Backend demo: nhận notification:new khi mở bảng tin, đúng căn hộ, khôi phục kết nối sau khóa/mở màn hình và mất mạng.**
 * **Phối hợp liên phân hệ:**
   * `[ĐÃ TRIỂN KHAI MOBILE]`: Phối hợp với **Thuần** để gắn kết các màn hình sự cố và góp ý vào `AppNavigator`.
   * `[ĐÃ TRIỂN KHAI MOBILE]`: Cấu hình Token Request Interceptor trong `apiClient.ts` để mọi cuộc gọi API của Thuần đều tự động có header `Authorization`.
   * Phối hợp với **Hiếu** để hiển thị đúng ảnh VietQR động; hiển thị rõ ràng thông báo: việc quét mã là công cụ hỗ trợ điền thông tin chuyển khoản, không mặc nhiên là bằng chứng đã thanh toán cho đến khi BQL đối soát.
 * **Checklist nghiệm thu & Test bắt buộc:**
   * [x] Cấu hình `mobile/package.json` và cài đặt dependencies để chạy được lệnh `npm start`. **Đã hoàn thành; Metro và ứng dụng chạy trên Android API 34.**
-  * [x] Đăng nhập thành công, lưu token và tự động chuyển từ `AuthScreen` vào `AppNavigator`. **Đã hoàn thành và xác nhận trên Android API 34 với Backend demo: đăng nhập, đổi mật khẩu từ form, đăng xuất/đăng nhập lại và khôi phục phiên sau khi đóng mở app.**
+  * [x] Đăng nhập thành công, lưu token và tự động chuyển từ `AuthScreen` vào `AppNavigator`. **Đã hoàn thành trên Android API 34 với Backend demo: đăng nhập, đổi mật khẩu, đăng xuất/đăng nhập lại, khôi phục phiên; phiên hết hạn khi mở lại app hoặc gọi API đều xóa token và trở về đăng nhập.**
   * [x] Màn hình hồ sơ hiển thị đúng số phòng, diện tích và thông tin cá nhân từ `GET /api/auth/me`. **Đã hoàn thành và đối chiếu trên Android API 34 với Backend demo: căn hộ 107, tầng 1, diện tích 95,5 m².**
-  * [ ] Màn hình hóa đơn hiển thị danh sách các tháng, hiển thị ảnh VietQR quét được qua app ngân hàng. **Đã triển khai; Android API 34 đã kiểm chứng danh sách, 7 cách nhập tháng, tháng sai/rỗng, xóa bộ lọc, cuộn, QR, số dư ba trạng thái và lịch sử thanh toán; chưa kiểm chứng quét QR bằng ứng dụng ngân hàng và đối soát.**
-* **Tiêu chí hoàn thành (DoD):** App Mobile chạy được trên Android Emulator / iOS Simulator, tự động đính kèm JWT token trong request, hiển thị đầy đủ thông tin căn hộ và hóa đơn phí sinh hoạt. **Đã xác nhận Android API 34 với Backend demo; chưa xác nhận đạt toàn bộ DoD: còn iOS, kiểm thử đầy đủ bộ gõ/bàn phím, điều tra nhập nhanh/Expo Go ANR và nghiệp vụ xuyên suốt.**
+  * [ ] Màn hình hóa đơn hiển thị danh sách các tháng, hiển thị ảnh VietQR quét được qua app ngân hàng. **Đã triển khai và kiểm chứng danh sách, tra cứu/xóa lọc, cuộn, QR, số dư và lịch sử trên Android; giải mã 2 QR demo xác nhận số tiền, tài khoản theo URL và CRC. Chưa nghiệm thu bằng app ngân hàng/đối soát; cần xác nhận quy tắc chuẩn hóa nội dung chuyển khoản.**
+* **Tiêu chí hoàn thành (DoD):** App Mobile chạy được trên Android Emulator / iOS Simulator, tự động đính kèm JWT token trong request, hiển thị đầy đủ thông tin căn hộ và hóa đơn phí sinh hoạt. **Đã xác nhận Android API 34 với Backend demo và xuất bundle iOS; chưa xác nhận toàn bộ DoD vì còn iOS native và nghiệm thu ngân hàng. Quan sát bộ gõ/máy ảo được theo dõi trong báo cáo QA.**
 
 ---
 
@@ -422,14 +422,14 @@ Nhóm cần nắm rõ trạng thái thực tế của từng API để không hi
 * **Phối hợp liên phân hệ:**
   * `[ĐÃ TRIỂN KHAI MOBILE]`: Phối hợp với **Nguyệt** để gắn kết `RatingScreen` và `TicketTimelineScreen` vào navigation stack.
   * Phối hợp với **Việt Hoàng**: thống nhất nhà cung cấp Push Notification di động OS (`[CẦN XÁC NHẬN - QUYẾT ĐỊNH 03]`), chia đều việc triển khai Mobile cùng Nguyệt khi có đầu việc cụ thể.
-  * `[ĐÃ TRIỂN KHAI MOBILE — KIỂM THỬ LOCAL]`: Chọn ảnh/video hoặc chụp ảnh; kiểm tra JPG/PNG/WebP tối đa 5 MB, MP4/MOV tối đa 20 MB theo Backend. **Không gửi Base64 lên API**. Xin chữ ký qua `/api/media/signature`, upload multipart lên Cloudinary bằng client riêng không kèm JWT cư dân, xác nhận qua `/api/media/confirm` rồi mới gửi `mediaUrl`. Phối hợp **Việt Hoàng & Hiếu** để nghiệm thu với Cloudinary thật; xử lý tài sản mồ côi thuộc phần Backend, chưa được xác nhận hoàn tất.
+  * `[ĐÃ TRIỂN KHAI MOBILE — KIỂM THỬ LOCAL]`: Chọn ảnh/video hoặc chụp ảnh; kiểm tra JPG/PNG/WebP tối đa 5 MB, MP4/MOV tối đa 20 MB theo Backend. **Không gửi Base64 lên API**. Xin chữ ký qua `/api/media/signature`, upload multipart lên Cloudinary bằng client riêng không kèm JWT cư dân, xác nhận qua `/api/media/confirm` rồi mới gửi `mediaUrl`. Phối hợp **Việt Hoàng & Hiếu** để nghiệm thu với Cloudinary thật; xử lý tài sản mồ côi thuộc phần Backend, chưa được xác nhận hoàn tất. **Đã kiểm thử Android: chọn/chụp/xem trước/bỏ tệp, hủy chọn, từ chối quyền camera, JPG/MP4 hợp lệ, ảnh/video quá dung lượng, GIF không hỗ trợ và lỗi dịch vụ upload chưa cấu hình.**
   * `[ĐÃ TRIỂN KHAI MOBILE]`: Tự tải lại phiếu mỗi 15 giây và góp ý mỗi 30 giây khi màn hình đang mở; dừng khi app ra nền. Phối hợp với **Đức** (Web BQL) và **Oanh** (Web Thợ) để nghiệm thu xuyên suốt; đây là polling, chưa có sự kiện Socket.IO cho trạng thái phiếu.
 * **Checklist nghiệm thu & Test bắt buộc:**
-  * [x] Gửi phiếu báo hỏng thành công, hiển thị thông báo tiếp nhận (hoặc cảnh báo phiếu trùng 24h). **Đã triển khai; API demo xác nhận tạo phiếu, chặn gửi liên tiếp và đánh dấu trùng 24 giờ; validation form Android đạt. Còn gửi phiếu hợp lệ từ giao diện và kiểm thử media thật.**
-  * [x] Dòng thời gian Timeline cập nhật chính xác theo 5 bước: Mới gửi $\rightarrow$ Đã gán thợ $\rightarrow$ Đang sửa $\rightarrow$ Đã sửa xong $\rightarrow$ Đóng phiếu. **API demo đã đi qua đủ 5 trạng thái; Android đã hiển thị phiếu QA đóng cùng đánh giá. Còn đối chiếu từng bước cập nhật qua giao diện Web.**
-  * [x] Nghiệm thu: Bấm xác nhận nhà đã sửa xong và gửi điểm đánh giá từ 1 đến 5 sao thành công. **Đã hoàn thành luồng chấm 5 sao, để trống nhận xét tùy chọn và đóng phiếu QA trên Android API 34 với Backend demo; đã thử thiếu sao và thiếu xác nhận. Ca nhận xét dài chưa đạt; còn nghiệm thu thiết bị/iOS và luồng Web xuyên suốt.**
-  * [x] Gửi ý kiến góp ý thành công và xem được nội dung phản hồi của BQL khi được trả lời. **Đã kiểm tra gửi/trả lời góp ý Việt–Anh bằng API demo và đọc phản hồi trên Android; đã kiểm tra validation native. Còn gửi form hợp lệ và phối hợp thao tác Web thực tế.**
-* **Tiêu chí hoàn thành (DoD):** Toàn bộ luồng thao tác của cư dân từ khi bấm báo hỏng đến khi nghiệm thu chấm sao và gửi phản ánh hoạt động trơn tru trên App Mobile, xử lý phản hồi lỗi từ server rõ ràng. **Chưa xác nhận đạt DoD: còn luồng Web/thiết bị/iOS, media thật và điều tra nhập nhanh/Expo Go ANR.**
+  * [x] Gửi phiếu báo hỏng thành công, hiển thị thông báo tiếp nhận (hoặc cảnh báo phiếu trùng 24h). **Đã hoàn thành gửi phiếu Việt–Anh từ Android, đối chiếu nội dung Backend; API demo đã kiểm tra chống gửi liên tiếp/trùng 24 giờ. Upload thật còn phụ thuộc cấu hình Cloudinary.**
+  * [x] Dòng thời gian Timeline cập nhật chính xác theo 5 bước: Mới gửi $\rightarrow$ Đã gán thợ $\rightarrow$ Đang sửa $\rightarrow$ Đã sửa xong $\rightarrow$ Đóng phiếu. **API demo đã đi qua đủ 5 trạng thái; Android đã hiển thị phiếu QA đóng cùng đánh giá. Còn đối chiếu từng bước Timeline trên Mobile trong môi trường tích hợp; người phụ trách Web đảm nhiệm kiểm thử giao diện Web.**
+  * [x] Nghiệm thu: Bấm xác nhận nhà đã sửa xong và gửi điểm đánh giá từ 1 đến 5 sao thành công. **Đã hoàn thành trên Android với Backend demo: thử thiếu sao/xác nhận, chấm 5 sao và 4 sao, nhận xét Việt–Anh, nhập/dán tới giới hạn 500 ký tự và đóng phiếu đúng nội dung.**
+  * [x] Gửi ý kiến góp ý thành công và xem được nội dung phản hồi của BQL khi được trả lời. **Đã hoàn thành gửi góp ý Việt–Anh từ Android và tự nhận phản hồi BQL demo qua polling; đã kiểm tra validation, sửa giữa câu và giới hạn nhập/dán.**
+* **Tiêu chí hoàn thành (DoD):** Toàn bộ luồng thao tác của cư dân từ khi bấm báo hỏng đến khi nghiệm thu chấm sao và gửi phản ánh hoạt động trơn tru trên App Mobile, xử lý phản hồi lỗi từ server rõ ràng. **Đã kiểm chứng các luồng Mobile với Backend demo; còn nghiệm thu iOS, upload Cloudinary thật và phối hợp môi trường tích hợp. Kiểm thử giao diện Web thuộc người phụ trách Web.**
 
 ---
 

@@ -154,14 +154,15 @@ Từ `mobile`:
 npm run typecheck
 npm test
 npm run export:android
+npx expo export --platform ios --output-dir .local-build/ios
 ```
 
 - Typecheck kiểm tra TypeScript; test kiểm tra màn hình, phiên, dữ liệu gửi, media và cập nhật dữ liệu.
-- `export:android` tạo bundle/assets tại `.local-build/android`; **không tạo APK** và không chứng minh giao diện native hoạt động.
+- Các lệnh export chỉ tạo bundle/assets tại `.local-build/android` hoặc `.local-build/ios`; **không tạo APK/IPA** và không chứng minh giao diện native đã được nghiệm thu.
 - Test giả lập không kiểm chứng được bộ gõ Windows/Gboard, thao tác chạm/cuộn hoặc quyền camera thật.
 - [Workflow Mobile checks](../.github/workflows/mobile.yml) thực hiện các bước kiểm tra trên CI. Chỉ xác nhận CI sau khi có kết quả chạy tương ứng trên GitHub.
 
-Cập nhật 28/11/2026: TypeScript PASS; **62/62 unit/component tests PASS**; **76/76 ca API thật PASS**; **44/45 ca Android API 34 PASS ở lượt gần nhất**. Đã kiểm tra đăng nhập/sai quyền, lỗi đổi mật khẩu, 7 cách nhập tháng, xóa lọc, số dư ba trạng thái, form sự cố/góp ý, nghiệm thu phiếu QA, chi tiết thông báo, phản hồi BQL và mất mạng/phục hồi. Ca nhận xét dài N39 bị gián đoạn trong Expo Go, chưa nghiệm thu; nhập tiêu đề có điều tiết đạt giới hạn 200 ký tự nhưng chưa khép quan sát nhập nhanh mất ký tự. Bundle Android đã PASS ngày 27/11 (792 modules); lượt kiểm tra mật khẩu/phiên trước đó đạt 6/6. Mật khẩu riêng người dùng mới đặt được giữ nguyên. Gboard đã gõ được mẫu Việt–Anh; còn Telex Windows, iOS, media thật và đối soát. Xem [báo cáo QA](QA_REPORT_2026-11-27.md).
+Cập nhật 28/11/2026: giữ kết quả đã xác minh **TypeScript PASS**, **62/62 unit/component tests PASS**, **76/76 ca API thật PASS**. Lượt Android bổ sung đạt **38/38 ca ở lần chạy cuối**: nhập Việt–Anh/sửa giữa câu, dán giới hạn 100/200/500/2.000 ký tự, gửi sự cố/góp ý, nghiệm thu có nhận xét tiếng Việt, quyền/chọn tệp và lỗi upload, socket/kết nối lại, hết hạn phiên và đăng nhập lại. Lượt Android trước đó đạt 44/45; ca nhận xét dài đã được kiểm tra bổ sung bằng Gboard/clipboard, còn giữ lịch sử lỗi ADB/Expo Go. Bundle Android: 792 modules; **bundle iOS: PASS, 793 modules**, chưa thay thế nghiệm thu iOS native. Mật khẩu tài khoản được giữ nguyên. Các lần nhập ngay sau đổi ngôn ngữ Gboard từng có sai khác; khi bàn phím/focus ổn định các ca trên đạt, chưa kết luận đã sửa lỗi khởi tạo bộ gõ. Xem [báo cáo QA](QA_REPORT_2026-11-27.md).
 
 ---
 
@@ -205,7 +206,8 @@ Tiến độ phiếu tự tải lại mỗi 15 giây; góp ý mỗi 30 giây khi
 | Expo Go không phản hồi khi thử chuỗi dài | Đã ghi nhận một ANR trong kiểm thử nhập nhanh bằng ADB; lưu ảnh/log và nội dung không nhạy cảm để tái hiện. Mở lại Expo Go; nếu hiển thị bị kẹt, thử Power tắt/bật màn hình. Nhập chậm đạt không chứng minh lỗi nhập nhanh đã hết; xem báo cáo QA. |
 | Màn hình máy ảo đen | Theo ghi nhận của người kiểm thử: nhấn nút Power của máy ảo để tắt màn hình, nhấn lại để bật và mở khóa. Đây là cách khôi phục hiển thị, chưa phải kết luận nguyên nhân hoặc yêu cầu factory reset. |
 | Con lăn chuột không cuộn như mong đợi | Thử giữ chuột trái và kéo từ dưới lên trong vùng nội dung để mô phỏng vuốt. Nếu vuốt vẫn kẹt, ghi rõ màn hình và trạng thái bàn phím. |
-| Telex Windows mất chữ khi nhập vào máy ảo | Thử tắt Telex Windows cho cửa sổ máy ảo và dùng bàn phím tiếng Việt bên trong Android; tránh hai bộ gõ cùng xử lý. Cần kiểm thử riêng đường truyền phím Windows → Emulator. |
+| Telex Windows mất chữ khi nhập vào máy ảo | Người dùng xác nhận vẫn lỗi ngày 28/11. Dùng Gboard tiếng Việt trong Android; kiểm thử riêng đường truyền Windows → Emulator. Chưa ghi nhận đã sửa Telex Windows. |
+| Ký tự đầu sau khi đổi ngôn ngữ Gboard không như dự kiến | Đợi bàn phím ổn định, chạm lại ô nhập và kiểm tra chuỗi trước khi gửi. Đã ghi nhận sai khác ở lượt đầu; kiểm thử khi focus ổn định đạt. Đây là quan sát môi trường nhập, chưa có kết luận nguyên nhân. |
 | Mật khẩu hiện ký tự khác dự định | Bấm Hiện để kiểm tra, chọn English nếu muốn ký tự ASCII. Mobile không tự bỏ dấu hoặc đổi chuỗi mật khẩu. |
 | Sửa mã nhưng app không thay đổi | Metro phải chạy từ đúng thư mục, không dùng CI=1. Reload trong menu Expo; chỉ dùng --clear khi cần xóa cache Metro. |
 | QR hiện nhưng chưa ghi nhận thanh toán | QR không phải biên nhận. BQL phải đối soát; thử nút Kiểm tra lại thanh toán, đóng chi tiết và tải lại danh sách để cập nhật lịch sử. |
