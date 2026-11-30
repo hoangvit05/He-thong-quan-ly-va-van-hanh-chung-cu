@@ -1,20 +1,20 @@
 # HƯỚNG DẪN KHỞI CHẠY & KIỂM THỬ MOBILE
 
-Tài liệu hướng dẫn thiết lập ứng dụng cư dân từ môi trường mới, chạy kiểm thử tự động và kiểm thử trên Android Emulator/iOS Simulator. Cách trình bày theo [hướng dẫn Backend](../backend/README.md); các lệnh bên dưới dành riêng cho Mobile.
+Tài liệu này hướng dẫn cài đặt, khởi chạy và kiểm thử ứng dụng cư dân trên Android Emulator hoặc iOS Simulator. Các bước được trình bày theo [hướng dẫn Backend](../backend/README.md), với lệnh chạy dành cho Mobile.
 
-Nguyệt phụ trách điều hướng, đăng nhập/phiên, hồ sơ, hóa đơn và bảng tin. Thuần phụ trách báo hỏng, tiến độ, nghiệm thu và góp ý. Xem [báo cáo kiểm thử và đầu việc phối hợp](QA_REPORT_2026-11-27.md).
+Nguyệt phụ trách điều hướng, đăng nhập, quản lý phiên, hồ sơ, hóa đơn và bảng tin. Thuần phụ trách báo hỏng, theo dõi sửa chữa, nghiệm thu và góp ý. Kết quả kiểm thử và những việc cần phối hợp được ghi trong [báo cáo QA](QA_REPORT_2026-11-27.md).
 
 ---
 
 ## 1. Yêu cầu môi trường (Prerequisites)
 
-- Node.js và npm theo môi trường chung của dự án; dùng cùng phiên bản đã chạy được Backend. Kiểm tra bằng `node --version`, `npm --version`.
-- Git; cài dependencies bằng lockfile, không tự nâng Expo/React Native khi thiết lập.
-- Runtime dự án: **Expo SDK 51, React Native 0.74.5, React 18.2.0**.
-- Android: Android Studio, SDK Platform Tools (`adb`), Android Emulator và một AVD. Cấu hình đã chạy được: **Android 14 / API 34, Google APIs x86_64, trang nhớ 4 KB**.
-- Expo Go tương thích SDK 51: bản dùng trong kiểm thử là **2.31.2**. Tải từ [trang Expo cho SDK 51](https://expo.dev/go?device=false&platform=android&sdkVersion=51), không mặc định dùng bản mới nhất trên Play Store.
-- iOS Simulator cần **macOS và Xcode**; Windows không chạy trực tiếp iOS Simulator. Kiểm thử iOS được thực hiện trên máy Mac của thành viên nhóm.
-- Backend và tài khoản **RESIDENT đã duyệt** để kiểm thử tích hợp. Docker/PostgreSQL thuộc môi trường Backend; không cần chúng để chạy unit test hoặc xuất bundle Mobile.
+- Cài Node.js và npm theo yêu cầu chung của dự án. Nên dùng cùng phiên bản đang chạy Backend; kiểm tra bằng `node --version`, `npm --version`.
+- Cài Git. Khi cài thư viện, dùng đúng phiên bản trong lockfile và giữ nguyên phiên bản Expo/React Native của dự án.
+- Phiên bản dự án đang dùng: **Expo SDK 51, React Native 0.74.5, React 18.2.0**.
+- Với Android, cần Android Studio, SDK Platform Tools (`adb`), Android Emulator và một máy ảo (AVD). Cấu hình đã kiểm thử: **Android 14 / API 34, Google APIs x86_64, trang nhớ 4 KB**.
+- Dùng Expo Go hỗ trợ SDK 51. Bản đã kiểm thử là **2.31.2**, tải tại [trang Expo cho SDK 51](https://expo.dev/go?device=false&platform=android&sdkVersion=51). Bản mới nhất trên Play Store có thể không phù hợp với dự án.
+- iOS Simulator cần **macOS và Xcode**, không chạy trực tiếp trên Windows. Nhóm cần dùng máy Mac để thực hiện phần kiểm thử iOS.
+- Để kiểm thử với dữ liệu thật từ Backend, cần Backend đang chạy và tài khoản **RESIDENT đã duyệt**. Docker/PostgreSQL được thiết lập ở phía Backend; các bài unit test và lệnh xuất bundle Mobile không cần hai dịch vụ này.
 
 ---
 
@@ -27,7 +27,7 @@ cd mobile
 npm ci
 ```
 
-Chỉ chạy lại `npm ci` khi cài máy mới hoặc dependencies/lockfile thay đổi. Không chỉnh sửa `node_modules` để khắc phục lỗi ứng dụng.
+Chạy lại `npm ci` khi thiết lập trên máy mới hoặc khi dependencies/lockfile thay đổi. Nếu ứng dụng có lỗi, hãy sửa trong mã nguồn thay vì chỉnh trực tiếp `node_modules`.
 
 | Vị trí | Nội dung |
 | --- | --- |
@@ -42,7 +42,7 @@ Chỉ chạy lại `npm ci` khi cài máy mới hoặc dependencies/lockfile tha
 
 ## 3. Cấu hình Môi trường (Environment Setup)
 
-API URL không chứa đường dẫn `/api` ở cuối; endpoint trong mã đã có tiền tố này.
+Địa chỉ Backend không thêm `/api` ở cuối, vì các endpoint trong mã đã có sẵn phần này.
 
 | Nơi chạy Mobile | Địa chỉ Backend |
 | --- | --- |
@@ -50,15 +50,15 @@ API URL không chứa đường dẫn `/api` ở cuối; endpoint trong mã đã
 | iOS Simulator, Backend trên cùng Mac | `http://localhost:5000` |
 | Thiết bị thật | IP LAN hoặc URL Backend được nhóm cung cấp |
 
-Nếu cần thay đổi, tạo `mobile/.env` từ [.env.example](.env.example), đặt:
+Để đổi địa chỉ Backend, tạo `mobile/.env` từ [.env.example](.env.example) rồi đặt giá trị sau:
 
 ```dotenv
 EXPO_PUBLIC_API_URL=http://10.0.2.2:5000
 ```
 
-Khởi động lại Metro sau khi thay đổi. `EXPO_PUBLIC_*` được đưa vào ứng dụng: chỉ đặt cấu hình công khai, không đặt mật khẩu, JWT secret hoặc thông tin PostgreSQL.
+Sau khi đổi địa chỉ, hãy khởi động lại Metro. Các biến `EXPO_PUBLIC_*` được đưa vào ứng dụng, nên chỉ dùng cho cấu hình công khai; không lưu mật khẩu, JWT secret hoặc thông tin kết nối PostgreSQL ở đây.
 
-Tài khoản kiểm thử do Backend cấp. Trên workspace có môi trường demo riêng, thông tin nằm trong `.local-work/dev-environment/demo-credentials.json` ở gốc repo; đây là file cá nhân bị Git bỏ qua, không phải file bắt buộc có trên máy mọi thành viên. Không đưa mật khẩu demo vào README hay commit.
+Tài khoản kiểm thử do phía Backend cung cấp. Nếu dùng môi trường demo riêng trên máy này, bạn có thể xem thông tin trong `.local-work/dev-environment/demo-credentials.json` ở thư mục gốc dự án. File này được Git bỏ qua và không bắt buộc phải có trên máy của các thành viên khác. Giữ mật khẩu trong file local, không ghi vào README hoặc commit.
 
 ---
 
@@ -71,10 +71,10 @@ Tài khoản kiểm thử do Backend cấp. Trên workspace có môi trường d
 Invoke-WebRequest http://127.0.0.1:5000/health -UseBasicParsing
 ```
 
-3. Tài khoản RESIDENT cần được duyệt, gắn căn hộ và có dữ liệu hóa đơn, thông báo, sự cố để thử các màn hình.
+3. Dùng tài khoản RESIDENT đã được duyệt và gắn với một căn hộ. Chuẩn bị thêm hóa đơn, thông báo và sự cố để có dữ liệu kiểm tra các màn hình.
 4. Giữ Backend và database chạy trong suốt quá trình kiểm thử.
 
-Môi trường demo local hiện có dùng PostgreSQL cổng **5433**, database `apartment_nguyet_dev`. Môi trường integration test trong README Backend dùng database/cổng khác và có safety guard riêng. Không áp dụng lệnh tạo/reset database test lên database demo đang sử dụng.
+Môi trường demo trên máy này dùng PostgreSQL cổng **5433**, database `apartment_nguyet_dev`. Bộ integration test trong README Backend dùng database và cổng riêng, kèm cơ chế kiểm tra đích kết nối. Khi làm theo hướng dẫn đó, hãy kiểm tra đúng môi trường; không chạy lệnh tạo/reset database test lên database demo đang dùng.
 
 Các API Mobile sử dụng:
 
@@ -91,7 +91,7 @@ Các API Mobile sử dụng:
 
 ## 5. Chuẩn bị Máy ảo (Emulator Setup)
 
-Trong Android Studio: **Device Manager → Create Virtual Device → Pixel 6 → Android 14/API 34 → Google APIs x86_64 → Finish**. Tải system image nếu chưa có. Khởi động AVD và chờ màn hình chính.
+Trong Android Studio, chọn **Device Manager → Create Virtual Device → Pixel 6 → Android 14/API 34 → Google APIs x86_64 → Finish**. Nếu chưa có system image, hãy tải về, sau đó khởi động máy ảo và chờ màn hình chính hiện ra.
 
 Kiểm tra từ PowerShell:
 
@@ -100,21 +100,21 @@ $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
 & $adb devices -l
 ```
 
-Thiết bị phải có trạng thái `device`, không phải `offline`. Nếu có nhiều máy ảo, chọn đúng máy bằng `-s <serial>`.
+Chỉ tiếp tục khi thiết bị có trạng thái `device`. Nếu thấy `offline`, hãy kiểm tra lại kết nối. Khi mở nhiều máy ảo, dùng `-s <serial>` để chọn đúng máy.
 
-Cài APK Expo Go SDK 51 tải ở bước 1 bằng cách kéo APK vào máy ảo. **Mở Expo Go và chờ màn hình Home trước khi mở dự án**: cách này đã tránh lỗi khởi tạo UIManager trong phiên kiểm thử. API 37/16 KB từng gặp lỗi, nhưng API 34 cũng từng lỗi khi mở liên kết trực tiếp từ trạng thái Expo Go chưa chạy; chưa kết luận page size là nguyên nhân.
+Kéo file APK Expo Go SDK 51 đã tải ở bước 1 vào máy ảo để cài đặt. **Mở Expo Go và chờ màn hình Home trước khi mở dự án**. Cách này đã giúp tránh lỗi khởi tạo UIManager trong lần kiểm thử trước. Lỗi từng xuất hiện trên cả API 37/16 KB và API 34 khi mở liên kết dự án lúc Expo Go chưa chạy, nên chưa đủ cơ sở kết luận nguyên nhân là kích thước trang nhớ.
 
 ---
 
 ## 6. Khởi chạy Mobile
 
-Từ thư mục `mobile`, mở terminal riêng và giữ nó chạy:
+Mở terminal tại thư mục `mobile`, chạy lệnh dưới đây và giữ terminal mở trong lúc sử dụng ứng dụng:
 
 ```powershell
 npm start -- --localhost
 ```
 
-Khi máy ảo sẵn sàng, nhấn **a** trong terminal Expo để mở Android. Với Mac, nhấn **i** để mở iOS Simulator đã cài runtime phù hợp.
+Khi máy ảo đã sẵn sàng, nhấn **a** trong terminal Expo để mở ứng dụng trên Android. Trên Mac, nhấn **i** để mở iOS Simulator đã cài phiên bản hệ điều hành phù hợp.
 
 Nếu cần kết nối Android thủ công, mở terminal thứ hai:
 
@@ -123,7 +123,7 @@ $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
 & $adb -s emulator-5554 reverse tcp:8081 tcp:8081
 ```
 
-Trong Expo Go chọn **Enter URL manually**, nhập `exp://127.0.0.1:8081`. Thay serial nếu kết quả `adb devices` khác. Mở ứng dụng thành công phải hiện màn hình đăng nhập hoặc khôi phục phiên cư dân. Nếu Expo Go hiện phần giới thiệu developer menu, bấm Continue rồi đóng menu bằng nút X trước khi thao tác ứng dụng.
+Trong Expo Go, chọn **Enter URL manually** rồi nhập `exp://127.0.0.1:8081`. Nếu `adb devices` hiển thị serial khác, thay serial trong lệnh phía trên cho khớp. Khi mở thành công, ứng dụng sẽ hiện màn hình đăng nhập hoặc khôi phục phiên cư dân đã lưu. Nếu có phần giới thiệu developer menu của Expo Go, bấm Continue rồi đóng menu bằng nút X để tiếp tục.
 
 ### Đường dẫn dự án có dấu trên Windows
 
@@ -142,7 +142,7 @@ Set-Location R:\mobile
 npm start -- --localhost
 ```
 
-Nếu R: đã ánh xạ đúng repo này, dùng `Set-Location R:\mobile` và chạy Metro từ đó; không tạo lại hoặc ghi đè ổ đang dùng. Có thể xem các ánh xạ bằng `subst.exe`. Không đặt `CI=1` khi phát triển tương tác vì Metro sẽ không theo dõi thay đổi file.
+Nếu R: đã trỏ đúng dự án này, chỉ cần dùng `Set-Location R:\mobile` và chạy Metro từ đó. Kiểm tra các ánh xạ bằng `subst.exe` trước khi tạo mới, tránh ghi đè ổ đang dùng. Khi phát triển ứng dụng, không đặt `CI=1` vì Metro sẽ ngừng theo dõi thay đổi file.
 
 ---
 
@@ -157,30 +157,34 @@ npm run export:android
 npx expo export --platform ios --output-dir .local-build/ios
 ```
 
-- Typecheck kiểm tra TypeScript; test kiểm tra màn hình, phiên, dữ liệu gửi, media và cập nhật dữ liệu.
-- Các lệnh export chỉ tạo bundle/assets tại `.local-build/android` hoặc `.local-build/ios`; **không tạo APK/IPA** và không chứng minh giao diện native đã được nghiệm thu.
-- Test giả lập không kiểm chứng được bộ gõ Windows/Gboard, thao tác chạm/cuộn hoặc quyền camera thật.
-- [Workflow Mobile checks](../.github/workflows/mobile.yml) thực hiện các bước kiểm tra trên CI. Chỉ xác nhận CI sau khi có kết quả chạy tương ứng trên GitHub.
+- Typecheck kiểm tra lỗi TypeScript. Các bài test kiểm tra màn hình, phiên đăng nhập, dữ liệu gửi lên, media và việc cập nhật dữ liệu.
+- Lệnh export tạo bundle và tài nguyên tại `.local-build/android` hoặc `.local-build/ios`. Kết quả này **không phải APK/IPA**; vẫn cần mở ứng dụng trên thiết bị hoặc máy ảo để kiểm thử giao diện.
+- Các bài test dùng thành phần giả lập không thay thế việc thử bàn phím Windows/Gboard, thao tác chạm/cuộn hoặc quyền camera trên thiết bị.
+- [Workflow Mobile checks](../.github/workflows/mobile.yml) chạy các bước kiểm tra trên CI. Xem kết quả của lần chạy trên GitHub trước khi ghi nhận CI đã đạt.
 
-Cập nhật 28/11/2026: giữ kết quả đã xác minh **TypeScript PASS**, **62/62 unit/component tests PASS**, **76/76 ca API thật PASS**. Lượt Android bổ sung đạt **38/38 ca ở lần chạy cuối**: nhập Việt–Anh/sửa giữa câu, dán giới hạn 100/200/500/2.000 ký tự, gửi sự cố/góp ý, nghiệm thu có nhận xét tiếng Việt, quyền/chọn tệp và lỗi upload, socket/kết nối lại, hết hạn phiên và đăng nhập lại. Lượt Android trước đó đạt 44/45; ca nhận xét dài đã được kiểm tra bổ sung bằng Gboard/clipboard, còn giữ lịch sử lỗi ADB/Expo Go. Bundle Android: 792 modules; **bundle iOS: PASS, 793 modules**, chưa thay thế nghiệm thu iOS native. Mật khẩu tài khoản được giữ nguyên. Các lần nhập ngay sau đổi ngôn ngữ Gboard từng có sai khác; khi bàn phím/focus ổn định các ca trên đạt, chưa kết luận đã sửa lỗi khởi tạo bộ gõ. Xem [báo cáo QA](QA_REPORT_2026-11-27.md).
+Kết quả ghi nhận đến ngày 28/11/2026: **TypeScript PASS**, **62/62 unit/component tests PASS** và **76/76 ca API thật PASS**. Các kết quả này đã được xác minh trước đó và được giữ lại trong báo cáo.
+
+Đợt kiểm thử Android bổ sung đạt **38/38 ca ở lần chạy cuối**. Các ca bao gồm nhập Việt–Anh, sửa giữa câu, dán văn bản đến giới hạn 100/200/500/2.000 ký tự, gửi sự cố và góp ý, nghiệm thu có nhận xét tiếng Việt, quyền truy cập và chọn tệp, lỗi upload, socket và kết nối lại, hết hạn phiên và đăng nhập lại. Đợt trước đạt 44/45 ca; phần nhận xét dài đã được kiểm tra thêm bằng Gboard và clipboard. Những lần ADB/Expo Go bị gián đoạn vẫn được giữ trong lịch sử kiểm thử.
+
+Bundle Android đã xuất thành công với 792 modules; **bundle iOS: PASS, 793 modules**. Kết quả xuất bundle chưa thay thế việc kiểm thử ứng dụng trên iOS. Mật khẩu tài khoản không thay đổi trong đợt bổ sung. Một số lần nhập ngay sau khi chuyển ngôn ngữ Gboard có ký tự khác dự kiến; các ca đạt khi bàn phím đã ổn định và ô nhập được chọn đúng. Nguyên nhân của hiện tượng lúc chuyển ngôn ngữ vẫn cần kiểm tra thêm. Chi tiết xem [báo cáo QA](QA_REPORT_2026-11-27.md).
 
 ---
 
 ## 8. Kiểm thử Thủ công (Manual Acceptance)
 
-Dùng dữ liệu demo; ghi thiết bị, ngày, thao tác, kết quả mong đợi/thực tế và ảnh lỗi. Chỉ đánh dấu hoàn thành sau khi chạy đúng kịch bản.
+Dùng dữ liệu demo để kiểm thử. Với mỗi ca, ghi lại thiết bị, ngày thực hiện, thao tác, kết quả mong đợi, kết quả thực tế và ảnh nếu gặp lỗi. Đánh dấu hoàn thành sau khi đã chạy và xác nhận đúng kịch bản.
 
-1. **Đăng nhập/phiên:** đúng/sai mật khẩu, tài khoản chờ duyệt, thoát/mở lại, mất mạng và đăng xuất. Kiểm tra hồ sơ đúng căn hộ.
-2. **Bàn phím và cuộn:** kéo chuột từ dưới lên để mô phỏng vuốt; thử cả khi bàn phím đóng/mở và khi bắt đầu vuốt trên vùng nhập nhiều dòng. Kiểm tra tới được nút cuối trang và nút Back đóng bàn phím.
-3. **Tiếng Việt/Anh:** dùng bàn phím Android có tiếng Việt (ví dụ Gboard) để nhập `Ống nước bị rò rỉ / Water leak`, thêm/xóa dấu, sửa giữa câu; kiểm tra tiêu đề, mô tả, góp ý và nhận xét. Nếu chưa có tiếng Việt, mở **Settings → System → Keyboard → On-screen keyboard → Gboard → Languages → Add keyboard → Vietnamese → QWERTY → Done**; giữ cả English (US). Nhấn giữ phím cách hoặc dùng phím quả địa cầu để chuyển ngôn ngữ. Đợi bàn phím hiện ổn định rồi gõ; chọn English cho mật khẩu ASCII. Thử bộ gõ Windows riêng để phân biệt lỗi truyền phím vào máy ảo.
-4. **Mật khẩu:** dùng nút hiện/ẩn để kiểm tra chuỗi nhập; thử xác nhận sai rồi đúng. Ứng dụng giữ nguyên chữ có dấu và khoảng trắng, không tự đổi `ư` thành `w`. Nếu muốn mật khẩu ASCII, chọn bàn phím English khi nhập. Đồng bộ thông tin local sau khi đổi mật khẩu demo thành công.
-5. **Hóa đơn:** thử `2026-11`, `11/2026`, `2026 - 11`; tháng sai phải báo lỗi; xóa toàn bộ ô nhập hoặc bấm **Xóa bộ lọc** phải hiện lại mọi tháng. Mở chi tiết, cuộn qua QR đến lịch sử thanh toán.
-6. **Thanh toán:** kiểm tra số dư từ Backend và thông tin QR. QR hỗ trợ điền thông tin chuyển khoản; không tự xác nhận thanh toán. BQL đối soát rồi Mobile tải lại. Không chuyển tiền thật để thử dữ liệu demo.
-7. **Sự cố:** tạo phiếu căn hộ/khu chung, cảnh báo trùng, theo dõi phân công/cập nhật từ Web và nghiệm thu phiếu COMPLETED với 1–5 sao.
-8. **Media:** cấp/từ chối camera, hủy chọn, tệp quá giới hạn/sai loại và upload/xác nhận thật. Ảnh JPG/PNG/WebP tối đa 5 MB, video MP4/MOV tối đa 20 MB; không gửi Base64.
-9. **Góp ý/thông báo:** gửi và xem phản hồi BQL, phân trang/tải lại, đúng phạm vi căn hộ, socket khi đang mở app, mất mạng/kết nối lại.
+1. **Đăng nhập/phiên:** thử mật khẩu đúng, mật khẩu sai và tài khoản chưa được duyệt. Kiểm tra khi đóng rồi mở lại ứng dụng, khi mất mạng và khi đăng xuất. Hồ sơ phải hiển thị đúng căn hộ của tài khoản đang dùng.
+2. **Bàn phím và cuộn:** giữ chuột rồi kéo từ dưới lên để mô phỏng thao tác vuốt. Thử khi bàn phím đang mở, đã đóng và khi bắt đầu vuốt trong ô nhập nhiều dòng. Bạn cần cuộn được tới nút cuối trang và dùng nút Back để đóng bàn phím.
+3. **Tiếng Việt/Anh:** dùng bàn phím Android có tiếng Việt, chẳng hạn Gboard, để nhập `Ống nước bị rò rỉ / Water leak`. Thử thêm/xóa dấu và sửa giữa câu trong các ô tiêu đề, mô tả, góp ý và nhận xét. Để thêm tiếng Việt, vào **Settings → System → Keyboard → On-screen keyboard → Gboard → Languages → Add keyboard → Vietnamese → QWERTY → Done**, đồng thời giữ English (US). Nhấn giữ phím cách hoặc dùng phím quả địa cầu để đổi ngôn ngữ. Chờ bàn phím ổn định trước khi gõ; chọn English khi nhập mật khẩu ASCII. Kiểm tra bộ gõ Windows riêng để biết lỗi có xuất hiện khi truyền phím từ máy tính vào máy ảo hay không.
+4. **Mật khẩu:** dùng nút hiện/ẩn để xem lại nội dung vừa nhập. Thử nhập xác nhận sai, sau đó nhập đúng. Ứng dụng giữ nguyên chữ có dấu và khoảng trắng, không tự đổi `ư` thành `w`. Nếu muốn mật khẩu ASCII, chọn bàn phím English. Sau khi đổi mật khẩu demo thành công, cập nhật lại thông tin đăng nhập trong file local.
+5. **Hóa đơn:** thử tìm bằng `2026-11`, `11/2026` và `2026 - 11`. Tháng không hợp lệ phải có thông báo lỗi. Khi xóa hết ô nhập hoặc bấm **Xóa bộ lọc**, danh sách phải hiện lại các tháng khác. Mở chi tiết hóa đơn và cuộn qua mã QR đến phần lịch sử thanh toán.
+6. **Thanh toán:** đối chiếu số dư với Backend và kiểm tra thông tin trong QR. Quét mã chỉ giúp điền thông tin chuyển khoản; hóa đơn được cập nhật sau khi BQL đối soát và Mobile tải lại dữ liệu. Không chuyển tiền thật khi thử với dữ liệu demo.
+7. **Sự cố:** thử tạo phiếu cho căn hộ và khu vực chung, kiểm tra cảnh báo phiếu trùng. Theo dõi khi BQL phân công và thợ cập nhật trạng thái từ Web, sau đó nghiệm thu phiếu COMPLETED bằng đánh giá từ 1 đến 5 sao.
+8. **Media:** thử cấp hoặc từ chối quyền camera, hủy chọn tệp, chọn tệp quá dung lượng hoặc sai định dạng. Kiểm tra cả bước tải tệp lên và xác nhận với Backend. Giới hạn là 5 MB cho ảnh JPG/PNG/WebP và 20 MB cho video MP4/MOV; không gửi Base64.
+9. **Góp ý/thông báo:** gửi góp ý và xem phản hồi của BQL. Kiểm tra phân trang, tải lại danh sách và thông báo đúng căn hộ. Thử nhận cập nhật qua socket khi ứng dụng đang mở, sau đó thử mất mạng rồi kết nối lại.
 
-Tiến độ phiếu tự tải lại mỗi 15 giây; góp ý mỗi 30 giây khi màn hình đang mở. Bảng tin nhận Socket.IO khi app hoạt động. **Push khi app đóng chưa được triển khai**; cần phối hợp Backend và cấu hình dịch vụ.
+Khi màn hình đang mở, ứng dụng tải lại tiến độ phiếu mỗi 15 giây và góp ý mỗi 30 giây. Bảng tin nhận cập nhật qua Socket.IO khi ứng dụng hoạt động. **Push khi app đóng chưa được triển khai**; phần này cần phối hợp với Backend và cấu hình dịch vụ thông báo.
 
 ---
 
@@ -189,9 +193,9 @@ Tiến độ phiếu tự tải lại mỗi 15 giây; góp ý mỗi 30 giây khi
 - Dừng Metro bằng **Ctrl+C** tại terminal đã chạy nó.
 - Dừng máy ảo bằng **Device Manager → Stop**; không cần Wipe Data.
 - Dừng Backend/database theo hướng dẫn của môi trường đó. Giữ volume để dùng lại dữ liệu demo.
-- Nếu chính bạn tạo ánh xạ R: ở bước 6, sau khi dừng Metro và đóng terminal dùng R:, trở về thư mục gốc thật rồi chạy `subst.exe R: /D`. Chỉ bỏ đúng ánh xạ mình đã tạo.
+- Nếu bạn đã tạo ánh xạ R: ở bước 6, hãy dừng Metro và đóng các terminal đang dùng R:. Sau đó về thư mục gốc thật của dự án và chạy `subst.exe R: /D`. Chỉ bỏ ánh xạ do mình tạo.
 - `node_modules`, `.env`, `.local-build` và `.local-work` là file local; không đưa vào commit. Ảnh/log cá nhân đặt trong thư mục local bị Git bỏ qua.
-- Kiểm tra `git status --short` và `git diff --check` trước bàn giao. Không commit/push tự động.
+- Trước khi bàn giao, kiểm tra `git status --short` và `git diff --check`. Tự xem lại các thay đổi rồi mới commit/push.
 
 ---
 
@@ -199,19 +203,19 @@ Tiến độ phiếu tự tải lại mỗi 15 giây; góp ý mỗi 30 giây khi
 
 | Hiện tượng | Cách kiểm tra / xử lý |
 | --- | --- |
-| Không kết nối Backend | Kiểm tra /health, Docker và Backend; Android dùng 10.0.2.2 thay cho localhost của máy ảo; khởi động lại Metro sau khi đổi API URL. |
-| Không kết nối Metro | Kiểm tra terminal Metro, cổng 8081 và adb reverse; hai thiết bị không được dùng nhầm serial. |
+| Không kết nối Backend | Kiểm tra /health và xem Docker, Backend đã chạy chưa. Trên Android Emulator, dùng 10.0.2.2 để kết nối tới máy tính. Khởi động lại Metro sau khi đổi địa chỉ API. |
+| Không kết nối Metro | Kiểm tra terminal Metro, cổng 8081 và adb reverse. Nếu mở nhiều máy ảo, kiểm tra serial trong lệnh có đúng máy đang dùng không. |
 | Expo Go không hỗ trợ SDK | Cài bản hỗ trợ SDK 51 từ trang Expo đã dẫn; không nâng cả dự án chỉ để khớp Expo Go mới nhất. |
-| UIManager lỗi / app thoát lúc mở | Mở Expo Go Home trước, chờ khởi tạo rồi mở URL dự án. Nếu còn lỗi, lưu log AndroidRuntime; chưa mặc định quy lỗi cho Backend hay page size. |
-| Expo Go không phản hồi khi thử chuỗi dài | Đã ghi nhận một ANR trong kiểm thử nhập nhanh bằng ADB; lưu ảnh/log và nội dung không nhạy cảm để tái hiện. Mở lại Expo Go; nếu hiển thị bị kẹt, thử Power tắt/bật màn hình. Nhập chậm đạt không chứng minh lỗi nhập nhanh đã hết; xem báo cáo QA. |
-| Màn hình máy ảo đen | Theo ghi nhận của người kiểm thử: nhấn nút Power của máy ảo để tắt màn hình, nhấn lại để bật và mở khóa. Đây là cách khôi phục hiển thị, chưa phải kết luận nguyên nhân hoặc yêu cầu factory reset. |
-| Con lăn chuột không cuộn như mong đợi | Thử giữ chuột trái và kéo từ dưới lên trong vùng nội dung để mô phỏng vuốt. Nếu vuốt vẫn kẹt, ghi rõ màn hình và trạng thái bàn phím. |
-| Telex Windows mất chữ khi nhập vào máy ảo | Người dùng xác nhận vẫn lỗi ngày 28/11. Dùng Gboard tiếng Việt trong Android; kiểm thử riêng đường truyền Windows → Emulator. Chưa ghi nhận đã sửa Telex Windows. |
-| Ký tự đầu sau khi đổi ngôn ngữ Gboard không như dự kiến | Đợi bàn phím ổn định, chạm lại ô nhập và kiểm tra chuỗi trước khi gửi. Đã ghi nhận sai khác ở lượt đầu; kiểm thử khi focus ổn định đạt. Đây là quan sát môi trường nhập, chưa có kết luận nguyên nhân. |
+| UIManager lỗi / app thoát lúc mở | Mở Expo Go, chờ màn hình Home rồi mới mở URL dự án. Nếu vẫn lỗi, lưu log AndroidRuntime để tìm nguyên nhân; hiện chưa xác định lỗi do Backend hay kích thước trang nhớ. |
+| Expo Go không phản hồi khi thử chuỗi dài | Đã có một lần Expo Go không phản hồi (ANR) khi nhập nhanh bằng ADB. Nếu gặp lại, lưu ảnh, log và đoạn văn bản không nhạy cảm để thử lại. Mở lại Expo Go; nếu màn hình bị kẹt, thử nhấn Power để tắt rồi bật màn hình. Việc nhập chậm thành công chưa xác nhận rằng lỗi nhập nhanh đã hết. |
+| Màn hình máy ảo đen | Thử nhấn Power để tắt màn hình, nhấn lại để bật rồi mở khóa. Người kiểm thử đã khôi phục được màn hình bằng cách này. Nguyên nhân chưa rõ; chưa cần khôi phục cài đặt gốc. |
+| Con lăn chuột không cuộn như mong đợi | Giữ chuột trái rồi kéo từ dưới lên trong vùng nội dung để mô phỏng vuốt trên điện thoại. Nếu vẫn không cuộn được, ghi lại màn hình đang thử và bàn phím đang mở hay đóng. |
+| Telex Windows mất chữ khi nhập vào máy ảo | Lỗi vẫn được ghi nhận ngày 28/11. Tạm dùng Gboard tiếng Việt trong Android; phần nhập từ Windows vào máy ảo cần được kiểm tra riêng. |
+| Ký tự đầu sau khi đổi ngôn ngữ Gboard không như dự kiến | Đợi bàn phím ổn định, chạm lại ô nhập và kiểm tra nội dung trước khi gửi. Đã có lần ký tự đầu bị sai sau khi đổi ngôn ngữ; những lần thử sau khi chọn lại ô nhập đã đạt, nhưng nguyên nhân vẫn chưa được xác định. |
 | Mật khẩu hiện ký tự khác dự định | Bấm Hiện để kiểm tra, chọn English nếu muốn ký tự ASCII. Mobile không tự bỏ dấu hoặc đổi chuỗi mật khẩu. |
-| Sửa mã nhưng app không thay đổi | Metro phải chạy từ đúng thư mục, không dùng CI=1. Reload trong menu Expo; chỉ dùng --clear khi cần xóa cache Metro. |
-| QR hiện nhưng chưa ghi nhận thanh toán | QR không phải biên nhận. BQL phải đối soát; thử nút Kiểm tra lại thanh toán, đóng chi tiết và tải lại danh sách để cập nhật lịch sử. |
+| Sửa mã nhưng app không thay đổi | Kiểm tra Metro đang chạy từ đúng thư mục và không đặt CI=1. Chọn Reload trong menu Expo; chỉ thêm --clear khi cần xóa cache Metro. |
+| QR hiện nhưng chưa ghi nhận thanh toán | Hóa đơn chỉ được cập nhật sau khi BQL đối soát. Thử nút Kiểm tra lại thanh toán, rồi đóng chi tiết và tải lại danh sách để xem lịch sử mới nhất. |
 
 Tham khảo: [React Native ScrollView](https://reactnative.dev/docs/scrollview), [TextInput](https://reactnative.dev/docs/textinput), [Android Emulator](https://developer.android.com/studio/run/emulator).
 
-Mobile chỉ hoàn tất nghiệm thu khi các luồng native và phối hợp Backend/Web thực tế đều đạt.
+Để hoàn tất nghiệm thu Mobile, cần kiểm tra ứng dụng trên thiết bị hoặc máy ảo và xác nhận các luồng phối hợp với Backend/Web trong môi trường thực tế của nhóm.
