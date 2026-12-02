@@ -85,6 +85,43 @@ export interface ConfirmedMediaAsset {
   confirmedAt?: string;
 }
 
+export interface PendingMediaConfirm {
+  publicId: string;
+  intentToken: string;
+  resourceType: MediaResourceType;
+  purpose: MediaPurpose;
+  ticketId?: number;
+  cloudName: string;
+}
+
+export class MediaWorkflowStageError extends Error {
+  stage: UploadStage;
+  status?: number;
+  retryableConfirm: boolean;
+  pendingConfirm?: PendingMediaConfirm;
+  isAbort: boolean;
+
+  constructor(
+    message: string,
+    options: {
+      stage: UploadStage;
+      status?: number;
+      retryableConfirm?: boolean;
+      pendingConfirm?: PendingMediaConfirm;
+      isAbort?: boolean;
+      name?: string;
+    }
+  ) {
+    super(message);
+    this.name = options.name || (options.isAbort ? 'AbortError' : 'MediaWorkflowStageError');
+    this.stage = options.stage;
+    this.status = options.status;
+    this.retryableConfirm = Boolean(options.retryableConfirm);
+    this.pendingConfirm = options.pendingConfirm;
+    this.isAbort = Boolean(options.isAbort);
+  }
+}
+
 export interface MediaApiClientLike {
   post(url: string, data?: unknown, config?: { signal?: AbortSignal }): Promise<any>;
   get(url: string, config?: { signal?: AbortSignal }): Promise<any>;
@@ -406,21 +443,57 @@ export function isValidCloudinaryHttpsUrl(url: unknown, expectedCloudName?: stri
 
 export function formatMediaWorkflowError(err: unknown, fallback: string): string {
   if (err && typeof err === 'object') {
-    const anyErr = err as { name?: string; status?: number; message?: string; code?: string };
+    const anyErr = err as {
+      name?: string;
+      status?: number;
+      message?: string;
+      code?: string;
+      stage?: UploadStage;
+      response?: { status?: number; data?: { message?: string } };
+    };
     if (anyErr.name === 'AbortError' || anyErr.code === 'ERR_CANCELED') {
+      if (anyErr.stage === 'confirming' && typeof anyErr.message === 'string' && anyErr.message.trim()) {
+        return anyErr.message;
+      }
       return 'Đã hủy thao tác tải tệp lên.';
     }
-    if (anyErr.status === 401) {
+    const status = anyErr.status ?? anyErr.response?.status;
+    const detail = anyErr.response?.data?.message || anyErr.message;
+    if (status === 401) {
       return 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ (401). Vui lòng đăng nhập lại.';
     }
-    if (anyErr.status === 403) {
-      return anyErr.message || 'Bạn không có quyền thực hiện thao tác media này (403).';
+    if (status === 403) {
+      return detail || 'Bạn không có quyền thực hiện thao tác media này (403).';
     }
-    if (anyErr.status === 404) {
-      return anyErr.message || 'Không tìm thấy phiếu sự cố hoặc tệp media yêu cầu (404).';
+    if (status === 404) {
+      return detail || 'Không tìm thấy phiếu sự cố hoặc tệp media yêu cầu (404).';
     }
-    if (anyErr.status === 503) {
-      return anyErr.message || 'Dịch vụ lưu trữ tệp hoặc cơ sở dữ liệu hiện không khả dụng (503).';
+    if (status === 400) {
+      return detail || 'Yêu cầu tải hoặc xác nhận tệp không hợp lệ (400).';
+    }
+    if (status === 503) {
+      return detail || 'Dịch vụ lưu trữ tệp hoặc cơ sở dữ liệu hiện không khả dụng (503).';
+    }
+    if (typeof detail === 'string' && detail.trim()) {
+      return detail;
+    }
+  }
+  return fallback;
+}
+
+function getHttpStatusFromError(err: unknown): number | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const anyErr = err as { status?: unknown; response?: { status?: unknown } };
+  if (typeof anyErr.status === 'number') return anyErr.status;
+  if (typeof anyErr.response?.status === 'number') return anyErr.response.status;
+  return undefined;
+}
+
+function getMessageFromError(err: unknown, fallback: string): string {
+  if (err && typeof err === 'object') {
+    const anyErr = err as { message?: unknown; response?: { data?: { message?: unknown } } };
+    if (typeof anyErr.response?.data?.message === 'string' && anyErr.response.data.message.trim()) {
+      return anyErr.response.data.message;
     }
     if (typeof anyErr.message === 'string' && anyErr.message.trim()) {
       return anyErr.message;
@@ -429,11 +502,98 @@ export function formatMediaWorkflowError(err: unknown, fallback: string): string
   return fallback;
 }
 
+function isAbortLikeError(err: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  if (!err || typeof err !== 'object') return false;
+  const anyErr = err as { name?: string; code?: string; isAbort?: boolean };
+  return (
+    Boolean(anyErr.isAbort) ||
+    anyErr.name === 'AbortError' ||
+    anyErr.name === 'CanceledError' ||
+    anyErr.code === 'ERR_CANCELED'
+  );
+}
+
+function isNonRetryableConfirmStatus(status?: number): boolean {
+  return status === 400 || status === 401 || status === 403 || status === 404 || status === 422;
+}
+
+export async function confirmDirectUploadedAsset(
+  pending: PendingMediaConfirm,
+  options: {
+    signal?: AbortSignal;
+    apiClient: MediaApiClientLike;
+    confirmEndpoint?: string;
+  }
+): Promise<ConfirmedMediaAsset> {
+  const confirmUrl = options.confirmEndpoint || MEDIA_ENDPOINT_PATHS.CONFIRM;
+  if (options.signal?.aborted) {
+    throw new MediaWorkflowStageError(
+      'Đã dừng chờ xác nhận tệp trên trình duyệt (lưu ý: máy chủ không tự động hoàn tác nếu đã tiếp nhận yêu cầu). Bạn có thể thử xác nhận lại hoặc xóa tệp.',
+      { stage: 'confirming', retryableConfirm: true, pendingConfirm: pending, isAbort: true }
+    );
+  }
+
+  let confirmEnvelope: ApiEnvelope<ConfirmedMediaAsset>;
+  try {
+    confirmEnvelope = (await options.apiClient.post(
+      confirmUrl,
+      {
+        publicId: pending.publicId,
+        intentToken: pending.intentToken,
+        resourceType: pending.resourceType,
+      },
+      { signal: options.signal }
+    )) as unknown as ApiEnvelope<ConfirmedMediaAsset>;
+  } catch (err: unknown) {
+    if (isAbortLikeError(err, options.signal)) {
+      throw new MediaWorkflowStageError(
+        'Đã dừng chờ xác nhận tệp trên trình duyệt (lưu ý: máy chủ không tự động hoàn tác nếu đã tiếp nhận yêu cầu). Bạn có thể thử xác nhận lại hoặc xóa tệp.',
+        { stage: 'confirming', retryableConfirm: true, pendingConfirm: pending, isAbort: true }
+      );
+    }
+    const status = getHttpStatusFromError(err);
+    const retryable = !isNonRetryableConfirmStatus(status);
+    throw new MediaWorkflowStageError(
+      getMessageFromError(
+        err,
+        retryable
+          ? 'Không thể xác nhận tệp với máy chủ lúc này. Tệp đã lên lưu trữ, bạn có thể thử xác nhận lại.'
+          : 'Không thể xác nhận tệp với máy chủ.'
+      ),
+      {
+        stage: 'confirming',
+        status,
+        retryableConfirm: retryable,
+        ...(retryable ? { pendingConfirm: pending } : {}),
+      }
+    );
+  }
+
+  const confirmed = confirmEnvelope?.data;
+  if (
+    !confirmEnvelope?.success ||
+    !confirmed ||
+    confirmed.publicId !== pending.publicId ||
+    confirmed.resourceType !== pending.resourceType ||
+    confirmed.purpose !== pending.purpose ||
+    !isValidCloudinaryHttpsUrl(confirmed.secureUrl, pending.cloudName)
+  ) {
+    throw new MediaWorkflowStageError(
+      confirmEnvelope?.message || 'Máy chủ chưa xác nhận tệp tải lên hợp lệ.',
+      { stage: 'confirming', retryableConfirm: false }
+    );
+  }
+
+  return confirmed;
+}
+
 /**
- * Thực thi toàn bộ quy trình Direct Signed Upload 3 bước cho Technician / BQL:
+ * Thực thi quy trình Direct Signed Upload 3 bước cho Technician / BQL:
  * 1. Xin chữ ký & Intent Token từ Backend (`POST /api/media/signature`)
  * 2. Tải trực tiếp nhị phân lên Cloudinary (`signed.uploadUrl`, không gửi Bearer JWT)
  * 3. Xác nhận tài sản với Backend (`POST /api/media/confirm`) để lưu MediaAsset bền vững
+ * Nếu truyền `pendingConfirm` hợp lệ từ lần thử trước bị lỗi tạm thời ở bước 3, hàm sẽ xác nhận lại trực tiếp để tránh tạo tệp dư thừa.
  */
 export async function executeDirectSignedUpload(
   file: Blob & UploadCandidateFile,
@@ -441,6 +601,8 @@ export async function executeDirectSignedUpload(
     purpose: MediaPurpose;
     ticketId?: number;
     signal?: AbortSignal;
+    pendingConfirm?: PendingMediaConfirm | null;
+    onPendingConfirm?: (pending: PendingMediaConfirm | null) => void;
     onStageChange?: (stage: UploadStage) => void;
     onProgress?: (percent: number) => void;
     apiClient: MediaApiClientLike;
@@ -457,7 +619,9 @@ export async function executeDirectSignedUpload(
 
   const fileCheck = validateMediaCandidateFile(file);
   if (!fileCheck.isValid || !fileCheck.resourceType || !fileCheck.format) {
-    throw new Error(fileCheck.error || 'Tệp không hợp lệ để tải lên.');
+    throw new MediaWorkflowStageError(fileCheck.error || 'Tệp không hợp lệ để tải lên.', {
+      stage: 'idle',
+    });
   }
 
   const purposeCheck = validateSignaturePayloadForPurpose({
@@ -466,25 +630,65 @@ export async function executeDirectSignedUpload(
     ticketId: options.ticketId,
   });
   if (!purposeCheck.isValid) {
-    throw new Error(purposeCheck.error || 'Tham số tải lên không hợp lệ.');
+    throw new MediaWorkflowStageError(purposeCheck.error || 'Tham số tải lên không hợp lệ.', {
+      stage: 'idle',
+    });
   }
 
   if (options.signal?.aborted) {
     throw createAbortError();
   }
 
+  const reusablePending =
+    options.pendingConfirm &&
+    options.pendingConfirm.purpose === options.purpose &&
+    options.pendingConfirm.ticketId === options.ticketId &&
+    options.pendingConfirm.resourceType === fileCheck.resourceType
+      ? options.pendingConfirm
+      : null;
+
+  if (reusablePending) {
+    options.onStageChange?.('confirming');
+    options.onProgress?.(100);
+    try {
+      const confirmed = await confirmDirectUploadedAsset(reusablePending, {
+        signal: options.signal,
+        apiClient: client,
+        confirmEndpoint: endpoints.CONFIRM,
+      });
+      options.onPendingConfirm?.(null);
+      options.onStageChange?.('confirmed');
+      options.onProgress?.(100);
+      return confirmed;
+    } catch (err) {
+      if (err instanceof MediaWorkflowStageError && !err.retryableConfirm) {
+        options.onPendingConfirm?.(null);
+      }
+      throw err;
+    }
+  }
+
   // Bước 1: Xin chữ ký tải lên từ Backend
   options.onStageChange?.('signing');
   options.onProgress?.(0);
-  const sigEnvelope = (await client.post(
-    endpoints.SIGNATURE,
-    {
-      purpose: options.purpose,
-      resourceType: fileCheck.resourceType,
-      ...(options.ticketId !== undefined ? { ticketId: options.ticketId } : {}),
-    },
-    { signal: options.signal }
-  )) as unknown as ApiEnvelope<UploadSignatureResponse>;
+  let sigEnvelope: ApiEnvelope<UploadSignatureResponse>;
+  try {
+    sigEnvelope = (await client.post(
+      endpoints.SIGNATURE,
+      {
+        purpose: options.purpose,
+        resourceType: fileCheck.resourceType,
+        ...(options.ticketId !== undefined ? { ticketId: options.ticketId } : {}),
+      },
+      { signal: options.signal }
+    )) as unknown as ApiEnvelope<UploadSignatureResponse>;
+  } catch (err) {
+    if (isAbortLikeError(err, options.signal)) throw createAbortError();
+    throw new MediaWorkflowStageError(
+      getMessageFromError(err, 'Không thể khởi tạo phiên tải tệp từ máy chủ.'),
+      { stage: 'signing', status: getHttpStatusFromError(err) }
+    );
+  }
 
   const signed = sigEnvelope?.data;
   const sigValidation = validateUploadSignatureContract(
@@ -494,7 +698,10 @@ export async function executeDirectSignedUpload(
     fileCheck.resourceType
   );
   if (!sigValidation.isValid || !signed) {
-    throw new Error(sigValidation.error || 'Chữ ký tải lên từ máy chủ không hợp lệ.');
+    throw new MediaWorkflowStageError(
+      sigValidation.error || 'Chữ ký tải lên từ máy chủ không hợp lệ.',
+      { stage: 'signing' }
+    );
   }
 
   if (options.signal?.aborted) {
@@ -504,12 +711,21 @@ export async function executeDirectSignedUpload(
   // Bước 2: Tải nhị phân trực tiếp lên Cloudinary (không gửi JWT Backend)
   options.onStageChange?.('uploading');
   const formData = buildCloudinaryFormData(file, signed);
-  const uploadResult = await uploader({
-    uploadUrl: signed.uploadUrl,
-    formData,
-    signal: options.signal,
-    onProgress: options.onProgress,
-  });
+  let uploadResult: { public_id?: string; resource_type?: string };
+  try {
+    uploadResult = await uploader({
+      uploadUrl: signed.uploadUrl,
+      formData,
+      signal: options.signal,
+      onProgress: options.onProgress,
+    });
+  } catch (err) {
+    if (isAbortLikeError(err, options.signal)) throw createAbortError();
+    throw new MediaWorkflowStageError(
+      getMessageFromError(err, 'Không thể tải tệp lên dịch vụ lưu trữ Cloudinary.'),
+      { stage: 'uploading', status: getHttpStatusFromError(err) }
+    );
+  }
 
   const expectedFullPublicId =
     signed.folder && !signed.publicId.startsWith(`${signed.folder}/`)
@@ -521,40 +737,47 @@ export async function executeDirectSignedUpload(
     uploadResult.public_id !== expectedFullPublicId ||
     uploadResult.resource_type !== fileCheck.resourceType
   ) {
-    throw new Error('Phản hồi tải lên từ Cloudinary không khớp với phiên đã được cấp phép.');
+    throw new MediaWorkflowStageError(
+      'Phản hồi tải lên từ Cloudinary không khớp với phiên đã được cấp phép.',
+      { stage: 'uploading' }
+    );
   }
 
+  const pendingConfirm: PendingMediaConfirm = {
+    publicId: uploadResult.public_id,
+    intentToken: signed.intentToken,
+    resourceType: fileCheck.resourceType,
+    purpose: options.purpose,
+    ticketId: options.ticketId,
+    cloudName: signed.cloudName,
+  };
+  options.onPendingConfirm?.(pendingConfirm);
+
   if (options.signal?.aborted) {
-    throw createAbortError();
+    throw new MediaWorkflowStageError(
+      'Đã dừng chờ xác nhận tệp trên trình duyệt (lưu ý: máy chủ không tự động hoàn tác nếu đã tiếp nhận yêu cầu). Bạn có thể thử xác nhận lại hoặc xóa tệp.',
+      { stage: 'confirming', retryableConfirm: true, pendingConfirm, isAbort: true }
+    );
   }
 
   // Bước 3: Xác nhận và kiểm duyệt tài sản qua Backend (`POST /api/media/confirm`)
   options.onStageChange?.('confirming');
-  const confirmEnvelope = (await client.post(
-    endpoints.CONFIRM,
-    {
-      publicId: uploadResult.public_id,
-      intentToken: signed.intentToken,
-      resourceType: fileCheck.resourceType,
-    },
-    { signal: options.signal }
-  )) as unknown as ApiEnvelope<ConfirmedMediaAsset>;
-
-  const confirmed = confirmEnvelope?.data;
-  if (
-    !confirmEnvelope?.success ||
-    !confirmed ||
-    confirmed.publicId !== uploadResult.public_id ||
-    confirmed.resourceType !== fileCheck.resourceType ||
-    confirmed.purpose !== options.purpose ||
-    !isValidCloudinaryHttpsUrl(confirmed.secureUrl, signed.cloudName)
-  ) {
-    throw new Error(confirmEnvelope?.message || 'Máy chủ chưa xác nhận tệp tải lên hợp lệ.');
+  try {
+    const confirmed = await confirmDirectUploadedAsset(pendingConfirm, {
+      signal: options.signal,
+      apiClient: client,
+      confirmEndpoint: endpoints.CONFIRM,
+    });
+    options.onPendingConfirm?.(null);
+    options.onStageChange?.('confirmed');
+    options.onProgress?.(100);
+    return confirmed;
+  } catch (err) {
+    if (err instanceof MediaWorkflowStageError && !err.retryableConfirm) {
+      options.onPendingConfirm?.(null);
+    }
+    throw err;
   }
-
-  options.onStageChange?.('confirmed');
-  options.onProgress?.(100);
-  return confirmed;
 }
 
 export interface ParsedMediaDescriptor {

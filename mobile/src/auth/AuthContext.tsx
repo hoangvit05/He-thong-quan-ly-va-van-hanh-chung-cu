@@ -35,7 +35,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (sequence.current !== attempt) return;
       const resident = unwrap(response.data);
       try { assertResident(resident); }
-      catch (cause) { await clearAuthToken(); setRestoreError(errorMessage(cause)); return; }
+      catch (cause) {
+        if (sequence.current !== attempt) return;
+        await clearAuthToken();
+        if (sequence.current === attempt) setRestoreError(errorMessage(cause));
+        return;
+      }
       if (sequence.current === attempt) setUser(resident);
     } catch (cause) {
       if (sequence.current === attempt) setRestoreError(errorMessage(cause));

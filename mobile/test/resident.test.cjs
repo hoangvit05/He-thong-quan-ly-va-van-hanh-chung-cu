@@ -1,6 +1,7 @@
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 const Module = require('node:module');
 const ts = require('typescript');
 const React = require('react');
@@ -92,7 +93,7 @@ const { ProfileScreen } = require('../src/screens/ProfileScreen.tsx');
 const { InvoiceScreen } = require('../src/screens/InvoiceScreen.tsx');
 const { NotificationScreen } = require('../src/screens/NotificationScreen.tsx');
 const { useResource } = require('../src/api/useResource.ts');
-const { validatePassword, validMonth, safeQrUrl } = require('../src/api/resident.ts');
+const { validatePassword, validMonth, safeQrUrl, money, errorMessage } = require('../src/api/resident.ts');
 const resident = { id: 1, username: 'resident', fullName: 'Test Resident', role: 'RESIDENT', isApproved: true,
   email: null, phone: null, roomId: 2, room: { id: 2, roomNumber: 'A101', floor: 1, area: '72.5', status: 'OCCUPIED' } };
 const invoice = { id: 7, month: '2026-11', managementFee: '100.00', parkingFee: '10.00', waterFee: '20.00',
@@ -677,7 +678,7 @@ test('maintenance input limits match backend contracts, including no Base64 feed
   assert.ok(validateFeedback('abc', 'data:image/png;base64,aaaa'));
 });
 
-const { validateAttachment, pickAttachment, uploadAttachment, uploadClient, mediaLimits } = require('../src/api/media.ts');
+const { validateAttachment, pickAttachment, uploadAttachment, uploadClient, mediaLimits, MediaTransferError } = require('../src/api/media.ts');
 const { useNotificationUpdates } = require('../src/api/useNotificationUpdates.ts');
 const photo = { uri: 'file:///photo.jpg', name: 'attachment.jpg', kind: 'image', format: 'jpg', mimeType: 'image/jpeg', bytes: 1024 };
 const signature = { cloudName: 'demo-cloud', apiKey: 'public-key', timestamp: 12345, signature: 'test-signature',
@@ -960,4 +961,193 @@ test('feedback accepts Vietnamese and English without ASCII conversion', async (
   const body = JSON.parse(calls.find(c => c.method === 'post').data);
   assert.equal(body.title, 'Vệ sinh / Cleaning');
   assert.equal(body.content, 'Đề nghị vệ sinh hành lang. Please clean the hallway.');
+});
+
+test('confirm failure (503/network) retries /api/media/confirm with same publicId and intentToken without orphan re-upload', async () => {
+  await setAuthToken('resident');
+  let confirmAttempts = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, signature);
+    if (config.url === '/api/media/confirm') {
+      confirmAttempts++;
+      if (confirmAttempts === 1) return fail(config, 503, 'Cơ sở dữ liệu tạm gián đoạn.');
+      return ok(config, confirmedPhoto);
+    }
+    if (config.url === '/api/tickets') return ok(config, ticketFixture);
+    throw Error('Unexpected request ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } };
+  };
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  assert.match(text(), /Cơ sở dữ liệu tạm gián đoạn/);
+  assert.match(text(), /chỉ xác nhận với máy chủ/);
+  assert.equal(calls.some(c => c.url === '/api/tickets'), false);
+  await press('Gửi báo hỏng');
+  const sigCalls = calls.filter(c => c.url === '/api/media/signature');
+  const confCalls = calls.filter(c => c.url === '/api/media/confirm');
+  assert.equal(sigCalls.length, 1);
+  assert.equal(cloudCalls.length, 1);
+  assert.equal(confCalls.length, 2);
+  assert.deepEqual(JSON.parse(confCalls[0].data), JSON.parse(confCalls[1].data));
+  assert.equal(JSON.parse(calls.find(c => c.url === '/api/tickets').data).mediaUrl, confirmedPhoto.secureUrl);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+});
+
+test('dropped network response on confirm recovers via idempotent confirm retry without duplicate upload', async () => {
+  await setAuthToken('resident');
+  let confirmAttempts = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, signature);
+    if (config.url === '/api/media/confirm') {
+      confirmAttempts++;
+      if (confirmAttempts === 1) throw new axios.AxiosError('Network Error', 'ERR_NETWORK', config);
+      return ok(config, confirmedPhoto);
+    }
+    if (config.url === '/api/tickets') return ok(config, ticketFixture);
+    throw Error('Unexpected request ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } };
+  };
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  assert.match(text(), /Mất kết nối khi xác nhận tệp/);
+  await press('Gửi báo hỏng');
+  assert.equal(calls.filter(c => c.url === '/api/media/signature').length, 1);
+  assert.equal(cloudCalls.length, 1);
+  assert.equal(calls.filter(c => c.url === '/api/media/confirm').length, 2);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+});
+
+test('expired intent token (400) or 403 on confirm invalidates stale pending state cleanly', async () => {
+  await setAuthToken('resident');
+  let round = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') {
+      round++;
+      return ok(config, { ...signature, publicId: 'tickets_u1_' + round, intentToken: 'intent_' + round });
+    }
+    if (config.url === '/api/media/confirm') {
+      if (round === 1) return fail(config, 400, 'Intent Token đã hết hạn.');
+      return fail(config, 403, 'Bạn không còn quyền xác nhận tệp.');
+    }
+    throw Error('Unexpected request ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: 'apartment/tickets/tickets_u1_' + round, resource_type: 'image' } };
+  };
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  assert.match(text(), /Intent Token đã hết hạn/);
+  assert.doesNotMatch(text(), /chỉ xác nhận với máy chủ/);
+  await press('Gửi báo hỏng');
+  assert.equal(calls.filter(c => c.url === '/api/media/signature').length, 2);
+  assert.equal(cloudCalls.length, 2);
+  assert.match(text(), /không còn quyền xác nhận/);
+  assert.doesNotMatch(text(), /chỉ xác nhận với máy chủ/);
+  assert.equal(calls.some(c => c.url === '/api/tickets'), false);
+});
+
+test('aborting during confirm keeps pending confirm without claiming server rollback', async () => {
+  await setAuthToken('resident');
+  let rejectStalled;
+  let confirmAttempts = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, signature);
+    if (config.url === '/api/media/confirm') {
+      confirmAttempts++;
+      if (confirmAttempts === 1) return new Promise((_, reject) => { rejectStalled = reject; });
+      return ok(config, confirmedPhoto);
+    }
+    if (config.url === '/api/tickets') return ok(config, ticketFixture);
+    throw Error('Unexpected request ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } };
+  };
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  const sendPress = visibleButton('Gửi báo hỏng').props.onPress;
+  await act(async () => { sendPress(); });
+  await flush();
+  await press('Hủy tải tệp');
+  assert.match(text(), /không tự động hoàn tác/);
+  await press('Gửi báo hỏng');
+  assert.equal(calls.filter(c => c.url === '/api/media/signature').length, 1);
+  assert.equal(cloudCalls.length, 1);
+  assert.equal(calls.filter(c => c.url === '/api/media/confirm').length, 2);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+  rejectStalled?.(new Error('canceled'));
+});
+
+test('retry after failed ticket POST reuses confirmed secureUrl without extra upload or confirm calls', async () => {
+  await setAuthToken('resident');
+  let ticketAttempts = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, signature);
+    if (config.url === '/api/media/confirm') return ok(config, confirmedPhoto);
+    if (config.url === '/api/tickets') {
+      ticketAttempts++;
+      if (ticketAttempts === 1) return fail(config, 503, 'Lỗi tạm thời khi tạo phiếu.');
+      return ok(config, ticketFixture);
+    }
+    throw Error('Unexpected request ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } };
+  };
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  assert.match(text(), /Lỗi tạm thời khi tạo phiếu/);
+  await press('Gửi báo hỏng');
+  assert.equal(calls.filter(c => c.url === '/api/media/signature').length, 1);
+  assert.equal(cloudCalls.length, 1);
+  assert.equal(calls.filter(c => c.url === '/api/media/confirm').length, 1);
+  assert.equal(calls.filter(c => c.url === '/api/tickets').length, 2);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+});
+
+test('Decimal money formatting avoids float precision loss and errorMessage maps HTTP statuses safely', () => {
+  assert.equal(money('9007199254740993.55'), '9.007.199.254.740.993,55 ₫');
+  assert.equal(money('1500000.00'), '1.500.000 ₫');
+  assert.equal(money('1234.996'), '1.235 ₫');
+  assert.equal(money('1234.50'), '1.234,5 ₫');
+  assert.equal(money('-0.00'), '0 ₫');
+  assert.equal(money(null), '—');
+  assert.equal(money('not-a-number'), '—');
+  assert.equal(MediaTransferError.name, 'MediaTransferError');
+  for (const [status, pattern] of [[401, /hết hạn/], [403, /quyền/], [404, /Không tìm thấy/], [409, /vừa thay đổi/], [503, /gián đoạn/]]) {
+    const err = new axios.AxiosError('raw internal error', 'ERR_BAD_RESPONSE', {}, undefined, { status, data: {} });
+    assert.match(errorMessage(err), pattern);
+    assert.doesNotMatch(errorMessage(err), /raw internal error/);
+  }
+});
+
+test('mobile source files contain no CLOUDINARY_API_SECRET or unsigned upload_preset', () => {
+  const mobileRoot = path.join(__dirname, '..');
+  const files = [path.join(mobileRoot, 'App.tsx')];
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) files.push(full);
+    }
+  };
+  walk(path.join(mobileRoot, 'src'));
+  for (const filePath of files) {
+    const src = fs.readFileSync(filePath, 'utf8');
+    assert.equal(src.includes('CLOUDINARY_API_SECRET'), false, filePath);
+    assert.equal(src.includes('upload_preset'), false, filePath);
+  }
 });

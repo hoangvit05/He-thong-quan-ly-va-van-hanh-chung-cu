@@ -17,6 +17,8 @@ import {
 import {
   ConfirmedMediaAsset,
   MediaResourceType,
+  MediaWorkflowStageError,
+  PendingMediaConfirm,
   UploadStage,
   executeDirectSignedUpload,
   formatMediaWorkflowError,
@@ -170,6 +172,8 @@ export const TechnicianTasksPage: React.FC = () => {
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string>('');
   const [localPreviewType, setLocalPreviewType] = useState<MediaResourceType>('image');
   const [confirmedUploadAsset, setConfirmedUploadAsset] = useState<ConfirmedMediaAsset | null>(null);
+  const [pendingUploadConfirm, setPendingUploadConfirm] = useState<PendingMediaConfirm | null>(null);
+  const pendingConfirmRef = useRef<PendingMediaConfirm | null>(null);
   const uploadAbortControllerRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -438,6 +442,7 @@ export const TechnicianTasksPage: React.FC = () => {
   const resetSignedUploadState = useCallback(() => {
     uploadAbortControllerRef.current?.abort();
     uploadAbortControllerRef.current = null;
+    pendingConfirmRef.current = null;
     setUploadStage('idle');
     setUploadProgress(0);
     setUploadError('');
@@ -445,6 +450,7 @@ export const TechnicianTasksPage: React.FC = () => {
     setLocalPreviewUrl('');
     setLocalPreviewType('image');
     setConfirmedUploadAsset(null);
+    setPendingUploadConfirm(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -458,21 +464,31 @@ export const TechnicianTasksPage: React.FC = () => {
   }, [completeSubmitting, resetSignedUploadState]);
 
   const startSignedUploadForFile = useCallback(
-    async (file: File, ticketId: number) => {
+    async (file: File, ticketId: number, existingPending: PendingMediaConfirm | null = null) => {
       uploadAbortControllerRef.current?.abort();
       const controller = new AbortController();
       uploadAbortControllerRef.current = controller;
 
+      const reusablePending =
+        existingPending && existingPending.ticketId === ticketId ? existingPending : null;
+      pendingConfirmRef.current = reusablePending;
+      setPendingUploadConfirm(reusablePending);
       setUploadError('');
       setCompleteError('');
       setConfirmedUploadAsset(null);
-      setUploadProgress(0);
+      setUploadProgress(reusablePending ? 100 : 0);
 
       try {
         const confirmed = await executeDirectSignedUpload(file, {
           purpose: 'materials',
           ticketId,
           signal: controller.signal,
+          pendingConfirm: reusablePending,
+          onPendingConfirm: (pending) => {
+            if (!isMountedRef.current) return;
+            pendingConfirmRef.current = pending;
+            setPendingUploadConfirm(pending);
+          },
           apiClient: axiosClient,
           endpoints: API_ENDPOINTS.MEDIA,
           onStageChange: (stage) => {
@@ -488,14 +504,32 @@ export const TechnicianTasksPage: React.FC = () => {
         });
 
         if (!isMountedRef.current || controller.signal.aborted) return;
+        pendingConfirmRef.current = null;
+        setPendingUploadConfirm(null);
         setConfirmedUploadAsset(confirmed);
         setUploadStage('confirmed');
         setUploadProgress(100);
       } catch (err: unknown) {
         if (!isMountedRef.current) return;
+        const nextPending =
+          err instanceof MediaWorkflowStageError && err.retryableConfirm && err.pendingConfirm
+            ? err.pendingConfirm
+            : null;
+        pendingConfirmRef.current = nextPending;
+        setPendingUploadConfirm(nextPending);
         if (controller.signal.aborted) {
-          setUploadStage('idle');
-          setUploadProgress(0);
+          if (nextPending) {
+            setUploadStage('error');
+            setUploadError(
+              formatMediaWorkflowError(
+                err,
+                'Đã dừng chờ xác nhận tệp trên trình duyệt (máy chủ không tự động hoàn tác). Bạn có thể thử xác nhận lại hoặc xóa tệp.'
+              )
+            );
+          } else {
+            setUploadStage('idle');
+            setUploadProgress(0);
+          }
           return;
         }
         setUploadStage('error');
@@ -520,6 +554,8 @@ export const TechnicianTasksPage: React.FC = () => {
 
     uploadAbortControllerRef.current?.abort();
     uploadAbortControllerRef.current = null;
+    pendingConfirmRef.current = null;
+    setPendingUploadConfirm(null);
     setConfirmedUploadAsset(null);
     setUploadProgress(0);
     setCompleteError('');
@@ -537,7 +573,7 @@ export const TechnicianTasksPage: React.FC = () => {
     setSelectedMediaFile(file);
     setLocalPreviewType(validation.resourceType);
     setLocalPreviewUrl(previewObjectUrl);
-    void startSignedUploadForFile(file, completingTicket.id);
+    void startSignedUploadForFile(file, completingTicket.id, null);
   };
 
   const handleCancelUpload = () => {
@@ -548,11 +584,15 @@ export const TechnicianTasksPage: React.FC = () => {
     if (!completingTicket || !selectedMediaFile) return;
     const validation = validateMediaCandidateFile(selectedMediaFile);
     if (!validation.isValid) {
+      pendingConfirmRef.current = null;
+      setPendingUploadConfirm(null);
       setUploadStage('error');
       setUploadError(validation.error || 'Tệp không hợp lệ.');
       return;
     }
-    void startSignedUploadForFile(selectedMediaFile, completingTicket.id);
+    const existingPending =
+      pendingConfirmRef.current?.ticketId === completingTicket.id ? pendingConfirmRef.current : null;
+    void startSignedUploadForFile(selectedMediaFile, completingTicket.id, existingPending);
   };
 
   // Đóng các modal bằng phím Escape (dọn dẹp an toàn nếu đang upload)
@@ -2225,7 +2265,7 @@ export const TechnicianTasksPage: React.FC = () => {
                                 cursor: 'pointer',
                               }}
                             >
-                              🔄 Thử tải lên lại
+                              {pendingUploadConfirm ? '🔄 Thử xác nhận lại' : '🔄 Thử tải lên lại'}
                             </button>
                           </div>
                         )}

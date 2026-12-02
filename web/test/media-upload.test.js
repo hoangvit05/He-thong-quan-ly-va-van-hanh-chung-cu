@@ -11,6 +11,8 @@ import {
   validateUploadSignatureContract,
   buildCloudinaryFormData,
   executeDirectSignedUpload,
+  confirmDirectUploadedAsset,
+  MediaWorkflowStageError,
   parseMediaDescriptor,
   resolveDisplayMediaUrl,
   formatMediaWorkflowError,
@@ -461,5 +463,172 @@ describe('2. MEDIA ACCESS RESOLUTION & SOURCE SECURITY CONTRACTS (PHASE B)', () 
         `Không được dùng unsigned upload_preset trong ${filePath}`
       );
     }
+  });
+
+  it('MU-08: Retry /api/media/confirm khi lỗi tạm thời (503/network) tái sử dụng cùng publicId + intentToken, không upload lại', async () => {
+    const mockSigned = {
+      cloudName: 'apt_cloud_demo',
+      apiKey: '9988776655',
+      timestamp: 1730000111,
+      signature: 'signed_sha1_hash',
+      folder: 'apartment/materials/ticket_42',
+      publicId: 'materials_u7_retry_confirm',
+      resourceType: 'image',
+      deliveryType: 'authenticated',
+      uploadUrl: 'https://api.cloudinary.com/v1_1/apt_cloud_demo/image/upload',
+      allowedFormats: ['png'],
+      maxFileSize: 5 * 1024 * 1024,
+      tags: 'apartment,materials',
+      context: 'uploaded_by=7|ticket_id=42',
+      intentToken: 'intent.token.retry',
+    };
+    const expectedFullPublicId = `${mockSigned.folder}/${mockSigned.publicId}`;
+    let sigCalls = 0;
+    let uploadCalls = 0;
+    const confirmBodies = [];
+    let pendingFromCallback = null;
+
+    const apiClient = {
+      post: async (url, body) => {
+        if (url === API_ENDPOINTS.MEDIA.SIGNATURE) {
+          sigCalls++;
+          return { success: true, data: mockSigned };
+        }
+        if (url === API_ENDPOINTS.MEDIA.CONFIRM) {
+          confirmBodies.push(body);
+          if (confirmBodies.length === 1) {
+            const err = new Error('Cơ sở dữ liệu tạm gián đoạn');
+            err.status = 503;
+            throw err;
+          }
+          return {
+            success: true,
+            data: {
+              publicId: expectedFullPublicId,
+              secureUrl: `https://res.cloudinary.com/apt_cloud_demo/image/authenticated/v1/${expectedFullPublicId}.png`,
+              resourceType: 'image',
+              format: 'png',
+              bytes: 1024,
+              purpose: 'materials',
+              ticketId: 42,
+            },
+          };
+        }
+        throw new Error('Unexpected URL');
+      },
+      get: async () => ({}),
+    };
+
+    const uploadTransport = async () => {
+      uploadCalls++;
+      return { public_id: expectedFullPublicId, resource_type: 'image' };
+    };
+
+    const file = makeMockBlobFile('ok.png', 'image/png', 1024);
+    let capturedError;
+    await assert.rejects(
+      () =>
+        executeDirectSignedUpload(file, {
+          purpose: 'materials',
+          ticketId: 42,
+          apiClient,
+          uploadTransport,
+          onPendingConfirm: (p) => {
+            pendingFromCallback = p;
+          },
+        }),
+      (err) => {
+        capturedError = err;
+        return err instanceof MediaWorkflowStageError && err.retryableConfirm === true;
+      }
+    );
+
+    assert.ok(capturedError.pendingConfirm);
+    assert.deepStrictEqual(pendingFromCallback, capturedError.pendingConfirm);
+
+    const confirmed = await executeDirectSignedUpload(file, {
+      purpose: 'materials',
+      ticketId: 42,
+      pendingConfirm: capturedError.pendingConfirm,
+      onPendingConfirm: (p) => {
+        pendingFromCallback = p;
+      },
+      apiClient,
+      uploadTransport,
+    });
+
+    assert.strictEqual(sigCalls, 1);
+    assert.strictEqual(uploadCalls, 1);
+    assert.strictEqual(confirmBodies.length, 2);
+    assert.deepStrictEqual(confirmBodies[0], confirmBodies[1]);
+    assert.strictEqual(pendingFromCallback, null);
+    assert.strictEqual(confirmed.publicId, expectedFullPublicId);
+  });
+
+  it('MU-09: Lỗi 400 (hết hạn Intent Token) hoặc 403 ở /confirm đánh dấu non-retryable và xóa pendingConfirm', async () => {
+    const pending = {
+      publicId: 'apartment/materials/ticket_42/item',
+      intentToken: 'expired.token',
+      resourceType: 'image',
+      purpose: 'materials',
+      ticketId: 42,
+      cloudName: 'apt_cloud_demo',
+    };
+    let updatedPending = pending;
+
+    for (const status of [400, 403]) {
+      await assert.rejects(
+        () =>
+          executeDirectSignedUpload(makeMockBlobFile('ok.png', 'image/png', 1024), {
+            purpose: 'materials',
+            ticketId: 42,
+            pendingConfirm: pending,
+            onPendingConfirm: (p) => {
+              updatedPending = p;
+            },
+            apiClient: {
+              post: async () => {
+                const err = new Error('Rejected confirm');
+                err.status = status;
+                throw err;
+              },
+              get: async () => ({}),
+            },
+          }),
+        (err) => err instanceof MediaWorkflowStageError && err.retryableConfirm === false && err.status === status
+      );
+      assert.strictEqual(updatedPending, null);
+    }
+  });
+
+  it('MU-10: Abort ở bước confirming không giả định server rollback và giữ pendingConfirm để retry idempotent', async () => {
+    const pending = {
+      publicId: 'apartment/materials/ticket_42/aborted',
+      intentToken: 'valid.token',
+      resourceType: 'image',
+      purpose: 'materials',
+      ticketId: 42,
+      cloudName: 'apt_cloud_demo',
+    };
+    const controller = new AbortController();
+    controller.abort();
+
+    await assert.rejects(
+      () =>
+        confirmDirectUploadedAsset(pending, {
+          signal: controller.signal,
+          apiClient: { post: async () => ({}), get: async () => ({}) },
+        }),
+      (err) => {
+        const msg = formatMediaWorkflowError(err, 'fallback');
+        return (
+          err instanceof MediaWorkflowStageError &&
+          err.isAbort === true &&
+          err.retryableConfirm === true &&
+          err.pendingConfirm?.publicId === pending.publicId &&
+          /không tự động hoàn tác/i.test(msg)
+        );
+      }
+    );
   });
 });

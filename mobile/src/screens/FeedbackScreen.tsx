@@ -1,6 +1,6 @@
 import { ScreenScroll } from '../components/ScreenScroll';
 // Phụ trách: Thuần — góp ý cá nhân và phản hồi BQL.
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RefreshControl, Text, View } from 'react-native';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { Feedback, validateFeedback } from '../api/maintenance';
@@ -16,6 +16,8 @@ export function FeedbackScreen() {
   const [content, setContent] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const request = useSubmit<Feedback>();
   const list = useResource<Feedback[]>(API_ENDPOINTS.FEEDBACK.MY_FEEDBACK + '?page=' + page + '&limit=10', 30000);
   async function send() {
@@ -23,7 +25,7 @@ export function FeedbackScreen() {
     setError(invalid); setMessage(''); if (invalid) return;
     // Do not send roomId/residentId/reply/isResolved; server owns identity and reply state.
     const feedback = await request.submit(API_ENDPOINTS.FEEDBACK.SUBMIT, { title: title.trim(), content: content.trim() });
-    if (feedback) {
+    if (feedback && mounted.current) {
       setMessage('Đã tiếp nhận góp ý #' + feedback.id + '.');
       setTitle(''); setContent('');
       if (page === 1) void list.reload(); else setPage(1);

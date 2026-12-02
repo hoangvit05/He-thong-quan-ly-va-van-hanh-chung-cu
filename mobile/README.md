@@ -170,6 +170,8 @@ Kết quả ghi nhận đến ngày 28/11/2026: **TypeScript PASS**, **62/62 uni
 
 Bundle Android đã xuất thành công với 792 modules; **bundle iOS: PASS, 793 modules**. Kết quả xuất bundle chưa thay thế việc kiểm thử ứng dụng trên iOS. Mật khẩu tài khoản không thay đổi trong đợt bổ sung. Một số lần nhập ngay sau khi chuyển ngôn ngữ Gboard có ký tự khác dự kiến; các ca đạt khi bàn phím đã ổn định và ô nhập được chọn đúng. Nguyên nhân của hiện tượng lúc chuyển ngôn ngữ vẫn cần kiểm tra thêm. Chi tiết xem [báo cáo QA](QA_REPORT_2026-11-27.md).
 
+> **Cập nhật hardening sau Prompt 08:** Luồng Direct Signed Upload đã tách stage `signature` / `upload` / `confirm` và lưu `PendingMediaConfirm` khi `/api/media/confirm` lỗi tạm thời (`503`/mạng/timeout/abort trong bước confirm) để thử xác nhận lại idempotent với cùng `publicId` + `intentToken` (giảm rủi ro file orphan trên Cloudinary; nút **Hủy tải tệp** không giả định server rollback khi abort ở bước confirm); `money()` parse Decimal bằng xử lý chuỗi chính xác thay cho float. Kiểm thử tự động cập nhật: **69/69 unit/component tests PASS**, **TypeScript PASS**, **Android export bundle PASS** (792 modules); **Android Native (emulator/thiết bị thật)**, **iOS Native** và **Cloudinary Live** giữ trạng thái **NOT RUN** do môi trường hiện tại chưa có AVD/thiết bị kết nối, macOS hoặc thông số Cloudinary live.
+
 ---
 
 ## 8. Kiểm thử Thủ công (Manual Acceptance)

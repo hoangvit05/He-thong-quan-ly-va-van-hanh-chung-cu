@@ -36,8 +36,16 @@ export function errorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const message = error.response?.data?.message;
     if (typeof message === 'string' && message) return message;
+    if (axios.isCancel(error) || error.code === 'ERR_CANCELED') return 'Đã hủy yêu cầu.';
     if (error.code === 'ECONNABORTED') return 'Kết nối quá thời gian chờ. Vui lòng thử lại.';
     if (!error.response) return 'Không kết nối được máy chủ. Kiểm tra mạng và thử lại.';
+    const status = error.response.status;
+    if (status === 400) return 'Thông tin gửi lên chưa hợp lệ. Vui lòng kiểm tra lại.';
+    if (status === 401) return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+    if (status === 403) return 'Bạn không có quyền thực hiện thao tác này.';
+    if (status === 404) return 'Không tìm thấy dữ liệu yêu cầu.';
+    if (status === 409) return 'Dữ liệu vừa thay đổi trên hệ thống. Vui lòng tải lại và kiểm tra.';
+    if (status === 503) return 'Dịch vụ tạm thời gián đoạn. Vui lòng thử lại sau.';
     return 'Không thực hiện được yêu cầu. Vui lòng thử lại.';
   }
   return error instanceof Error ? error.message : 'Có lỗi xảy ra. Vui lòng thử lại.';
@@ -62,9 +70,36 @@ export function normalizeMonth(value: string): string | null {
   const result = year + '-' + month.padStart(2, '0');
   return validMonth(result) ? result : null;
 }
-export function money(value: string | number) {
-  const amount = Number(value);
-  return Number.isFinite(amount) ? amount.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' ₫' : '—';
+export function money(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '—';
+  let raw: string;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return '—';
+    raw = value.toFixed(2);
+  } else {
+    raw = String(value).trim();
+  }
+  const match = /^([+-])?(\d+)(?:\.(\d+))?$/.exec(raw);
+  if (!match) return '—';
+  const sign = match[1] === '-' ? '-' : '';
+  const intDigits = match[2].replace(/^0+(?=\d)/, '');
+  const fracRaw = match[3] || '';
+  let frac2 = fracRaw.slice(0, 2).padEnd(2, '0');
+  let combined = (intDigits + frac2).split('').map(Number);
+  if (fracRaw.length > 2 && fracRaw[2] >= '5') {
+    let carry = 1;
+    for (let i = combined.length - 1; i >= 0 && carry; i--) {
+      const next = combined[i] + carry;
+      combined[i] = next % 10;
+      carry = next >= 10 ? 1 : 0;
+    }
+    if (carry) combined = [1, ...combined];
+  }
+  const roundedInt = combined.slice(0, combined.length - 2).join('') || '0';
+  const roundedFrac = combined.slice(combined.length - 2).join('').replace(/0+$/, '');
+  const isZero = roundedInt === '0' && roundedFrac === '';
+  const grouped = roundedInt.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${isZero ? '' : sign}${grouped}${roundedFrac ? ',' + roundedFrac : ''} ₫`;
 }
 export function dateLabel(value: string | null) {
   if (!value) return '—';

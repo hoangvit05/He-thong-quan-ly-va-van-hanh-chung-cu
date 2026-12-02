@@ -12,23 +12,41 @@ export function useNotificationUpdates(refresh: () => void) {
     let disposed = false;
     let generation = 0;
     let socket: Socket | null = null;
-    function stop() { generation++; socket?.removeAllListeners(); socket?.disconnect(); socket = null; setConnected(false); }
+    function stop() {
+      generation++;
+      socket?.removeAllListeners();
+      socket?.disconnect();
+      socket = null;
+      if (!disposed) setConnected(false);
+    }
     async function start() {
       stop(); const attempt = generation;
       try {
         const snapshot = await tokenStore.snapshot();
-        if (disposed || attempt !== generation || !snapshot.token) return;
-        const client = io(apiClient.defaults.baseURL!, {
+        const baseUrl = apiClient.defaults.baseURL?.replace(/\/+$/, '');
+        if (disposed || attempt !== generation || !snapshot.token || !baseUrl) return;
+        const client = io(baseUrl, {
           autoConnect: false, auth: { token: snapshot.token }, transports: ['websocket'],
           reconnectionAttempts: 5, timeout: 10000,
         });
         socket = client;
-        client.on('connect', () => { if (!disposed) { setConnected(true); latest.current(); } });
-        client.on('notification:new', () => { if (!disposed) latest.current(); });
-        client.on('disconnect', (reason: string) => {
-          if (!disposed) { setConnected(false); if (reason === 'io server disconnect') client.connect(); }
+        let serverDisconnects = 0;
+        client.on('connect', () => {
+          if (!disposed && socket === client) { serverDisconnects = 0; setConnected(true); latest.current(); }
         });
-        client.on('connect_error', () => { if (!disposed) setConnected(false); });
+        client.on('notification:new', () => {
+          if (!disposed && socket === client) latest.current();
+        });
+        client.on('disconnect', (reason: string) => {
+          if (!disposed && socket === client) {
+            setConnected(false);
+            if (reason === 'io server disconnect' && serverDisconnects < 3) {
+              serverDisconnects++;
+              client.connect();
+            }
+          }
+        });
+        client.on('connect_error', () => { if (!disposed && socket === client) setConnected(false); });
         client.connect();
       } catch { if (!disposed) setConnected(false); }
     }
