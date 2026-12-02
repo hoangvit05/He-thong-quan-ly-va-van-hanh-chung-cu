@@ -13,24 +13,30 @@ Tài liệu này cung cấp quy trình chuẩn để một nhà phát triển m�
 
 ---
 
-## 2. Cài đặt Dependencies
+## 2. Cài đặt Dependencies & Sinh Prisma Client
 
-Tại thư mục `backend/`, cài đặt các gói phụ thuộc bằng lệnh:
+Tại thư mục `backend/`, cài đặt các gói phụ thuộc và sinh Prisma Client:
 
 ```bash
 cd backend
 npm ci
+npm run prisma:generate
 ```
 
 ---
 
-## 3. Cấu hình Môi trường Kiểm thử (Environment Setup)
+## 3. Cấu hình Môi trường (Environment Setup)
+
+Phân biệt 3 phạm vi cấu hình biến môi trường:
+- **Backend Server Runtime (`cd backend && npm run dev`):** `src/main.ts` gọi `dotenv.config()` theo thư mục làm việc hiện tại (`backend/`), do đó cấu hình local dev cần đặt trong `backend/.env` (tham khảo [backend/.env.example](.env.example)).
+- **Docker Compose Test Container (chạy tại thư mục gốc repository):** đọc từ biến môi trường shell hoặc file `.env` ở gốc repo (tham khảo [.env.example](../.env.example)).
+- **Integration Test Runner (`cd backend && npm run test:integration`):** truyền biến `DATABASE_URL` trỏ đúng vào `apartment_test` với user `test_app_user`.
 
 Để chạy Integration Tests trên PostgreSQL thật, cần cấu hình các biến môi trường bắt buộc (không có mật khẩu mặc định):
 
 1. **`POSTGRES_PASSWORD`**: Mật khẩu cho tài khoản quản trị `test_user` (dùng khi khởi động Docker Compose và đồng bộ Prisma schema).
 2. **`POSTGRES_APP_PASSWORD`**: Mật khẩu cho tài khoản ứng dụng Least Privilege `test_app_user` (dùng khi khởi động Docker Compose).
-3. **`DATABASE_URL`**: Connection string cho tiến trình test runner (phải trỏ vào `apartment_test` với user `test_app_user`).
+3. **`DATABASE_URL`**: Connection string cho tiến trình test runner (phải trỏ vào `apartment_test` với user `test_app_user` trên cổng `5432` và `?schema=public`).
 4. **`POSTGRES_PORT`**: Cổng host map vào container (mặc định là `5432`). Safety Guard của bộ kiểm thử tích hợp hiện tại bắt buộc kết nối database phải sử dụng cổng `5432`. Nếu cổng 5432 trên máy đang bị chiếm dụng bởi dịch vụ khác, bạn cần giải phóng hoặc dừng dịch vụ đó để giải quyết xung đột cổng trước khi chạy kiểm thử tích hợp.
 
 > [!IMPORTANT]
@@ -88,19 +94,23 @@ Hệ thống quản lý phiên bản cơ sở dữ liệu qua thư mục chuẩn
 > [!IMPORTANT]
 > **Quy tắc an toàn sống còn:**
 > - `npx prisma migrate resolve --applied <migration_name>` **CHỈ** ghi nhận trạng thái vào bảng lịch sử `_prisma_migrations`; lệnh này **KHÔNG** tự tạo bảng, không sửa đổi dữ liệu và không tự chứng minh schema thực tế có khớp hay không.
-> - Tuyệt đối **KHÔNG** dùng `prisma db push` trên môi trường Staging/Production để né lỗi migration.
-> - Luôn thực hiện bởi tài khoản quản trị database (`test_user` hoặc `postgres`).
+> - Tuyệt đối **KHÔNG** dùng `prisma db push` trên môi trường Staging/Production để né lỗi migration (`prisma db push` chỉ dùng cho test container tạm thời như trong CI).
+> - Luôn thực hiện các lệnh Prisma từ thư mục `backend/` bằng tài khoản quản trị database (`test_user` cho test container hoặc `postgres` cho dev DB).
 
 ### Trường hợp A: Database mới, trống hoàn toàn (Clean Database)
-Áp dụng khi triển khai môi trường mới hoặc dựng container từ đầu:
+Áp dụng khi triển khai môi trường mới hoặc dựng test container từ đầu (chạy tại thư mục `backend/`):
 ```bash
+# 1. Đối với Docker test container (database: apartment_test, user: test_user)
 # Linux / macOS:
-DATABASE_URL="postgresql://test_user:<ADMIN_PASSWORD>@127.0.0.1:5432/apartment_db?schema=public" npx prisma migrate deploy --schema=src/database/schema.prisma
+cd backend
+DATABASE_URL="postgresql://test_user:<ADMIN_PASSWORD>@127.0.0.1:5432/apartment_test?schema=public" npx prisma migrate deploy --schema=src/database/schema.prisma
 
 # Windows PowerShell:
-$env:DATABASE_URL = "postgresql://test_user:<ADMIN_PASSWORD>@127.0.0.1:5432/apartment_db?schema=public"
+cd backend
+$env:DATABASE_URL = "postgresql://test_user:<ADMIN_PASSWORD>@127.0.0.1:5432/apartment_test?schema=public"
 npx prisma migrate deploy --schema=src/database/schema.prisma
 ```
+*(Nếu áp dụng cho database phát triển cục bộ `apartment_db` đã cấu hình sẵn trong `backend/.env`, chỉ cần chạy `cd backend && npx prisma migrate deploy --schema=src/database/schema.prisma`).*
 *Kết quả:* Toàn bộ các migration (`0_init` và `20261023000000_add_media_asset`) sẽ được tuần tự thực thi tự động.
 
 ---

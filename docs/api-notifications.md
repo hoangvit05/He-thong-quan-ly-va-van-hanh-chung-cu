@@ -1,20 +1,21 @@
 # TÀI LIỆU KỸ THUẬT & HỢP ĐỒNG API: PHÂN HỆ THÔNG BÁO TÒA NHÀ & SOCKET.IO REALTIME
 **Phiên bản:** 1.0 (V1 Baseline)
-**Phụ trách:** Việt Hoàng (Backend Lead)
-**Tương thích:** Web Portal (React Vite) & Mobile App (React Native)
+**Tương thích:** Backend Express + Socket.IO, Mobile App (`mobile/src/api/useNotificationUpdates.ts`), Web Portal (`web/src/pages/AnnouncementsPage.tsx` — REST API)
 
 ---
 
 ## 1. TỔNG QUAN KIẾN TRÚC PHÂN HỆ NOTIFICATIONS V1
 
 Phân hệ Thông báo V1 phục vụ 2 kênh tiếp cận:
-1. **REST API:** Tra cứu lịch sử thông báo có phân trang và gửi thông báo mới.
-2. **Socket.IO Realtime:** Đẩy sự kiện thông báo tức thời tới Web và Mobile đang mở trên màn hình.
+1. **REST API (`GET /api/notifications`, `POST /api/notifications`):** Tra cứu lịch sử thông báo có phân trang và gửi thông báo mới.
+2. **Socket.IO Realtime (`notification:new`):** Đẩy sự kiện thông báo tức thời tới các client **đang mở và kết nối**.
 
-> [!NOTE]
-> **Quy ước mô hình dữ liệu V1 (Không có trạng thái đọc cá nhân):**
-> Model CSDL hiện tại gồm: `id`, `title`, `content`, `targetRoom` (null hoặc số phòng), `authorId`, `createdAt`.
-> V1 hoạt động theo cơ chế **Bảng tin & Thông báo theo căn hộ** (Broadcast & Apartment-targeted), chưa có tính năng đánh dấu đã đọc (`isRead`) hay đếm số thông báo chưa đọc riêng cho từng tài khoản.
+> [!IMPORTANT]
+> **Giới hạn thông báo đẩy & Tích hợp Client hiện tại:**
+> - Model CSDL hiện tại gồm: `id`, `title`, `content`, `targetRoom` (`null` hoặc số phòng), `authorId`, `createdAt` (chưa có trạng thái đọc cá nhân `isRead`).
+> - Socket.IO chỉ hoạt động khi ứng dụng đang mở và duy trì kết nối (`foreground / active`); **thông báo đẩy khi đóng ứng dụng (background/killed push notifications qua FCM/APNs) chưa được triển khai**.
+> - **Mobile App (`mobile/`):** Đã tích hợp `socket.io-client` trong `NotificationScreen` thông qua hook `useNotificationUpdates` khi màn hình đang focus và `AppState === 'active'`.
+> - **Web Portal (`web/`):** Trang `AnnouncementsPage` hiện sử dụng REST API `/api/notifications`, chưa tích hợp `socket.io-client`.
 
 ---
 
@@ -212,47 +213,38 @@ export function reconnectSocketAfterWebLogin(newToken) {
 }
 ```
 
-#### Ví dụ B: Hướng dẫn tích hợp kiến trúc dành cho React Native (Mobile App)
-> [!NOTE]
-> **Lưu ý dành cho đội Mobile (Nguyệt & Thuần):** Phân hệ Mobile hiện tại mới ở giai đoạn scaffold điều hướng (`AppNavigator.tsx`) và màn hình xác thực (`AuthScreen.tsx`), chưa cấu hình thư viện lưu trữ chuyên dụng. Đoạn mã dưới đây là **hướng dẫn tích hợp kiến trúc (Integration Pattern)** cần được đội Mobile ánh xạ sang hệ thống State Management / Navigation / Storage thực tế của dự án, không phải mã nguồn chạy nguyên trạng.
+#### Ví dụ B: Tích hợp thực tế trên Mobile App (`mobile/src/api/useNotificationUpdates.ts`)
+Mobile App quản lý phiên bằng `tokenStore` (`AsyncStorage`) + `AuthContext` và kết nối Socket.IO **chỉ khi màn hình Bảng tin đang focus và ứng dụng ở trạng thái `active`**. Khi nhận `notification:new`, app tự động gọi lại `GET /api/notifications` để đồng bộ danh sách mới nhất:
 
-```javascript
-// Pattern xử lý lỗi xác thực phía React Native (Mobile):
-let isHandlingMobileAuthError = false;
-
-// Các hàm xử lý storage và navigation do đội Mobile cấu hình theo kiến trúc app:
-// import { clearStoredToken } from '../services/authStorage';
-// import { navigateToAuthScreen } from '../navigation/navigationRef';
-
-socket.on('connect_error', async (err) => {
-  // Chỉ ghi nhận mã lỗi chung, TUYỆT ĐỐI KHÔNG ghi token hoặc mật khẩu ra console
-  console.error('❌ Lỗi kết nối Socket.IO (Mobile):', err.message);
-
-  if (err.message && err.message.includes('AUTHENTICATION_ERROR')) {
-    // Chặn vòng lặp reconnect vô hạn khi token hết hạn
-    if (isHandlingMobileAuthError) return;
-    isHandlingMobileAuthError = true;
-
-    // 1. Chủ động ngắt kết nối để socket không tiếp tục gửi handshake với token hỏng
-    socket.disconnect();
-
-    // 2. Xóa access token khỏi cơ chế lưu trữ an toàn mà ứng dụng đang sử dụng
-    // Ví dụ: await clearStoredToken();
-
-    // 3. Sử dụng hệ thống navigation của ứng dụng chuyển người dùng về màn hình đăng nhập
-    // Ví dụ: navigateToAuthScreen(); // Chuyển về AuthScreen
-  }
+```typescript
+// Trích lược cấu hình kết nối thực tế trong mobile/src/api/useNotificationUpdates.ts:
+const client = io(apiClient.defaults.baseURL!, {
+  autoConnect: false,
+  auth: { token: snapshot.token },
+  transports: ['websocket'],
+  reconnectionAttempts: 5,
+  timeout: 10000,
 });
 
-// Hàm được gọi sau khi Cư dân đăng nhập lại thành công qua POST /api/auth/login trên Mobile:
-export function reconnectSocketAfterMobileLogin(newToken) {
-  isHandlingMobileAuthError = false;
-  // Cập nhật token mới cho handshake Socket.IO
-  socket.auth = { token: newToken };
-  // Khởi động lại phiên kết nối
-  socket.connect();
-}
+client.on('connect', () => {
+  setConnected(true);
+  latest.current(); // Reload danh sách thông báo
+});
+client.on('notification:new', () => {
+  latest.current(); // Reload khi có thông báo mới
+});
+client.on('disconnect', (reason: string) => {
+  setConnected(false);
+  if (reason === 'io server disconnect') {
+    client.connect();
+  }
+});
+client.on('connect_error', () => {
+  setConnected(false);
+});
+client.connect();
 ```
+*(Lưu ý: Khi `AppState` rời khỏi `'active'` hoặc màn hình mất focus, hook tự ngắt kết nối socket; ứng dụng không duy trì kết nối nền và không nhận push qua FCM/APNs khi app đã đóng).*
 
 ---
 
@@ -261,11 +253,11 @@ Client **không thể tự ý tham gia (join) room tùy ý**. Backend tự độ
 
 | Room Name | Thành viên tham gia | Mục đích |
 | :--- | :--- | :--- |
-| `building:all` | **Tất cả người dùng** (Admin, BQL, Thợ, Cư dân) | Nhận thông báo chung toàn chung cư |
-| `staff:all` | `ADMIN` và `BQL` | Nhận mọi thông báo (kể cả thông báo gửi riêng cho từng căn hộ) để theo dõi |
-| `technician:all` | `TECHNICIAN` | Nhận thông báo chuyên môn kỹ thuật |
-| `room:<roomNumber>` | `RESIDENT` thuộc căn hộ đó (ví dụ: `room:P.305`) | Nhận thông báo gửi đích danh cho căn hộ của mình |
-| `user:<userId>` | Cá nhân người dùng đó | Nhận các sự kiện cá nhân hóa (phiếu sự cố, hóa đơn) |
+| `building:all` | **Tất cả người dùng** (`ADMIN`, `BQL`, `TECHNICIAN`, `RESIDENT`) | Nhận `notification:new` khi `targetRoom === null` (thông báo toàn tòa nhà) |
+| `staff:all` | `ADMIN` và `BQL` | Nhận `notification:new` khi có thông báo gửi đích danh theo căn hộ (`targetRoom !== null`) để theo dõi |
+| `technician:all` | `TECHNICIAN` | Room tách riêng cho thợ kỹ thuật (được join khi kết nối; `emitNewNotification` hiện phát thông báo chung qua `building:all`) |
+| `room:<roomNumber>` | `RESIDENT` thuộc căn hộ đó (ví dụ: `room:P.305`) | Nhận `notification:new` gửi đích danh cho căn hộ của mình |
+| `user:<userId>` | Cá nhân người dùng đó | Định danh socket của user để phục vụ đồng bộ khi chuyển căn hộ (`updateUserSocketRoom`) |
 
 #### Cơ chế xử lý khi Cư dân được điều chuyển căn hộ mới (`updateUserSocketRoom`):
 Khi Ban Quản Lý thực hiện đổi phòng cho cư dân (`PUT /api/apartments/residents/:id/room`), Backend kích hoạt quy trình đồng bộ Socket:

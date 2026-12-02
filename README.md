@@ -179,9 +179,10 @@ Không commit bất kỳ file `.env`, mật khẩu, `JWT_SECRET`, thông tin k�
 
 | Thành phần | File mẫu | Biến quan trọng | Ghi chú |
 | :--- | :--- | :--- | :--- |
-| **Backend** | [.env.example](.env.example) | `PORT`, `DATABASE_URL`, `JWT_SECRET` | Sao chép thành `.env` (tại gốc repo hoặc `backend/.env`). Mặc định `PORT=5000`. |
-| **Backend (Tùy chọn)** | [.env.example](.env.example) | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `BQL_BANK_ID`, `BQL_ACCOUNT_NO` | Cần khi dùng upload Cloudinary thật hoặc tùy chỉnh tài khoản nhận VietQR (`BQL_BANK_ID`, `BQL_ACCOUNT_NO` đọc từ env trong `vietqr.ts`). |
-| **Test DB Container** | [.env.example](.env.example) | `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `POSTGRES_PORT` | Bắt buộc khi khởi động `docker-compose.test.yml` (cổng mặc định `5432`). |
+| **Backend Runtime** | [backend/.env.example](backend/.env.example) | `PORT`, `DATABASE_URL`, `JWT_SECRET` | Sao chép thành `backend/.env` khi chạy server từ `backend/` (`main.ts` gọi `dotenv.config()` theo thư mục làm việc hiện tại). Mặc định `PORT=5000`. |
+| **Backend (Tùy chọn)** | [.env.example](.env.example) | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `BQL_BANK_ID`, `BQL_ACCOUNT_NO` | Đặt trong `backend/.env` (riêng `CLOUDINARY_*` trong `media.config.ts` có fallback đọc `../.env` nếu chạy từ `backend/`). |
+| **Test DB Container** | [.env.example](.env.example) | `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `POSTGRES_PORT` | Dùng ở thư mục gốc repo (qua shell env hoặc `.env` tại gốc) khi khởi động `docker-compose.test.yml` (cổng mặc định `5432`). |
+| **Integration Test Runner** | [backend/.env.example](backend/.env.example) | `DATABASE_URL` | Truyền `DATABASE_URL` trỏ vào `test_app_user` trên `apartment_test` (`?schema=public`) khi chạy `npm run test:integration` từ `backend/`. |
 | **Web Portal** | [web/.env.example](web/.env.example) | `VITE_API_URL` | API Origin (không gồm `/api` ở cuối). Dev mặc định fallback về `http://localhost:5000`; production để trống sẽ dùng same-origin `''`. |
 | **Mobile App** | [mobile/.env.example](mobile/.env.example) | `EXPO_PUBLIC_API_URL` | API Origin (không gồm `/api`). Mặc định `http://10.0.2.2:5000` (Android Emulator) hoặc `http://localhost:5000` (iOS Simulator); thiết bị thật dùng IP LAN máy chạy Backend. |
 
@@ -191,7 +192,7 @@ Không commit bất kỳ file `.env`, mật khẩu, `JWT_SECRET`, thông tin k�
 
 ### A. Backend API (`backend/`)
 
-1. Tạo file `.env` từ [.env.example](.env.example) và đảm bảo PostgreSQL đang hoạt động.
+1. Tạo `backend/.env` từ [backend/.env.example](backend/.env.example) (hoặc [.env.example](.env.example) nếu dùng thêm Cloudinary) và đảm bảo PostgreSQL đang hoạt động.
 2. Cài đặt thư viện, sinh Prisma Client, áp dụng migration và khởi chạy dev server:
 
 ```bash
@@ -248,7 +249,7 @@ Lưu ý về đường dẫn thư mục có dấu tiếng Việt trên Windows, 
 | **Backend Unit Tests** | `cd backend && npm test` | Chạy unit tests cho các modules (`tickets`, `feedback`, `invoices`, `auth`, `users`, `rooms`, `notifications`, `media`), `error-handler` và `resource-tracker`. |
 | **Backend Integration Tests** | `cd backend && npm run test:integration` | Chạy integration tests trên PostgreSQL thật (`apartment_test` qua role `test_app_user`, xem [backend/README.md](backend/README.md)). |
 | **Backend Typecheck / Build** | `cd backend && npx tsc --noEmit` (hoặc `npm run build`) | Kiểm tra kiểu TypeScript và biên dịch mã nguồn Backend. |
-| **Web Tests & Build** | `cd web && npx tsc --noEmit && npm test && npm run build` | Kiểm tra TypeScript, chạy 6 file test trong `web/test/` và build bundle Vite. |
+| **Web Tests & Build** | `cd web && npx tsc --noEmit && npm test && npm run build` | Kiểm tra TypeScript, chạy 5 file test theo script `test` trong `web/package.json` và build bundle Vite. |
 | **Mobile Checks** | `cd mobile && npm run typecheck && npm test && npm run export:android` | Kiểm tra TypeScript, chạy `test/*.test.cjs` (với API/native giả lập) và xuất bundle Android. |
 | **Dataset Validation** | `cd backend && npx ts-node dataset/validation/validate.ts` | Kiểm định 8 nhóm tiêu chuẩn in-memory (hoặc thêm `--mode=database` kèm `ALLOW_DATASET_VALIDATION=true` và `DATASET_DB_ALLOWLIST`, xem [backend/dataset/README.md](backend/dataset/README.md)). |
 
