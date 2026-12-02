@@ -522,6 +522,67 @@ export async function runMediaIntegrationTests(
       refreshedConcurrentAsset?.ticketId === ticketsInDb[0]?.id,
       'CONCURRENCY INVARIANT: MediaAsset chỉ được liên kết với duy nhất Ticket thành công'
     );
+
+    // TC-MED-14: Chặn URL bên ngoài không phải Cloudinary khi tạo Ticket trên PostgreSQL thật
+    const externalUrlTicketRes = await invokeApi({
+      method: 'POST',
+      url: '/api/tickets',
+      token: tokenResident1,
+      body: {
+        category: 'Nước-INT-14',
+        description: 'Thử gắn link ảnh ngoài không phải Cloudinary',
+        roomId: testRoom.id,
+        mediaUrl: 'https://example.com/external-bypass.png',
+      },
+    });
+    assertPass(
+      externalUrlTicketRes.statusCode === 403,
+      'BẢO MẬT: Từ chối URL bên ngoài không phải Cloudinary đã xác minh (403 Forbidden)'
+    );
+
+    // TC-MED-15: Chặn bypass /api/media/access bằng chữ "announcements" trong publicId khi MediaAsset có purpose='tickets'
+    const resResident2 = await prisma.user.create({
+      data: {
+        username: `res2_media_${Date.now()}`,
+        password: 'hashed_password_sample',
+        fullName: 'Cư dân Media 2',
+        role: Role.RESIDENT,
+        isApproved: true,
+      },
+    });
+    tracker.trackUser(resResident2.id);
+    const tokenResident2 = signToken({
+      id: resResident2.id,
+      role: Role.RESIDENT,
+      username: resResident2.username,
+      fullName: resResident2.fullName,
+      roomId: null,
+    });
+
+    const sneakyAsset = await prisma.mediaAsset.create({
+      data: {
+        publicId: `apartment/tickets/ticket_${testTicket.id}/fake_announcements_${timestampEntropy}`,
+        url: `https://res.cloudinary.com/test_apartment_cloud/image/authenticated/apartment/tickets/ticket_${testTicket.id}/fake_announcements_${timestampEntropy}.png`,
+        purpose: 'tickets',
+        bytes: 2048,
+        format: 'png',
+        uploaderId: resident1.id,
+        ticketId: testTicket.id,
+        isConfirmed: true,
+        confirmedAt: new Date(),
+      },
+    });
+    tracker.trackMediaAsset(sneakyAsset.id);
+
+    const bypassAttemptRes = await invokeApi({
+      method: 'GET',
+      url: `/api/media/access/${sneakyAsset.publicId}`,
+      token: tokenResident2,
+    });
+    assertPass(
+      bypassAttemptRes.statusCode === 403,
+      'ANTI-REGEX-BYPASS: Từ chối 403 trên PostgreSQL khi publicId chứa "announcements" nhưng DB purpose=tickets'
+    );
   } catch (err: any) {
     console.error('❌ Ngoại lệ trong Media Integration Tests:', err.message || err);
     failed++;

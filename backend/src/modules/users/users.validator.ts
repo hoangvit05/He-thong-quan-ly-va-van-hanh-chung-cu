@@ -69,7 +69,7 @@ export function validateAdminUsersQuery(query: any): ValidationResult<AdminUsers
     }
   }
 
-  const search = typeof q.search === 'string' && q.search.trim() ? q.search.trim() : undefined;
+  const search = typeof q.search === 'string' && q.search.trim() ? q.search.trim().slice(0, 100) : undefined;
 
   if (errors.length > 0) {
     return { isValid: false, errors };
@@ -112,6 +112,8 @@ export function validateCreateStaffInput(body: any): ValidationResult<CreateStaf
     errors.push('Mật khẩu là bắt buộc.');
   } else if (body.password.length < 6) {
     errors.push('Mật khẩu phải có độ dài tối thiểu 6 ký tự.');
+  } else if (body.password.length > 100) {
+    errors.push('Mật khẩu không được vượt quá 100 ký tự.');
   }
 
   // 3. FullName
@@ -232,7 +234,7 @@ export function validateResidentsQuery(query: any): ValidationResult<ResidentsQu
     }
   }
 
-  const search = typeof q.search === 'string' && q.search.trim() ? q.search.trim() : undefined;
+  const search = typeof q.search === 'string' && q.search.trim() ? q.search.trim().slice(0, 100) : undefined;
 
   if (errors.length > 0) {
     return { isValid: false, errors };
@@ -269,8 +271,8 @@ export function validateAssignRoomInput(body: any): {
   roomId?: number;
   error?: string;
 } {
-  if (!body || typeof body !== 'object') {
-    return { isValid: false, error: 'Dữ liệu gán căn hộ không hợp lệ (body rỗng).' };
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { isValid: false, error: 'Dữ liệu gán căn hộ không hợp lệ (yêu cầu JSON object).' };
   }
 
   const { roomId } = body;

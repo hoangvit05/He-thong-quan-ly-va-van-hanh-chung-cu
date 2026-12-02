@@ -38,6 +38,14 @@ Phân biệt 3 phạm vi cấu hình biến môi trường:
 2. **`POSTGRES_APP_PASSWORD`**: Mật khẩu cho tài khoản ứng dụng Least Privilege `test_app_user` (dùng khi khởi động Docker Compose).
 3. **`DATABASE_URL`**: Connection string cho tiến trình test runner (phải trỏ vào `apartment_test` với user `test_app_user` trên cổng `5432` và `?schema=public`).
 4. **`POSTGRES_PORT`**: Cổng host map vào container (mặc định là `5432`). Safety Guard của bộ kiểm thử tích hợp hiện tại bắt buộc kết nối database phải sử dụng cổng `5432`. Nếu cổng 5432 trên máy đang bị chiếm dụng bởi dịch vụ khác, bạn cần giải phóng hoặc dừng dịch vụ đó để giải quyết xung đột cổng trước khi chạy kiểm thử tích hợp.
+5. **`CORS_ALLOWED_ORIGINS`**: Danh sách các browser origin được phép gọi HTTP API và bắt tay Socket.IO (phân tách bằng dấu phẩy, ví dụ `http://localhost:3000,http://127.0.0.1:3000`). Hệ thống từ chối wildcard `*`; môi trường `production` bắt buộc cấu hình tường minh biến này (ứng dụng vẫn cho phép client non-browser không gửi `Origin` như Mobile App hoặc CLI).
+
+> [!IMPORTANT]
+> **Kiến trúc bảo mật & giới hạn vận hành đã biết:**
+> - **Đồng bộ danh tính & Fail-Closed:** `extractUser` (HTTP) và Socket.IO handshake đều truy vấn `prisma.user.findUnique` để lấy `role`, `roomId` và `isApproved` mới nhất từ PostgreSQL. Nếu tài khoản bị xóa, thu hồi duyệt (`isApproved = false`), đổi role hoặc chuyển phòng, quyền truy cập thay đổi ngay lập tức; nếu CSDL gián đoạn, middleware trả lỗi `503` (fail-closed).
+> - **Phiên JWT sau khi đổi mật khẩu:** Do schema hiện tại dùng JWT stateless chưa có bảng session/thu hồi token (`tokenVersion`), token cũ đã phát hành vẫn giữ chữ ký hợp lệ cho tới khi hết hạn (`1d`) sau khi gọi `POST /api/auth/change-password` (tuy nhiên vẫn chịu kiểm tra trạng thái người dùng live trong DB).
+> - **Rate limiter & Proxy:** Bộ đếm chống brute-force đăng nhập lưu trong bộ nhớ tiến trình Node.js (giới hạn dung lượng map để chống cạn RAM) chỉ bảo vệ trên từng instance; khi scale nhiều instance cần bổ sung shared store (như Redis) hoặc rate limit tại Reverse Proxy (hệ thống mặc định tắt `trust proxy`).
+> - **Cloudinary & Media Persistence:** `POST /api/media/confirm` yêu cầu ghi nhận bền vững `MediaAsset` vào PostgreSQL trước khi trả thành công (trừ khi chạy unit test bật `NODE_ENV=test` và `MEDIA_ALLOW_IN_MEMORY_FALLBACK=true`), và `POST /api/tickets` từ chối mọi URL ngoài Cloudinary hợp lệ đã xác nhận.
 
 > [!IMPORTANT]
 > **Quy tắc bảo mật & Cô lập:**

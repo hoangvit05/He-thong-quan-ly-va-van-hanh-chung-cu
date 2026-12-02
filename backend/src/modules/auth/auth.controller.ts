@@ -10,13 +10,15 @@ import jwt from 'jsonwebtoken';
 import { Role } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireAuth, getJwtSecret } from '../../common/middleware/auth';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { comparePassword, hashPassword } from '../../common/utils/security';
 import { validateLoginInput, validateChangePasswordInput } from './auth.validator';
 
 // Precomputed dummy bcrypt hash để triệt tiêu chênh lệch thời gian xử lý (Anti-Timing Attack)
 const DUMMY_HASH = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
 
-// Bộ nhớ đệm giới hạn tần suất thử đăng nhập sai (Anti-Brute Force Throttling)
+// Bộ nhớ đệm giới hạn tần suất thử đăng nhập sai TRONG MỘT TIẾN TRÌNH (Per-Process In-Memory Limiter)
+// Lưu ý vận hành: Cơ chế này không đồng bộ phân tán (not distributed) khi scale nhiều instance/workers.
 interface LoginAttempt {
   count: number;
   firstAttemptAt: number;
@@ -26,14 +28,17 @@ const loginAttempts = new Map<string, LoginAttempt>();
 const MAX_FAILED_ATTEMPTS = 5;
 const WINDOW_MS = 5 * 60 * 1000; // 5 phút
 const BLOCK_DURATION_MS = 5 * 60 * 1000; // Khóa 5 phút
+export const MAX_LOGIN_ATTEMPT_ENTRIES = 10000;
 
 export function resetLoginAttempts(): void {
   loginAttempts.clear();
 }
 
-// Định kỳ dọn dẹp các mục đã hết hạn (chống rò rỉ bộ nhớ)
-setInterval(() => {
-  const now = Date.now();
+export function getLoginAttemptStoreSize(): number {
+  return loginAttempts.size;
+}
+
+function purgeExpiredLoginAttempts(now: number): void {
   for (const [key, attempt] of loginAttempts.entries()) {
     if (attempt.blockedUntil && attempt.blockedUntil < now) {
       loginAttempts.delete(key);
@@ -41,6 +46,44 @@ setInterval(() => {
       loginAttempts.delete(key);
     }
   }
+}
+
+function recordFailedLoginAttempt(throttleKey: string, now: number): void {
+  const existing = loginAttempts.get(throttleKey);
+  let nextAttempt: LoginAttempt;
+
+  if (!existing || (existing.blockedUntil && existing.blockedUntil <= now) || (!existing.blockedUntil && now - existing.firstAttemptAt > WINDOW_MS)) {
+    nextAttempt = { count: 1, firstAttemptAt: now };
+  } else {
+    nextAttempt = {
+      count: existing.count + 1,
+      firstAttemptAt: existing.firstAttemptAt,
+      blockedUntil: existing.blockedUntil,
+    };
+  }
+
+  if (nextAttempt.count >= MAX_FAILED_ATTEMPTS) {
+    nextAttempt.blockedUntil = now + BLOCK_DURATION_MS;
+  }
+
+  // Giới hạn kích thước Map chống phình RAM DoS khi attacker gửi hàng loạt identifier khác nhau
+  if (!loginAttempts.has(throttleKey) && loginAttempts.size >= MAX_LOGIN_ATTEMPT_ENTRIES) {
+    purgeExpiredLoginAttempts(now);
+    while (loginAttempts.size >= MAX_LOGIN_ATTEMPT_ENTRIES) {
+      const oldestKey = loginAttempts.keys().next().value;
+      if (oldestKey === undefined) break;
+      loginAttempts.delete(oldestKey);
+    }
+  }
+
+  // Delete + Set để duy trì thứ tự LRU khi cần giải phóng bộ nhớ
+  loginAttempts.delete(throttleKey);
+  loginAttempts.set(throttleKey, nextAttempt);
+}
+
+// Định kỳ dọn dẹp các mục đã hết hạn (chống rò rỉ bộ nhớ)
+setInterval(() => {
+  purgeExpiredLoginAttempts(Date.now());
 }, 60000).unref();
 
 const router = Router();
@@ -105,18 +148,8 @@ router.post('/login', async (req: Request, res: Response) => {
     }
 
     if (!user || !isPasswordValid) {
-      // Ghi nhận lần thử thất bại
-      const current = loginAttempts.get(throttleKey) || { count: 0, firstAttemptAt: now };
-      if (now - current.firstAttemptAt > WINDOW_MS) {
-        current.count = 1;
-        current.firstAttemptAt = now;
-      } else {
-        current.count++;
-      }
-      if (current.count >= MAX_FAILED_ATTEMPTS) {
-        current.blockedUntil = now + BLOCK_DURATION_MS;
-      }
-      loginAttempts.set(throttleKey, current);
+      // Ghi nhận lần thử thất bại với bộ đệm giới hạn bộ nhớ an toàn
+      recordFailedLoginAttempt(throttleKey, now);
 
       return res.status(401).json({
         success: false,
@@ -172,7 +205,7 @@ router.post('/login', async (req: Request, res: Response) => {
       message: 'Đăng nhập thành công.',
     });
   } catch (error: any) {
-    console.error('[Auth Controller Error - POST /login]:', error?.message || error);
+    console.error('[Auth Controller Error - POST /login]:', sanitizeForLog(String(error?.message || error)));
     res.status(500).json({
       success: false,
       data: null,
@@ -236,7 +269,7 @@ router.post('/change-password', requireAuth, async (req: Request, res: Response)
       message: 'Đổi mật khẩu thành công. Mật khẩu mới đã được cập nhật.',
     });
   } catch (error: any) {
-    console.error('[Auth Controller Error - POST /change-password]:', error?.message || error);
+    console.error('[Auth Controller Error - POST /change-password]:', sanitizeForLog(String(error?.message || error)));
     res.status(500).json({
       success: false,
       data: null,
@@ -296,7 +329,7 @@ router.get('/me', requireAuth, async (req: Request, res: Response) => {
       message: 'Lấy thông tin tài khoản cá nhân thành công.',
     });
   } catch (error: any) {
-    console.error('[Auth Controller Error - GET /me]:', error?.message || error);
+    console.error('[Auth Controller Error - GET /me]:', sanitizeForLog(String(error?.message || error)));
     res.status(500).json({
       success: false,
       data: null,

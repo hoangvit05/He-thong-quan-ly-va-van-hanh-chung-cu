@@ -7,6 +7,7 @@ import { ApiResponse } from '../types/api-response';
 export function sanitizeForLog(text: string): string {
   if (!text || typeof text !== 'string') return '';
   return text
+    .replace(/(postgresql|postgres|mysql|mongodb|redis):\/\/[^:\s]+:[^@\s]+@/gi, '$1://[REDACTED]@')
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
     .replace(/(token|password|secret|apikey)[=:\s]+[^\s&"'}]+/gi, '$1=[REDACTED]');
 }

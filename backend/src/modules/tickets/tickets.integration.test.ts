@@ -10,6 +10,7 @@ import jwt from 'jsonwebtoken';
 import { Role, TicketStatus } from '@prisma/client';
 import ticketsRouter from './tickets.controller';
 import { getJwtSecret } from '../../common/middleware/auth';
+import { getCloudinaryConfig } from '../media/media.config';
 import { ResourceTracker } from '../../test/integration-setup';
 
 interface TestResult {
@@ -257,11 +258,15 @@ export async function runTicketsIntegrationTests(
 
     console.log(`  -> Đã tạo 2 Phòng, 1 BQL, 2 Thợ kỹ thuật, và 4 Cư dân test thành công.\n`);
 
+    const activeCloudName = getCloudinaryConfig()?.cloudName || 'demo';
+    const sampleTicketMediaUrl = `https://res.cloudinary.com/${activeCloudName}/image/upload/sample.jpg`;
+    const sampleFixedMediaUrl = `https://res.cloudinary.com/${activeCloudName}/image/upload/fixed.jpg`;
+
     // Fixtures MediaAsset đã xác minh (phục vụ kiểm thử liên kết Media có kiểm soát)
     const mediaAssetResident1 = await prisma.mediaAsset.create({
       data: {
         publicId: `tickets_u${residentUser1.id}_sample_${RUN_KEY}`,
-        url: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
+        url: sampleTicketMediaUrl,
         purpose: 'tickets',
         bytes: 1024,
         format: 'jpg',
@@ -274,7 +279,7 @@ export async function runTicketsIntegrationTests(
     const mediaAssetTech1 = await prisma.mediaAsset.create({
       data: {
         publicId: `materials_u${techUser1.id}_fixed_${RUN_KEY}`,
-        url: 'https://res.cloudinary.com/demo/image/upload/fixed.jpg',
+        url: sampleFixedMediaUrl,
         purpose: 'materials',
         bytes: 2048,
         format: 'jpg',
@@ -298,7 +303,7 @@ export async function runTicketsIntegrationTests(
         title: 'Bóng đèn phòng khách chập chờn',
         category: 'Điện',
         description: 'Bóng đèn trần phòng khách bị nhấp nháy liên tục từ tối qua.',
-        mediaUrl: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
+        mediaUrl: sampleTicketMediaUrl,
       },
     });
 
@@ -620,7 +625,7 @@ export async function runTicketsIntegrationTests(
       token: techToken1,
       body: {
         status: TicketStatus.COMPLETED,
-        completedMediaUrl: 'https://res.cloudinary.com/demo/image/upload/fixed.jpg',
+        completedMediaUrl: sampleFixedMediaUrl,
       },
     });
     assert(techCompleteRes.statusCode === 200, 'TC-TCK-16: Thợ báo hoàn thành sửa chữa thành công (HTTP 200)');
@@ -869,6 +874,77 @@ export async function runTicketsIntegrationTests(
     assert(
       postReleaseResult.acquired === true && postReleaseResult.locked === 1,
       'TC-TCK-26: Sau khi Transaction 1 giải phóng, transaction mới sở hữu khóa thành công và trả về locked = 1'
+    );
+
+    // TC-TCK-27: BQL lập phiếu thay mặt cư dân — kiểm soát resident role, room match & tách biệt uploaderId MediaAsset
+    const badResidentRoleRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: bqlToken,
+      body: {
+        category: 'Điện-INT-27A',
+        description: 'Thử gán residentId là tài khoản Thợ kỹ thuật',
+        residentId: techUser1.id,
+        roomId: room1.id,
+      },
+    });
+    assert(
+      badResidentRoleRes.statusCode === 400,
+      'TC-TCK-27A: Chặn BQL lập phiếu với residentId không phải vai trò RESIDENT (400 Bad Request)'
+    );
+
+    const mismatchedRoomRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: bqlToken,
+      body: {
+        category: 'Điện-INT-27B',
+        description: 'Cư dân room1 nhưng BQL truyền room2',
+        residentId: residentUser1.id,
+        roomId: room2.id,
+      },
+    });
+    assert(
+      mismatchedRoomRes.statusCode === 400,
+      'TC-TCK-27B: Chặn BQL lập phiếu khi roomId không khớp phòng của residentId (400 Bad Request)'
+    );
+
+    const bqlOwnedUrl = `https://res.cloudinary.com/${activeCloudName}/image/upload/bql_staff_${RUN_KEY}.jpg`;
+    const bqlMediaAsset = await prisma.mediaAsset.create({
+      data: {
+        publicId: `tickets_bql_${bqlUser.id}_${RUN_KEY}`,
+        url: bqlOwnedUrl,
+        purpose: 'tickets',
+        bytes: 4096,
+        format: 'jpg',
+        uploaderId: bqlUser.id,
+        isConfirmed: true,
+      },
+    });
+    tracker.trackMediaAsset(bqlMediaAsset.id);
+
+    const bqlBehalfRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: bqlToken,
+      body: {
+        category: 'ThangMáy-INT-27C',
+        description: 'BQL lập phiếu hộ residentUser1 kèm ảnh do BQL chụp',
+        residentId: residentUser1.id,
+        roomId: room1.id,
+        mediaUrl: bqlOwnedUrl,
+      },
+    });
+    if (bqlBehalfRes.body?.data?.id) {
+      tracker.trackTicket(bqlBehalfRes.body.data.id);
+    }
+    const linkedBqlAsset = await prisma.mediaAsset.findUnique({ where: { id: bqlMediaAsset.id } });
+    assert(
+      bqlBehalfRes.statusCode === 201 &&
+      bqlBehalfRes.body?.data?.residentId === residentUser1.id &&
+      linkedBqlAsset?.ticketId === bqlBehalfRes.body?.data?.id &&
+      linkedBqlAsset?.uploaderId === bqlUser.id,
+      'TC-TCK-27C: BQL tạo phiếu hộ dùng ảnh BQL tách biệt đúng uploaderId (BQL) và ticket.residentId (Resident)'
     );
   } finally {
     // Không cleanup ở đây; cleanup được Runner quản lý tập trung trong khối finally của tiến trình

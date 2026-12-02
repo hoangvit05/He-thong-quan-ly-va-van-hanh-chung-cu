@@ -104,7 +104,7 @@ export function validateCreateInvoiceInput(data: any): {
 } {
   const errors: string[] = [];
 
-  if (!data || typeof data !== 'object') {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return { isValid: false, errors: ['Dữ liệu lập hóa đơn không đúng định dạng JSON.'] };
   }
 
@@ -152,8 +152,11 @@ export function validateCreateInvoiceInput(data: any): {
     errors.push(err.message);
   }
 
-  // Chốt Snapshot tổng tiền
+  // Chốt Snapshot tổng tiền và kiểm tra trần DECIMAL(12, 2)
   const totalAmount = managementFee.plus(parkingFee).plus(waterFee).plus(otherFee);
+  if (totalAmount.greaterThan(new Prisma.Decimal('9999999999.99'))) {
+    errors.push('Tổng số tiền hóa đơn vượt quá giới hạn lưu trữ DECIMAL(12, 2).');
+  }
 
   // 4. Kiểm tra dueDate (nếu có)
   let dueDate: Date | null = null;
@@ -202,7 +205,7 @@ export function validatePaymentUpdateInput(data: any): {
 } {
   const errors: string[] = [];
 
-  if (!data || typeof data !== 'object') {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return { isValid: false, errors: ['Dữ liệu cập nhật thanh toán không đúng định dạng JSON.'] };
   }
 

@@ -8,6 +8,8 @@ import { Router, Request, Response } from 'express';
 import { Role } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireAuth, requireRoles } from '../../common/middleware/auth';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
+import { parsePositiveInt } from '../../common/utils/validation';
 import {
   validateFeedbackInput,
   validateReplyInput,
@@ -53,7 +55,14 @@ router.post('/', async (req: Request, res: Response) => {
     // 4. Bảo mật phạm vi phòng: Cư dân chỉ có thể gửi cho phòng của mình hoặc khu vực chung (null)
     let effectiveRoomId: number | null = null;
     if (req.body.roomId !== undefined && req.body.roomId !== null && req.body.roomId !== '') {
-      const requestedRoomId = Number(req.body.roomId);
+      const requestedRoomId = parsePositiveInt(req.body.roomId);
+      if (!requestedRoomId) {
+        return res.status(400).json({
+          success: false,
+          data: null,
+          message: 'Mã căn hộ (roomId) nếu có phải là số nguyên dương hợp lệ.',
+        });
+      }
 
       // Nếu cư dân chưa được gán căn hộ (roomId = null), chỉ được gửi phản ánh chung cho tòa nhà
       if (!currentUser.roomId) {
@@ -99,7 +108,7 @@ router.post('/', async (req: Request, res: Response) => {
       message: 'Gửi góp ý, phản ánh thành công.',
     });
   } catch (error: any) {
-    console.error('[Feedback Controller Error - POST /]:', error?.message || error);
+    console.error('[Feedback Controller Error - POST /]:', sanitizeForLog(String(error?.message || 'Unknown error')));
     res.status(500).json({
       success: false,
       data: null,
@@ -163,7 +172,7 @@ router.get('/my-feedback', async (req: Request, res: Response) => {
       message: 'Lấy danh sách phản ánh cá nhân thành công.',
     });
   } catch (error: any) {
-    console.error('[Feedback Controller Error - GET /my-feedback]:', error?.message || error);
+    console.error('[Feedback Controller Error - GET /my-feedback]:', sanitizeForLog(String(error?.message || 'Unknown error')));
     res.status(500).json({
       success: false,
       data: null,
@@ -205,22 +214,25 @@ router.get('/', async (req: Request, res: Response) => {
     const where: any = {};
 
     // 2. Kiểm soát phạm vi truy cập theo bản ghi (Record-Level Access Control)
+    const parsedRoomFilter = parsePositiveInt(roomId);
+    const parsedResidentFilter = parsePositiveInt(residentId);
+
     if (currentUser.role === Role.RESIDENT) {
       // Cư dân TUYỆT ĐỐI CHỈ xem danh sách phản ánh của chính mình
       where.residentId = currentUser.id;
-      if (roomId && !isNaN(Number(roomId))) {
+      if (parsedRoomFilter !== null) {
         // Nếu cư dân lọc theo phòng, chỉ cho phép nếu khớp phòng của họ
-        if (currentUser.roomId && Number(roomId) === currentUser.roomId) {
-          where.roomId = Number(roomId);
+        if (currentUser.roomId && parsedRoomFilter === currentUser.roomId) {
+          where.roomId = parsedRoomFilter;
         }
       }
     } else if (currentUser.role === Role.ADMIN || currentUser.role === Role.BQL) {
       // BQL & Admin có toàn quyền lọc theo cư dân hoặc căn hộ
-      if (residentId && !isNaN(Number(residentId))) {
-        where.residentId = Number(residentId);
+      if (parsedResidentFilter !== null) {
+        where.residentId = parsedResidentFilter;
       }
-      if (roomId && !isNaN(Number(roomId))) {
-        where.roomId = Number(roomId);
+      if (parsedRoomFilter !== null) {
+        where.roomId = parsedRoomFilter;
       }
     }
 
@@ -271,7 +283,7 @@ router.get('/', async (req: Request, res: Response) => {
       message: 'Lấy danh sách góp ý/phản ánh thành công.',
     });
   } catch (error: any) {
-    console.error('[Feedback Controller Error - GET /]:', error?.message || error);
+    console.error('[Feedback Controller Error - GET /]:', sanitizeForLog(String(error?.message || 'Unknown error')));
     res.status(500).json({
       success: false,
       data: null,
@@ -296,8 +308,8 @@ router.get('/:id', async (req: Request, res: Response) => {
       });
     }
 
-    const feedbackId = Number(req.params.id);
-    if (isNaN(feedbackId) || feedbackId <= 0) {
+    const feedbackId = parsePositiveInt(req.params.id);
+    if (!feedbackId) {
       return res.status(400).json({
         success: false,
         data: null,
@@ -330,7 +342,7 @@ router.get('/:id', async (req: Request, res: Response) => {
       message: 'Chi tiết phản ánh của cư dân.',
     });
   } catch (error: any) {
-    console.error('[Feedback Controller Error - GET /:id]:', error?.message || error);
+    console.error('[Feedback Controller Error - GET /:id]:', sanitizeForLog(String(error?.message || 'Unknown error')));
     res.status(500).json({
       success: false,
       data: null,
@@ -345,8 +357,8 @@ router.get('/:id', async (req: Request, res: Response) => {
 // =========================================================================
 const handleReply = async (req: Request, res: Response) => {
   try {
-    const feedbackId = Number(req.params.id);
-    if (isNaN(feedbackId) || feedbackId <= 0) {
+    const feedbackId = parsePositiveInt(req.params.id);
+    if (!feedbackId) {
       return res.status(400).json({
         success: false,
         data: null,
@@ -405,7 +417,7 @@ const handleReply = async (req: Request, res: Response) => {
       message: 'Gửi phản hồi cho cư dân thành công.',
     });
   } catch (error: any) {
-    console.error('[Feedback Controller Error - handleReply]:', error?.message || error);
+    console.error('[Feedback Controller Error - handleReply]:', sanitizeForLog(String(error?.message || 'Unknown error')));
     res.status(500).json({
       success: false,
       data: null,
@@ -423,8 +435,8 @@ router.put('/:id/reply', requireRoles(Role.ADMIN, Role.BQL), handleReply);
 // =========================================================================
 router.patch('/:id/status', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, res: Response) => {
   try {
-    const feedbackId = Number(req.params.id);
-    if (isNaN(feedbackId) || feedbackId <= 0) {
+    const feedbackId = parsePositiveInt(req.params.id);
+    if (!feedbackId) {
       return res.status(400).json({
         success: false,
         data: null,
@@ -476,7 +488,7 @@ router.patch('/:id/status', requireRoles(Role.ADMIN, Role.BQL), async (req: Requ
       message: `Cập nhật trạng thái phản ánh thành công (${updatedFeedback.isResolved ? 'Đã giải quyết' : 'Chưa giải quyết'}).`,
     });
   } catch (error: any) {
-    console.error('[Feedback Controller Error - PATCH /:id/status]:', error?.message || error);
+    console.error('[Feedback Controller Error - PATCH /:id/status]:', sanitizeForLog(String(error?.message || 'Unknown error')));
     res.status(500).json({
       success: false,
       data: null,

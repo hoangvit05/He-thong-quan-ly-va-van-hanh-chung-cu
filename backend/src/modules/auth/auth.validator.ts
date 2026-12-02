@@ -27,7 +27,7 @@ export interface ChangePasswordParsedInput {
 export function validateLoginInput(data: any): ValidationResult<LoginParsedInput> {
   const errors: string[] = [];
 
-  if (!data || typeof data !== 'object') {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return { isValid: false, errors: ['Dữ liệu yêu cầu đăng nhập không đúng định dạng JSON.'] };
   }
 
@@ -66,7 +66,7 @@ export function validateLoginInput(data: any): ValidationResult<LoginParsedInput
 export function validateChangePasswordInput(data: any): ValidationResult<ChangePasswordParsedInput> {
   const errors: string[] = [];
 
-  if (!data || typeof data !== 'object') {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return { isValid: false, errors: ['Dữ liệu yêu cầu đổi mật khẩu không đúng định dạng JSON.'] };
   }
 

@@ -12,6 +12,7 @@ import { Router, Request, Response } from 'express';
 import { Role, RoomStatus } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireAuth, requireRoles } from '../../common/middleware/auth';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { hashPassword } from '../../common/utils/security';
 import {
   validateAdminUsersQuery,
@@ -274,7 +275,10 @@ export async function approveResidentHandler(req: Request, res: Response) {
       });
     }
 
-    console.error('[Users Controller Error - approveResidentHandler]:', error?.message || error);
+    console.error(
+      '[Users Controller Error - approveResidentHandler]:',
+      sanitizeForLog(String(error?.message || 'Unknown error'))
+    );
     return res.status(500).json({
       success: false,
       data: null,
@@ -489,7 +493,7 @@ export async function assignResidentRoomHandler(req: Request, res: Response) {
         .catch((syncErr) => {
           console.error(
             `[Users Controller - Socket Sync Error]: User [${userId}] gặp lỗi khi đồng bộ socket room:`,
-            syncErr?.message || syncErr
+            sanitizeForLog(String(syncErr?.message || 'Unknown error'))
           );
         });
     }
@@ -533,7 +537,10 @@ export async function assignResidentRoomHandler(req: Request, res: Response) {
       });
     }
 
-    console.error('[Users Controller Error - assignResidentRoomHandler]:', error?.message || error);
+    console.error(
+      '[Users Controller Error - assignResidentRoomHandler]:',
+      sanitizeForLog(String(error?.message || 'Unknown error'))
+    );
     return res.status(500).json({
       success: false,
       data: null,
@@ -640,7 +647,10 @@ adminUsersRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
       },
     });
   } catch (error: any) {
-    console.error('[Admin Users Error - GET /]:', error?.message || error);
+    console.error(
+      '[Admin Users Error - GET /]:',
+      sanitizeForLog(String(error?.message || 'Unknown error'))
+    );
     return res.status(500).json({
       success: false,
       data: null,
@@ -723,7 +733,10 @@ adminUsersRouter.post('/', requireRoles(Role.ADMIN), async (req: Request, res: R
       });
     }
 
-    console.error('[Admin Users Error - POST /]:', error?.message || error);
+    console.error(
+      '[Admin Users Error - POST /]:',
+      sanitizeForLog(String(error?.message || 'Unknown error'))
+    );
     return res.status(500).json({
       success: false,
       data: null,
@@ -845,7 +858,10 @@ residentsRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request
       },
     });
   } catch (error: any) {
-    console.error('[Residents Router Error - GET /]:', error?.message || error);
+    console.error(
+      '[Residents Router Error - GET /]:',
+      sanitizeForLog(String(error?.message || 'Unknown error'))
+    );
     return res.status(500).json({
       success: false,
       data: null,

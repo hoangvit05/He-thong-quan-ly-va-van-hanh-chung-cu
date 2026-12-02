@@ -5,6 +5,7 @@ import { Router, Request, Response } from 'express';
 import { TicketStatus, Role } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireAuth, requireRoles } from '../../common/middleware/auth';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { isValidMediaUrl, sanitizeMaterials } from '../../common/utils/validation';
 import {
   isValidTicketStatus,
@@ -16,8 +17,18 @@ import { verifyTicketMediaOwnership } from '../media/media.service';
 
 const router = Router();
 
+function parsePositiveInt(val: unknown): number | null {
+  if (val === undefined || val === null || val === '') return null;
+  const num = Number(val);
+  return Number.isInteger(num) && num > 0 ? num : null;
+}
+
 // Bộ nhớ đệm Debounce chống gửi lặp đồng thời (Concurrent Double-Click / Race Condition Prevention)
 const recentSubmissions = new Map<string, number>();
+
+export function resetTicketDebounce(): void {
+  recentSubmissions.clear();
+}
 
 function cleanOldSubmissions(): void {
   const now = Date.now();
@@ -75,11 +86,13 @@ router.get('/', async (req: Request, res: Response) => {
       where.technicianId = currentUser.id;
     } else if (currentUser.role === Role.ADMIN || currentUser.role === Role.BQL) {
       // BQL & Admin có quyền lọc theo cư dân hoặc thợ cụ thể (kể cả trên /api/tickets và route alias /api/technician/tickets)
-      if (residentId && !isNaN(Number(residentId))) {
-        where.residentId = Number(residentId);
+      const parsedResidentId = parsePositiveInt(residentId);
+      if (parsedResidentId) {
+        where.residentId = parsedResidentId;
       }
-      if (technicianId && !isNaN(Number(technicianId))) {
-        where.technicianId = Number(technicianId);
+      const parsedTechnicianId = parsePositiveInt(technicianId);
+      if (parsedTechnicianId) {
+        where.technicianId = parsedTechnicianId;
       }
     }
 
@@ -88,16 +101,17 @@ router.get('/', async (req: Request, res: Response) => {
       where.status = status;
     }
     if (category) {
-      where.category = { contains: String(category).trim(), mode: 'insensitive' };
+      where.category = { contains: String(category).trim().slice(0, 50), mode: 'insensitive' };
     }
-    if (roomId && !isNaN(Number(roomId))) {
-      where.roomId = Number(roomId);
+    const parsedRoomId = parsePositiveInt(roomId);
+    if (parsedRoomId) {
+      where.roomId = parsedRoomId;
     }
     if (isDuplicate !== undefined) {
       where.isDuplicate = isDuplicate === 'true';
     }
     if (search && typeof search === 'string' && search.trim().length > 0) {
-      const trimmedSearch = search.trim();
+      const trimmedSearch = search.trim().slice(0, 100);
       where.OR = [
         { title: { contains: trimmedSearch, mode: 'insensitive' } },
         { description: { contains: trimmedSearch, mode: 'insensitive' } },
@@ -133,7 +147,8 @@ router.get('/', async (req: Request, res: Response) => {
       message: 'Lấy danh sách phiếu sự cố thành công',
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi lấy danh sách phiếu' });
+    console.error('[Tickets Controller Error - GET /]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lấy danh sách phiếu sự cố.' });
   }
 });
 
@@ -160,7 +175,15 @@ router.get('/my-tickets', async (req: Request, res: Response) => {
       targetResidentId = currentUser.id;
     } else {
       // BQL hoặc Admin có thể tra cứu theo residentId nếu truyền
-      targetResidentId = req.query.residentId ? Number(req.query.residentId) : currentUser.id;
+      if (req.query.residentId !== undefined && req.query.residentId !== '') {
+        const parsedQueryResident = parsePositiveInt(req.query.residentId);
+        if (!parsedQueryResident) {
+          return res.status(400).json({ success: false, data: null, message: 'Mã cư dân (residentId) không hợp lệ.' });
+        }
+        targetResidentId = parsedQueryResident;
+      } else {
+        targetResidentId = currentUser.id;
+      }
     }
 
     const { status, page = '1', limit = '20' } = req.query;
@@ -199,7 +222,8 @@ router.get('/my-tickets', async (req: Request, res: Response) => {
       message: 'Danh sách phiếu sự cố của căn hộ',
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi tra cứu phiếu cá nhân' });
+    console.error('[Tickets Controller Error - GET /my-tickets]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi tra cứu phiếu sự cố cá nhân.' });
   }
 });
 
@@ -209,8 +233,8 @@ router.get('/my-tickets', async (req: Request, res: Response) => {
 // =========================================================================
 router.get('/:id', async (req: Request, res: Response) => {
   try {
-    const ticketId = parseInt(req.params.id, 10);
-    if (isNaN(ticketId)) {
+    const ticketId = parsePositiveInt(req.params.id);
+    if (!ticketId) {
       return res.status(400).json({ success: false, data: null, message: 'ID phiếu không hợp lệ.' });
     }
 
@@ -253,7 +277,8 @@ router.get('/:id', async (req: Request, res: Response) => {
 
     res.json({ success: true, data: ticket, message: 'Chi tiết phiếu sự cố và tiến độ xử lý' });
   } catch (error: any) {
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi lấy chi tiết phiếu' });
+    console.error('[Tickets Controller Error - GET /:id]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lấy chi tiết phiếu sự cố.' });
   }
 });
 
@@ -285,6 +310,7 @@ router.post('/', async (req: Request, res: Response) => {
 
     let effectiveResidentId: number;
     let effectiveRoomId: number | null = null;
+    const actingUserId = currentUser.id; // Người thực hiện request (tách biệt với resident được đại diện)
 
     if (currentUser.role === Role.RESIDENT) {
       // 1. Cư dân BẮT BUỘC dùng ID của chính mình (chống giả mạo danh tính)
@@ -292,8 +318,8 @@ router.post('/', async (req: Request, res: Response) => {
 
       // 2. BẢO MẬT PHÒNG: Cư dân chỉ có thể báo hỏng cho phòng của chính mình, hoặc khu vực chung (roomId = null)
       if (roomId !== undefined && roomId !== null && roomId !== '') {
-        const reqRoomId = Number(roomId);
-        if (isNaN(reqRoomId) || reqRoomId <= 0) {
+        const reqRoomId = parsePositiveInt(roomId);
+        if (!reqRoomId) {
           return res.status(400).json({
             success: false,
             data: null,
@@ -324,23 +350,39 @@ router.post('/', async (req: Request, res: Response) => {
       }
     } else {
       // BQL hoặc Admin tạo phiếu thay cư dân
-      if (!req.body.residentId || isNaN(Number(req.body.residentId))) {
+      const parsedResidentId = parsePositiveInt(req.body.residentId);
+      if (!parsedResidentId) {
         return res.status(400).json({
           success: false,
           data: null,
-          message: 'Ban quản lý cần cung cấp mã cư dân (residentId) khi lập phiếu báo hỏng hộ.',
+          message: 'Ban quản lý cần cung cấp mã cư dân (residentId) hợp lệ khi lập phiếu báo hỏng hộ.',
         });
       }
-      effectiveResidentId = Number(req.body.residentId);
-      effectiveRoomId = roomId ? Number(roomId) : null;
+      effectiveResidentId = parsedResidentId;
+
+      if (roomId !== undefined && roomId !== null && roomId !== '') {
+        const parsedRoom = parsePositiveInt(roomId);
+        if (!parsedRoom) {
+          return res.status(400).json({
+            success: false,
+            data: null,
+            message: 'Mã căn hộ (roomId) không hợp lệ.',
+          });
+        }
+        effectiveRoomId = parsedRoom;
+      } else {
+        effectiveRoomId = null;
+      }
     }
 
-    // 3. XÁC MINH QUYỀN SỞ HỮU TỆP ĐÍNH KÈM NẾU LÀ CLOUDINARY
+    // 3. XÁC MINH QUYỀN SỞ HỮU TỆP ĐÍNH KÈM THEO ACTOR THỰC HIỆN (actingUserId)
+    // Khi BQL/Admin upload ảnh để tạo phiếu thay cư dân, chủ sở hữu MediaAsset là staff (actingUserId),
+    // còn người được đại diện trên Ticket là effectiveResidentId — không gán nhầm quyền sở hữu file cho cư dân.
     let mediaAssetId: number | undefined;
     if (mediaUrl) {
       const mediaOwnership = await verifyTicketMediaOwnership({
         mediaUrl,
-        userId: effectiveResidentId,
+        userId: actingUserId,
         purpose: 'tickets',
       });
       if (!mediaOwnership.isValid) {
@@ -368,102 +410,122 @@ router.post('/', async (req: Request, res: Response) => {
     recentSubmissions.set(debounceKey, now);
 
     // Bọc trong Database Transaction để đảm bảo tính nguyên tử giữa kiểm tra trùng và tạo bản ghi
-    const newTicket = await prisma.$transaction(async (tx) => {
-      // Acquire Advisory Lock trên PostgreSQL để xếp hàng các transaction đồng thời (Concurrency Safety)
-      // Sử dụng $queryRaw với tagged template và tham số hóa thay vì ghép chuỗi $executeRawUnsafe
-      // Bọc ngoài bằng SELECT 1 AS locked FROM (...) để tránh lỗi deserialize kiểu void trong Prisma Client
-      try {
-        const lockStr = `ticket_dup:${effectiveRoomId || effectiveResidentId}:${category.trim()}`;
-        let hash = 0;
-        for (let i = 0; i < lockStr.length; i++) {
-          hash = (hash << 5) - hash + lockStr.charCodeAt(i);
-          hash |= 0;
+    let newTicket;
+    try {
+      newTicket = await prisma.$transaction(async (tx) => {
+        // Acquire Advisory Lock trên PostgreSQL để xếp hàng các transaction đồng thời (Concurrency Safety)
+        try {
+          const lockStr = `ticket_dup:${effectiveRoomId || effectiveResidentId}:${category.trim()}`;
+          let hash = 0;
+          for (let i = 0; i < lockStr.length; i++) {
+            hash = (hash << 5) - hash + lockStr.charCodeAt(i);
+            hash |= 0;
+          }
+          const lockKey = BigInt(Math.abs(hash));
+          await tx.$queryRaw<Array<{ locked: number }>>`
+            SELECT 1 AS locked
+            FROM (
+              SELECT pg_advisory_xact_lock(${lockKey}::bigint)
+            ) AS advisory_lock
+          `;
+        } catch (lockError: any) {
+          console.error('[Tickets Controller - Concurrency Advisory Lock Error]:', sanitizeForLog(String(lockError?.message || lockError)));
+          throw new Error('LOCK_FAILED: Không thể thiết lập khóa an toàn cho sự cố. Vui lòng thử lại.');
         }
-        const lockKey = BigInt(Math.abs(hash));
-        await tx.$queryRaw<Array<{ locked: number }>>`
-          SELECT 1 AS locked
-          FROM (
-            SELECT pg_advisory_xact_lock(${lockKey}::bigint)
-          ) AS advisory_lock
-        `;
-      } catch (lockError: any) {
-        console.error('[Tickets Controller - Concurrency Advisory Lock Error]:', lockError?.message || lockError);
-        throw new Error('LOCK_FAILED: Không thể thiết lập khóa an toàn cho sự cố. Vui lòng thử lại.');
-      }
 
-      // Xác minh resident tồn tại
-      const resident = await tx.user.findUnique({ where: { id: effectiveResidentId } });
-      if (!resident) {
-        throw new Error('NOT_FOUND_RESIDENT: Tài khoản cư dân không tồn tại trên hệ thống.');
-      }
-
-      // Xác minh room tồn tại nếu có
-      if (effectiveRoomId) {
-        const room = await tx.room.findUnique({ where: { id: effectiveRoomId } });
-        if (!room) {
-          throw new Error('NOT_FOUND_ROOM: Căn hộ chỉ định không tồn tại trên hệ thống.');
+        // Xác minh resident tồn tại và bắt buộc mang vai trò RESIDENT
+        const resident = await tx.user.findUnique({ where: { id: effectiveResidentId } });
+        if (!resident) {
+          throw new Error('NOT_FOUND_RESIDENT: Tài khoản cư dân không tồn tại trên hệ thống.');
         }
-      }
+        if (resident.role !== Role.RESIDENT) {
+          throw new Error(
+            `INVALID_RESIDENT_ROLE: Tài khoản được chọn mang vai trò [${resident.role}], không phải RESIDENT.`
+          );
+        }
 
-      // THUẬT TOÁN LỌC PHIẾU TRÙNG LẶP TRONG 24 GIỜ (Scope chuẩn theo Căn hộ / Khu chung và Category):
-      const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const duplicateCondition: any = {
-        category: category.trim(),
-        status: { in: [TicketStatus.PENDING, TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS] },
-        createdAt: { gte: oneDayAgo },
-      };
+        // Xác minh căn hộ tồn tại và khớp với căn hộ của cư dân nếu báo sự cố căn hộ
+        if (effectiveRoomId !== null) {
+          const room = await tx.room.findUnique({ where: { id: effectiveRoomId } });
+          if (!room) {
+            throw new Error('NOT_FOUND_ROOM: Căn hộ chỉ định không tồn tại trên hệ thống.');
+          }
+          if (resident.roomId === null) {
+            throw new Error(
+              'ROOM_MISMATCH: Cư dân được chọn chưa được gán căn hộ nên chỉ có thể báo sự cố khu vực chung (roomId = null).'
+            );
+          }
+          if (resident.roomId !== effectiveRoomId) {
+            throw new Error(
+              `ROOM_MISMATCH: Căn hộ chỉ định (#${effectiveRoomId}) không khớp với căn hộ thực tế của cư dân (#${resident.roomId}).`
+            );
+          }
+        }
 
-      if (effectiveRoomId) {
-        duplicateCondition.roomId = effectiveRoomId;
-      } else {
-        duplicateCondition.residentId = effectiveResidentId;
-        duplicateCondition.roomId = null;
-      }
-
-      const existingSimilarTicket = await tx.ticket.findFirst({
-        where: duplicateCondition,
-        orderBy: { createdAt: 'desc' },
-      });
-
-      const isDuplicate = !!existingSimilarTicket;
-
-      const createdTicket = await tx.ticket.create({
-        data: {
-          title: title ? String(title).trim() : `${category} - ${effectiveRoomId ? `Phòng ${effectiveRoomId}` : 'Khu vực chung'}`,
+        // THUẬT TOÁN LỌC PHIẾU TRÙNG LẶP TRONG 24 GIỜ (Scope chuẩn theo Căn hộ / Khu chung và Category):
+        const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const duplicateCondition: any = {
           category: category.trim(),
-          description: description.trim(),
-          mediaUrl: mediaUrl || null,
-          roomId: effectiveRoomId,
-          residentId: effectiveResidentId,
-          isDuplicate,
-          status: TicketStatus.PENDING,
-        },
-        include: {
-          room: true,
-          resident: { select: { id: true, fullName: true, phone: true } },
-        },
-      });
+          status: { in: [TicketStatus.PENDING, TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS] },
+          createdAt: { gte: oneDayAgo },
+        };
 
-      // Liên kết bền vững MediaAsset với Ticket vừa tạo trong cùng transaction (Atomic Conditional Claim)
-      if (mediaAssetId) {
-        const claimResult = await tx.mediaAsset.updateMany({
-          where: {
-            id: mediaAssetId,
-            uploaderId: effectiveResidentId,
-            purpose: 'tickets',
-            isConfirmed: true,
-            ticketId: null, // ĐIỀU KIỆN TIÊN QUYẾT: Asset chưa bị claim bởi bất kỳ Ticket nào
-          },
-          data: { ticketId: createdTicket.id },
+        if (effectiveRoomId) {
+          duplicateCondition.roomId = effectiveRoomId;
+        } else {
+          duplicateCondition.residentId = effectiveResidentId;
+          duplicateCondition.roomId = null;
+        }
+
+        const existingSimilarTicket = await tx.ticket.findFirst({
+          where: duplicateCondition,
+          orderBy: { createdAt: 'desc' },
         });
 
-        if (claimResult.count === 0) {
-          throw new Error('ASSET_CLAIM_FAILED: Tệp đính kèm đã được liên kết với một phiếu sự cố khác hoặc không còn khả dụng.');
-        }
-      }
+        const isDuplicate = !!existingSimilarTicket;
 
-      return createdTicket;
-    });
+        const createdTicket = await tx.ticket.create({
+          data: {
+            title: title ? String(title).trim() : `${category} - ${effectiveRoomId ? `Phòng ${effectiveRoomId}` : 'Khu vực chung'}`,
+            category: category.trim(),
+            description: description.trim(),
+            mediaUrl: mediaUrl || null,
+            roomId: effectiveRoomId,
+            residentId: effectiveResidentId,
+            isDuplicate,
+            status: TicketStatus.PENDING,
+          },
+          include: {
+            room: true,
+            resident: { select: { id: true, fullName: true, phone: true } },
+          },
+        });
+
+        // Liên kết bền vững MediaAsset với Ticket vừa tạo trong cùng transaction (Atomic Conditional Claim)
+        // Bảo toàn uploaderId gốc là actingUserId (staff nếu BQL/Admin tạo hộ, hoặc resident nếu tự tạo)
+        if (mediaAssetId) {
+          const claimResult = await tx.mediaAsset.updateMany({
+            where: {
+              id: mediaAssetId,
+              uploaderId: actingUserId,
+              purpose: 'tickets',
+              isConfirmed: true,
+              ticketId: null, // ĐIỀU KIỆN TIÊN QUYẾT: Asset chưa bị claim bởi bất kỳ Ticket nào
+            },
+            data: { ticketId: createdTicket.id },
+          });
+
+          if (claimResult.count === 0) {
+            throw new Error('ASSET_CLAIM_FAILED: Tệp đính kèm đã được liên kết với một phiếu sự cố khác hoặc không còn khả dụng.');
+          }
+        }
+
+        return createdTicket;
+      });
+    } catch (txErr) {
+      recentSubmissions.delete(debounceKey);
+      throw txErr;
+    }
 
     res.status(201).json({
       success: true,
@@ -473,6 +535,9 @@ router.post('/', async (req: Request, res: Response) => {
         : 'Gửi phiếu báo hỏng thành công.',
     });
   } catch (error: any) {
+    if (error.message?.startsWith('INVALID_RESIDENT_ROLE:') || error.message?.startsWith('ROOM_MISMATCH:')) {
+      return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] });
+    }
     if (error.message?.startsWith('ASSET_CLAIM_FAILED:')) {
       return res.status(409).json({ success: false, data: null, message: error.message.split(': ')[1] });
     }
@@ -486,7 +551,8 @@ router.post('/', async (req: Request, res: Response) => {
         message: 'Hệ thống đang xử lý yêu cầu báo sự cố tương tự. Vui lòng thử lại sau ít giây.',
       });
     }
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi gửi phiếu sự cố' });
+    console.error('[Tickets Controller Error - POST /]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi gửi phiếu sự cố.' });
   }
 });
 
@@ -496,14 +562,14 @@ router.post('/', async (req: Request, res: Response) => {
 // =========================================================================
 router.put('/:id/assign', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, res: Response) => {
   try {
-    const ticketId = parseInt(req.params.id, 10);
-    const { technicianId } = req.body;
+    const ticketId = parsePositiveInt(req.params.id);
+    const technicianIdNum = parsePositiveInt(req.body.technicianId);
 
-    if (isNaN(ticketId)) {
+    if (!ticketId) {
       return res.status(400).json({ success: false, data: null, message: 'ID phiếu không hợp lệ.' });
     }
 
-    if (!technicianId || isNaN(Number(technicianId))) {
+    if (!technicianIdNum) {
       return res.status(400).json({ success: false, data: null, message: 'Vui lòng chọn Thợ kỹ thuật (technicianId hợp lệ).' });
     }
 
@@ -518,7 +584,7 @@ router.put('/:id/assign', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
       }
 
       // 2. Kiểm tra tài khoản thợ có đúng Role TECHNICIAN không
-      const technician = await tx.user.findUnique({ where: { id: Number(technicianId) } });
+      const technician = await tx.user.findUnique({ where: { id: technicianIdNum } });
       if (!technician) {
         throw new Error('NOT_FOUND_TECH: Không tìm thấy tài khoản thợ kỹ thuật.');
       }
@@ -529,7 +595,7 @@ router.put('/:id/assign', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
       return tx.ticket.update({
         where: { id: ticketId },
         data: {
-          technicianId: Number(technicianId),
+          technicianId: technicianIdNum,
           status: TicketStatus.ASSIGNED,
         },
         include: {
@@ -552,7 +618,8 @@ router.put('/:id/assign', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
     if (error.message?.startsWith('CLOSED_TICKET:') || error.message?.startsWith('INVALID_ROLE:')) {
       return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] || error.message });
     }
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi gán việc cho thợ' });
+    console.error('[Tickets Controller Error - PUT /:id/assign]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi gán việc cho thợ kỹ thuật.' });
   }
 });
 
@@ -562,10 +629,10 @@ router.put('/:id/assign', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
 // =========================================================================
 router.put('/:id/status', async (req: Request, res: Response) => {
   try {
-    const ticketId = parseInt(req.params.id, 10);
+    const ticketId = parsePositiveInt(req.params.id);
     const { status, completedMediaUrl } = req.body;
 
-    if (isNaN(ticketId)) {
+    if (!ticketId) {
       return res.status(400).json({ success: false, data: null, message: 'ID phiếu không hợp lệ.' });
     }
 
@@ -678,7 +745,8 @@ router.put('/:id/status', async (req: Request, res: Response) => {
     if (error.message?.startsWith('INVALID_TRANSITION:')) {
       return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] });
     }
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi cập nhật trạng thái' });
+    console.error('[Tickets Controller Error - PUT /:id/status]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi cập nhật trạng thái phiếu.' });
   }
 });
 
@@ -688,10 +756,10 @@ router.put('/:id/status', async (req: Request, res: Response) => {
 // =========================================================================
 router.post('/:id/materials', async (req: Request, res: Response) => {
   try {
-    const ticketId = parseInt(req.params.id, 10);
+    const ticketId = parsePositiveInt(req.params.id);
     const { materials } = req.body;
 
-    if (isNaN(ticketId)) {
+    if (!ticketId) {
       return res.status(400).json({ success: false, data: null, message: 'ID phiếu không hợp lệ.' });
     }
 
@@ -741,7 +809,8 @@ router.post('/:id/materials', async (req: Request, res: Response) => {
     if (error.message?.startsWith('LOCKED:') || error.message?.startsWith('INVALID_STATUS:')) {
       return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] });
     }
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi kê khai vật tư' });
+    console.error('[Tickets Controller Error - POST /:id/materials]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi kê khai vật tư thay thế.' });
   }
 });
 
@@ -751,10 +820,10 @@ router.post('/:id/materials', async (req: Request, res: Response) => {
 // =========================================================================
 router.post('/:id/rate', async (req: Request, res: Response) => {
   try {
-    const ticketId = parseInt(req.params.id, 10);
+    const ticketId = parsePositiveInt(req.params.id);
     const { rating, ratingComment } = req.body;
 
-    if (isNaN(ticketId)) {
+    if (!ticketId) {
       return res.status(400).json({ success: false, data: null, message: 'ID phiếu không hợp lệ.' });
     }
 
@@ -813,7 +882,8 @@ router.post('/:id/rate', async (req: Request, res: Response) => {
     if (error.message?.startsWith('ALREADY_CLOSED:') || error.message?.startsWith('INVALID_STATUS:')) {
       return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] });
     }
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi lưu đánh giá nghiệm thu' });
+    console.error('[Tickets Controller Error - POST /:id/rate]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lưu đánh giá nghiệm thu.' });
   }
 });
 

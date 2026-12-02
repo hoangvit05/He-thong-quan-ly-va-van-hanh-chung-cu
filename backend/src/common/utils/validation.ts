@@ -4,6 +4,24 @@
 // =========================================================================
 
 /**
+ * Phân tích an toàn số nguyên dương từ param/query/body.
+ * Trả về null nếu là số âm, 0, số thập phân, boolean, hoặc chuỗi không phải số nguyên.
+ */
+export function parsePositiveInt(val: unknown): number | null {
+  if (val === undefined || val === null || typeof val === 'boolean') return null;
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    const num = Number(trimmed);
+    return Number.isSafeInteger(num) && num > 0 ? num : null;
+  }
+  if (typeof val === 'number') {
+    return Number.isSafeInteger(val) && val > 0 ? val : null;
+  }
+  return null;
+}
+
+/**
  * Kiểm tra xem chuỗi có phải là đường dẫn URL hợp lệ hay không.
  * Chặn tuyệt đối chuỗi Base64 (data:image/...) hoặc file nhị phân lọt vào DB.
  */

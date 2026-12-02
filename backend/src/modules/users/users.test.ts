@@ -558,6 +558,8 @@ async function runAllTests() {
     (prisma.user as any).findUnique = async (args: any) => {
       const id = args?.where?.id;
       if (id === 1) return mockUsersList[0];
+      if (id === 2) return mockUsersList[1];
+      if (id === 3) return mockUsersList[2];
       if (id === 10) return mockResidentsList[0];
       if (id === 11) return mockResidentsList[1];
       if (id === 12) return mockResidentsList[2];
@@ -1261,6 +1263,17 @@ async function runAllTests() {
       rootBqlAssignRoom.body?.data?.roomId === 2,
       'Root App: Gán phòng cư dân thành công trả về đúng roomId'
     );
+
+    const longPass = validateCreateStaffInput({
+      username: 'staff_ok',
+      password: 'A'.repeat(101),
+      fullName: 'Nhân Viên A',
+      role: 'TECHNICIAN',
+    });
+    assert(!longPass.isValid, 'Chặn mật khẩu vượt quá 100 ký tự');
+
+    const arrayBodyAssign = validateAssignRoomInput([]);
+    assert(!arrayBodyAssign.isValid, 'Chặn body dạng mảng [] khi gán phòng cư dân');
 
     // 8.7 Non-existent Route
     const rootNotFound = await invokeRootApp({

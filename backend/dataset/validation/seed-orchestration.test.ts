@@ -1180,16 +1180,21 @@ async function runAllTests() {
     };
     assert.throws(() => validateDatasetBeforeWrite(badNotifRoomDataset), /targetRoom '99999' không tồn tại/);
 
-    // 8. Kiểm chứng executeSeed không mở bất kỳ thao tác DB nào nếu dữ liệu đầu vào vi phạm (fail before DB write)
+    // 8. Kiểm chứng executeSeed không mở bất kỳ transaction hay thao tác DB nào nếu dữ liệu đầu vào vi phạm (fail before DB write)
     const mockClient = new MockPrismaClient();
     await assert.rejects(
       async () => {
-        // Giả lập vi phạm bằng cách seed vào mockClient sau khi đã verified pre-write throws:
-        // đảm bảo validateDatasetBeforeWrite chạy trước transaction
-        validateDatasetBeforeWrite(badResidentAssignedToVacant);
+        await executeSeed({
+          prismaClient: mockClient,
+          logger: () => {},
+          databaseUrl: 'postgresql://postgres:pass@localhost:5432/apartment_demo',
+          databaseAllowlist: 'localhost:5432/apartment_demo',
+          datasetOverride: badResidentAssignedToVacant,
+        });
       },
       /có trạng thái VACANT/
     );
+    assert.strictEqual(mockClient.transactionCallbackExecuted, false);
     assert.strictEqual(mockClient.operations.length, 0);
   });
 

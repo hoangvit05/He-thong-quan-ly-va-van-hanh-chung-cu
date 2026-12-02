@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import { Role, TicketStatus } from '@prisma/client';
 import prisma from '../../database/prisma';
+import { getJwtSecret } from '../../common/middleware/auth';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
 import {
   requireCloudinaryConfig,
   getCloudinaryConfig,
@@ -10,7 +12,12 @@ import {
   DELIVERY_TYPE_BY_PURPOSE,
   MEDIA_LIMITS,
 } from './media.config';
-import { SignatureRequestInput, ConfirmRequestInput, extractPublicIdFromCloudinaryUrl } from './media.validator';
+import {
+  SignatureRequestInput,
+  ConfirmRequestInput,
+  extractPublicIdFromCloudinaryUrl,
+  isValidCloudinaryUrl,
+} from './media.validator';
 
 export interface UploadIntentPayload {
   userId: number;
@@ -52,15 +59,22 @@ export interface ConfirmedAssetData {
   bytes: number;
   purpose: MediaPurpose;
   ticketId?: number;
+  uploaderId?: number;
   width?: number;
   height?: number;
   duration?: number;
   confirmedAt: string;
 }
 
-// Bộ lưu trữ tài sản đã được xác nhận kiểm duyệt (In-memory Verified Store)
+// Bộ lưu trữ tài sản tạm thời chỉ dùng làm cache / unit test fallback khi được bật tường minh
 export const confirmedAssetsStore = new Map<string, ConfirmedAssetData>();
 
+export function isInMemoryMediaFallbackAllowed(): boolean {
+  return (
+    process.env.NODE_ENV === 'test' &&
+    process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK === 'true'
+  );
+}
 
 /**
  * Lấy khóa bí mật dùng để ký và xác minh Intent Token nội bộ máy chủ
@@ -70,7 +84,7 @@ function getIntentSigningSecret(): string {
   if (cloudConfig?.apiSecret) {
     return cloudConfig.apiSecret;
   }
-  return process.env.JWT_SECRET || 'apartment-internal-media-intent-secret';
+  return getJwtSecret();
 }
 
 /**
@@ -113,7 +127,7 @@ export function verifyIntentToken(token: string): UploadIntentPayload {
   }
 
   const now = Math.floor(Date.now() / 1000);
-  if (payload.exp && payload.exp < now) {
+  if (typeof payload.exp !== 'number' || payload.exp < now) {
     throw new Error('EXPIRED_INTENT_TOKEN: Phiên cấp phép tải lên đã hết hạn (quá 15 phút). Vui lòng yêu cầu cấp chữ ký mới.');
   }
 
@@ -347,27 +361,48 @@ export async function confirmUploadedAsset(
     );
   }
 
-  // 6. Ghi nhận tài sản đã được xác nhận kiểm duyệt vào Verified Store & Database PostgreSQL
+  // 6. Lưu bền vững vào PostgreSQL (MediaAsset) TRƯỚC khi ghi nhận cache (fail-closed)
+  const persistedPublicId = resource.public_id || publicId;
   const confirmedData: ConfirmedAssetData = {
-    publicId: resource.public_id,
+    publicId: persistedPublicId,
     secureUrl: resource.secure_url,
     resourceType,
     format: actualFormat,
     bytes: actualBytes,
     purpose: intent.purpose,
     ticketId: intent.ticketId,
+    uploaderId: currentUser.id,
     width: resource.width,
     height: resource.height,
     duration: resource.duration,
     confirmedAt: new Date().toISOString(),
   };
 
-  confirmedAssetsStore.set(resource.public_id, confirmedData);
-
-  // Ghi nhận bền vững vào bảng MediaAsset trên PostgreSQL (vượt qua mọi lần restart Node.js)
+  let persistedOk = false;
   try {
+    const existingAsset = await prisma.mediaAsset.findUnique({
+      where: { publicId: persistedPublicId },
+      select: { id: true, uploaderId: true, ticketId: true },
+    });
+
+    if (existingAsset) {
+      if (existingAsset.uploaderId !== currentUser.id) {
+        throw new Error(
+          'FORBIDDEN_OWNERSHIP: Tài sản này đã được xác nhận bởi người dùng khác.'
+        );
+      }
+      if (
+        existingAsset.ticketId &&
+        (!intent.ticketId || existingAsset.ticketId !== intent.ticketId)
+      ) {
+        throw new Error(
+          'FORBIDDEN_TICKET_CONFLICT: Tài sản này đã được liên kết với một phiếu sự cố khác.'
+        );
+      }
+    }
+
     await prisma.mediaAsset.upsert({
-      where: { publicId: resource.public_id },
+      where: { publicId: persistedPublicId },
       update: {
         url: resource.secure_url,
         resourceType,
@@ -379,12 +414,12 @@ export async function confirmUploadedAsset(
         height: resource.height || null,
         duration: resource.duration ? Number(resource.duration) : null,
         uploaderId: currentUser.id,
-        ticketId: intent.ticketId || null,
+        ...(intent.ticketId ? { ticketId: intent.ticketId } : {}),
         isConfirmed: true,
         confirmedAt: new Date(),
       },
       create: {
-        publicId: resource.public_id,
+        publicId: persistedPublicId,
         url: resource.secure_url,
         resourceType,
         deliveryType,
@@ -400,9 +435,22 @@ export async function confirmUploadedAsset(
         confirmedAt: new Date(),
       },
     });
+    persistedOk = true;
   } catch (dbErr: any) {
-    // Trong môi trường Unit test thuần không có DB connection, fallback in-memory store
-    console.warn('[MediaAsset DB Persistence Warning]:', dbErr.message);
+    const msg = String(dbErr?.message || '');
+    if (msg.startsWith('FORBIDDEN_')) {
+      throw dbErr;
+    }
+    console.error('[MediaAsset DB Persistence Error]:', sanitizeForLog(msg));
+    if (!isInMemoryMediaFallbackAllowed()) {
+      throw new Error(
+        'MEDIA_PERSISTENCE_FAILED: Không thể lưu thông tin tài sản vào cơ sở dữ liệu.'
+      );
+    }
+  }
+
+  if (persistedOk || isInMemoryMediaFallbackAllowed()) {
+    confirmedAssetsStore.set(persistedPublicId, confirmedData);
   }
 
   return confirmedData;
@@ -415,14 +463,24 @@ export async function confirmUploadedAsset(
 export function generateSignedAccessUrl(
   publicId: string,
   resourceType: 'image' | 'video' = 'image',
-  expiresInSeconds = 3600
+  expiresInSeconds = 3600,
+  format?: string | null,
+  deliveryType?: 'upload' | 'authenticated' | 'private'
 ): string {
-  const config = requireCloudinaryConfig();
+  requireCloudinaryConfig();
   const cloudinary = initCloudinaryClient();
 
+  const resolvedFormat =
+    typeof format === 'string' && format.trim().length > 0
+      ? format.trim().toLowerCase()
+      : resourceType === 'video'
+        ? 'mp4'
+        : 'jpg';
+
   const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
-  return cloudinary.utils.private_download_url(publicId, 'jpg', {
+  return cloudinary.utils.private_download_url(publicId, resolvedFormat, {
     resource_type: resourceType,
+    ...(deliveryType ? { type: deliveryType } : {}),
     expires_at: expiresAt,
   });
 }
@@ -442,12 +500,17 @@ export async function verifyTicketMediaOwnership(options: {
     return { isValid: true };
   }
 
-  // 1. Tương thích ngược: Cho qua các URL không phải Cloudinary (Mock / S3 / legacy test URLs)
-  if (!mediaUrl.includes('res.cloudinary.com')) {
-    return { isValid: true };
+  // 1. Bắt buộc URL thuộc Cloudinary hợp lệ (và khớp cloud_name nếu máy chủ đã cấu hình)
+  const configuredCloudName = getCloudinaryConfig()?.cloudName;
+  if (!isValidCloudinaryUrl(mediaUrl, configuredCloudName)) {
+    return {
+      isValid: false,
+      error: 'Đường dẫn tệp đính kèm không hợp lệ hoặc không thuộc máy chủ Cloudinary của hệ thống.',
+    };
   }
 
   // 2. Tra cứu trong cơ sở dữ liệu bền vững (MediaAsset model trong PostgreSQL)
+  let dbQuerySucceeded = false;
   try {
     const asset = await prisma.mediaAsset.findFirst({
       where: {
@@ -455,6 +518,7 @@ export async function verifyTicketMediaOwnership(options: {
         isConfirmed: true,
       },
     });
+    dbQuerySucceeded = true;
 
     if (asset) {
       // Xác minh quyền sở hữu: Người gắn phải chính là người đã xác minh tệp
@@ -490,32 +554,46 @@ export async function verifyTicketMediaOwnership(options: {
       return { isValid: true, assetId: asset.id };
     }
   } catch (err: any) {
-    console.warn('[verifyTicketMediaOwnership DB Warning]:', err.message);
+    console.warn('[verifyTicketMediaOwnership DB Error]:', sanitizeForLog(String(err?.message || 'Unknown error')));
+    if (!isInMemoryMediaFallbackAllowed()) {
+      return {
+        isValid: false,
+        error: 'Không thể xác minh quyền sở hữu tệp đính kèm với cơ sở dữ liệu.',
+      };
+    }
   }
 
-  // 3. Fallback bộ nhớ cache in-memory (hỗ trợ môi trường unit test mock)
-  const publicId = extractPublicIdFromCloudinaryUrl(mediaUrl);
-  if (publicId && confirmedAssetsStore.has(publicId)) {
-    const memoryAsset = confirmedAssetsStore.get(publicId)!;
-    if (memoryAsset.purpose !== purpose) {
-      return {
-        isValid: false,
-        error: `Tệp đính kèm không đúng mục đích (${purpose}). Không được phép tráo đổi tệp giữa các phân hệ.`,
-      };
+  // 3. Fallback bộ nhớ cache in-memory CHỈ khi bật tường minh trong unit test
+  if (isInMemoryMediaFallbackAllowed() || (!dbQuerySucceeded && isInMemoryMediaFallbackAllowed())) {
+    const publicId = extractPublicIdFromCloudinaryUrl(mediaUrl);
+    if (publicId && confirmedAssetsStore.has(publicId)) {
+      const memoryAsset = confirmedAssetsStore.get(publicId)!;
+      if (memoryAsset.uploaderId !== userId) {
+        return {
+          isValid: false,
+          error: 'Tệp đính kèm thuộc quyền sở hữu của người dùng khác. Không được phép gắn chéo tài sản.',
+        };
+      }
+      if (memoryAsset.purpose !== purpose) {
+        return {
+          isValid: false,
+          error: `Tệp đính kèm không đúng mục đích (${purpose}). Không được phép tráo đổi tệp giữa các phân hệ.`,
+        };
+      }
+      if (!ticketId && memoryAsset.ticketId) {
+        return {
+          isValid: false,
+          error: `Tệp đính kèm đã được liên kết với phiếu sự cố #${memoryAsset.ticketId}. Không được phép tái sử dụng cùng một tệp cho phiếu mới.`,
+        };
+      }
+      if (ticketId && memoryAsset.ticketId && memoryAsset.ticketId !== ticketId) {
+        return {
+          isValid: false,
+          error: `Tệp đính kèm được cấp cho phiếu sự cố #${memoryAsset.ticketId}, không khớp với phiếu #${ticketId}.`,
+        };
+      }
+      return { isValid: true };
     }
-    if (!ticketId && memoryAsset.ticketId) {
-      return {
-        isValid: false,
-        error: `Tệp đính kèm đã được liên kết với phiếu sự cố #${memoryAsset.ticketId}. Không được phép tái sử dụng cùng một tệp cho phiếu mới.`,
-      };
-    }
-    if (ticketId && memoryAsset.ticketId && memoryAsset.ticketId !== ticketId) {
-      return {
-        isValid: false,
-        error: `Tệp đính kèm được cấp cho phiếu sự cố #${memoryAsset.ticketId}, không khớp với phiếu #${ticketId}.`,
-      };
-    }
-    return { isValid: true };
   }
 
   // 4. BẢO MẬT: Bất kỳ tệp Cloudinary nào chưa qua /api/media/confirm hoặc không tồn tại trong DB đều bị từ chối

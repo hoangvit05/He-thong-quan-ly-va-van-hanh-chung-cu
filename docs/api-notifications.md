@@ -141,9 +141,10 @@ socket.on('connect', () => {
 });
 ```
 
-#### Quy tắc kiểm tra tính hợp lệ của Token trong Backend:
-1. **Xác thực tại thời điểm Handshake:** Backend xác minh chữ ký HS256 và thời hạn hiệu lực (`exp`) của JWT thông qua middleware kết nối `ioInstance.use()`. Nếu token bị thiếu, sai chữ ký hoặc hết hạn (`TokenExpiredError`), middleware sẽ chặn kết nối ngay lập tức và trả về lỗi `AUTHENTICATION_ERROR`.
-2. **Trong suốt phiên kết nối đang mở (Connected Phase):** Backend **không chạy tiến trình định kỳ kiểm tra hạn token** để ngắt socket đang duy trì. Do đó, việc token hết hạn trong lúc socket đang mở không làm kết nối hiện tại lập tức bị ngắt. Tuy nhiên, khi kết nối bị đứt (do mạng, reload trang, hoặc server restart) và client thực hiện kết nối lại (Reconnect), quá trình Handshake mới sẽ diễn ra và token hết hạn sẽ bị từ chối ngay.
+#### Quy tắc kiểm tra tính hợp lệ tại Handshake & Bảo mật CORS:
+1. **Xác thực Token & Đồng bộ Danh tính CSDL:** Backend xác minh chữ ký HS256 và thời hạn hiệu lực (`exp`) của JWT thông qua middleware `ioInstance.use()`, sau đó **truy vấn trực tiếp PostgreSQL** (`prisma.user.findUnique`) để xác nhận tài khoản tồn tại, đã được phê duyệt (`isApproved = true` nếu là `RESIDENT`), và nạp đúng `role`, `roomId`, `roomNumber` thực tế từ CSDL.
+2. **Kiểm soát Origin (CORS):** Handshake Socket.IO dùng chung cấu hình `CORS_ALLOWED_ORIGINS` với HTTP Express (từ chối wildcard `*`; chỉ cho phép origin khớp chính xác khi có header `Origin`, đồng thời vẫn cho phép Mobile App không gửi `Origin`).
+3. **Trong suốt phiên kết nối đang mở (Connected Phase):** Backend **không chạy tiến trình định kỳ kiểm tra hạn token** để ngắt socket đang duy trì. Tuy nhiên, khi kết nối bị đứt (do mạng, reload trang, hoặc server restart) và client thực hiện reconnect, Handshake mới sẽ truy vấn lại CSDL và từ chối ngay nếu tài khoản đã bị xóa, thu hồi duyệt hoặc token hết hạn.
 
 #### Phân biệt 3 kịch bản ngắt kết nối & hướng dẫn Client xử lý:
 1. **Mất kết nối mạng tạm thời (`ping timeout`, `transport close`):**
@@ -177,43 +178,10 @@ socket.on('connect', () => {
         - Gọi `socket.connect()` để tái thiết lập kết nối realtime.
      6. **Bảo mật:** Tuyệt đối không ghi hoặc in token, mật khẩu hay thông tin xác thực vào `console.log`.
 
-#### Ví dụ A: Dành cho nền tảng React Web (Web Portal)
-Áp dụng cho ứng dụng Web của Ban Quản Lý và Quản trị viên (`web/`):
-```javascript
-// Quản lý trạng thái xử lý lỗi xác thực phía Web (chống vòng lặp vô hạn):
-let isHandlingWebAuthError = false;
+#### Tình trạng tích hợp trên React Web Portal (`web/`):
+Ứng dụng Web Portal của Quản trị viên / Ban Quản Lý (`web/src/pages/AnnouncementsPage.tsx`) hiện sử dụng **REST API thuần túy** (`GET /api/notifications`, `POST /api/notifications`) và **chưa tích hợp `socket.io-client`**, nên không mở kết nối Socket.IO realtime trong trình duyệt.
 
-socket.on('connect_error', (err) => {
-  // Chỉ ghi nhận thông báo lỗi chung, TUYỆT ĐỐI KHÔNG ghi token hoặc mật khẩu ra console
-  console.error('❌ Lỗi kết nối Socket.IO (Web):', err.message);
-
-  if (err.message && err.message.includes('AUTHENTICATION_ERROR')) {
-    // Ngăn chặn xử lý trùng lặp và chặn vòng lặp reconnect vô tận
-    if (isHandlingWebAuthError) return;
-    isHandlingWebAuthError = true;
-
-    // 1. Chủ động ngắt kết nối để socket không tự gửi lại token cũ đã hết hạn
-    socket.disconnect();
-
-    // 2. Dọn dẹp token đã hết hạn khỏi bộ lưu trữ Web
-    localStorage.removeItem('token');
-
-    // 3. Điều hướng người dùng về trang Đăng nhập
-    window.location.href = '/login';
-  }
-});
-
-// Hàm được gọi sau khi người dùng hoàn tất đăng nhập lại thành công qua POST /api/auth/login:
-export function reconnectSocketAfterWebLogin(newToken) {
-  isHandlingWebAuthError = false;
-  // Cập nhật token mới cho handshake
-  socket.auth = { token: newToken };
-  // Khởi động lại kết nối Socket.IO
-  socket.connect();
-}
-```
-
-#### Ví dụ B: Tích hợp thực tế trên Mobile App (`mobile/src/api/useNotificationUpdates.ts`)
+#### Ví dụ tích hợp thực tế trên Mobile App (`mobile/src/api/useNotificationUpdates.ts`):
 Mobile App quản lý phiên bằng `tokenStore` (`AsyncStorage`) + `AuthContext` và kết nối Socket.IO **chỉ khi màn hình Bảng tin đang focus và ứng dụng ở trạng thái `active`**. Khi nhận `notification:new`, app tự động gọi lại `GET /api/notifications` để đồng bộ danh sách mới nhất:
 
 ```typescript

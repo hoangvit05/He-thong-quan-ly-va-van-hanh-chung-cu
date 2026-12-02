@@ -5,17 +5,21 @@ import dotenv from 'dotenv';
 import rootRouter from './app.module';
 import { validateJwtSecretAtStartup } from './common/middleware/auth';
 import { globalErrorHandler } from './common/middleware/error-handler';
+import { createHttpCorsOptions, validateCorsConfigAtStartup } from './common/config/cors';
 import { initSocketServer } from './modules/notifications/notifications.socket';
 
 dotenv.config();
 
 // Kiểm tra tính bảo mật của JWT Secret khi khởi động (Từ chối khởi động ở Production nếu secret yếu)
 validateJwtSecretAtStartup();
+validateCorsConfigAtStartup();
 
 export function createExpressApp(): express.Express {
   const app = express();
 
-  app.use(cors());
+  // Không tin tưởng mặc định header X-Forwarded-For nếu chưa cấu hình reverse proxy tin cậy
+  app.set('trust proxy', false);
+  app.use(cors(createHttpCorsOptions()));
   app.use(express.json({ limit: '100kb' }));
 
   // Link toàn bộ router hệ thống

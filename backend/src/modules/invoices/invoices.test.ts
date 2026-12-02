@@ -458,6 +458,12 @@ async function runAllTests() {
         },
       },
       payment: {
+        findFirst: async ({ where }: any) => {
+          if (where?.transactionCode === 'DUP_TX_001') {
+            return { id: 77, invoiceId: where.invoiceId, transactionCode: 'DUP_TX_001' };
+          }
+          return null;
+        },
         create: async (args: any) => ({ id: 1, ...args.data }),
       },
     };
@@ -557,6 +563,89 @@ async function runAllTests() {
   assert(
     p2002Res.statusCode === 409 && p2002Res.body.message.includes('chống trùng lặp'),
     'Bắt lỗi Race Condition Prisma P2002 và trả về HTTP 409 Conflict an toàn'
+  );
+
+  // 7.5 Chống mâu thuẫn trạng thái với số tiền (Status Derivation & Anti-Mismatch) & trùng transactionCode
+  mockInvoiceInDb = {
+    id: 100,
+    roomId: 101,
+    month: '2026-10',
+    totalAmount: new Prisma.Decimal('500000'),
+    paidAmount: new Prisma.Decimal('300000'),
+    status: InvoiceStatus.PARTIALLY_PAID,
+    room: { roomNumber: '101' },
+    payments: [],
+  };
+
+  (prisma as any).$transaction = async (fn: any) => {
+    const mockTx = {
+      $executeRawUnsafe: async () => {},
+      $queryRaw: async () => [{ id: 100 }],
+      invoice: {
+        findUnique: async () => mockInvoiceInDb,
+        update: async (args: any) => {
+          mockInvoiceInDb = { ...mockInvoiceInDb, ...args.data };
+          return mockInvoiceInDb;
+        },
+      },
+      payment: {
+        findFirst: async ({ where }: any) => {
+          if (where?.transactionCode === 'DUP_TX_001') {
+            return { id: 77, invoiceId: where.invoiceId, transactionCode: 'DUP_TX_001' };
+          }
+          return null;
+        },
+        create: async (args: any) => ({ id: 1, ...args.data }),
+      },
+    };
+    return fn(mockTx);
+  };
+
+  const mismatchPaidEarlyRes = await invokeInvoicesRouter({
+    method: 'PUT',
+    url: '/100/status',
+    user: bqlUser,
+    params: { id: '100' },
+    body: { paidAmount: '100000', status: 'PAID' }, // Mới nộp 400k/500k nhưng đòi gán PAID
+  });
+  assert(
+    mismatchPaidEarlyRes.statusCode === 400 && mismatchPaidEarlyRes.body.message.includes('không khớp với tổng tiền'),
+    'TỪ CHỐI MÂU THUẪN: Chặn đặt status=PAID khi tổng tiền đã nộp (400k) < tổng hóa đơn (500k)'
+  );
+
+  const dupTxCodeRes = await invokeInvoicesRouter({
+    method: 'PUT',
+    url: '/100/status',
+    user: bqlUser,
+    params: { id: '100' },
+    body: { paidAmount: '100000', transactionCode: 'DUP_TX_001' },
+  });
+  assert(
+    dupTxCodeRes.statusCode === 409 && dupTxCodeRes.body.message.includes('Mã giao dịch'),
+    'CHỐNG TRÙNG GIAO DỊCH: Trả 409 Conflict khi transactionCode đã tồn tại trên cùng hóa đơn'
+  );
+
+  const floatIdRes = await invokeInvoicesRouter({
+    method: 'PUT',
+    url: '/100.5/status',
+    user: bqlUser,
+    params: { id: '100.5' },
+    body: { paidAmount: '100000' },
+  });
+  assert(floatIdRes.statusCode === 400, 'Chặn mã hóa đơn số thập phân (100.5)');
+
+  assert(!validateCreateInvoiceInput([]).isValid, 'Chặn body dạng mảng [] khi tạo hóa đơn');
+  assert(!validatePaymentUpdateInput([]).isValid, 'Chặn body dạng mảng [] khi cập nhật thanh toán');
+  assert(
+    !validateCreateInvoiceInput({
+      roomId: 101,
+      month: '2026-10',
+      managementFee: '1000000000',
+      parkingFee: '0',
+      waterFee: '0',
+      otherFee: '0',
+    }).isValid,
+    'Chặn khoản phí vượt trần an toàn DECIMAL(12,2)'
   );
 
   // Khôi phục stubs

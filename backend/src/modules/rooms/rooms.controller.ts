@@ -11,6 +11,7 @@ import { Router, Request, Response } from 'express';
 import { Role, RoomStatus } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireRoles } from '../../common/middleware/auth';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
 import {
   validateRoomsQuery,
   validateCreateRoomInput,
@@ -112,7 +113,7 @@ roomsRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, re
       },
     });
   } catch (error: any) {
-    console.error('[Rooms Controller Error - GET /]:', error?.message || error);
+    console.error('[Rooms Controller Error - GET /]:', sanitizeForLog(String(error?.message || 'Unknown error')));
     return res.status(500).json({
       success: false,
       data: null,
@@ -194,7 +195,7 @@ roomsRouter.post('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, r
       });
     }
 
-    console.error('[Rooms Controller Error - POST /]:', error?.message || error);
+    console.error('[Rooms Controller Error - POST /]:', sanitizeForLog(String(error?.message || 'Unknown error')));
     return res.status(500).json({
       success: false,
       data: null,
@@ -397,7 +398,7 @@ roomsRouter.put('/:id', requireRoles(Role.ADMIN, Role.BQL), async (req: Request,
       });
     }
 
-    console.error('[Rooms Controller Error - PUT /:id]:', error?.message || error);
+    console.error('[Rooms Controller Error - PUT /:id]:', sanitizeForLog(String(error?.message || 'Unknown error')));
     return res.status(500).json({
       success: false,
       data: null,

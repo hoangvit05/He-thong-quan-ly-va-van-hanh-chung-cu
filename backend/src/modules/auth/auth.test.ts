@@ -8,7 +8,7 @@ import { Role } from '@prisma/client';
 import authRouter from './auth.controller';
 import { validateLoginInput, validateChangePasswordInput } from './auth.validator';
 import { hashPassword, comparePassword } from '../../common/utils/security';
-import { getJwtSecret } from '../../common/middleware/auth';
+import { extractUser, requireAuth, getJwtSecret } from '../../common/middleware/auth';
 import prisma from '../../database/prisma';
 
 let passCount = 0;
@@ -426,6 +426,81 @@ async function runAllTests() {
     user: { id: 9999, role: Role.RESIDENT },
   });
   assert(notFoundMeRes.statusCode === 404, 'User đã bị xóa hoặc không còn trong DB trả về 404 Not Found');
+
+  // -------------------------------------------------------------------------
+  // 6. KIỂM THỬ HARDENING: DB PRINCIPAL SYNC, FAIL-CLOSED & PAYLOAD ARRAY
+  // -------------------------------------------------------------------------
+  console.log('\n6. Kiểm thử Đồng bộ Danh tính CSDL & Fail-Closed Middleware:');
+
+  const callExtractAndAuth = async (tokenPayload: any) => {
+    const token = jwt.sign(tokenPayload, getJwtSecret(), { algorithm: 'HS256', expiresIn: '1h' });
+    const req: any = { headers: { authorization: `Bearer ${token}` } };
+    let statusCode = 200;
+    let jsonBody: any = null;
+    const res: any = {
+      status(code: number) { statusCode = code; return this; },
+      json(body: any) { jsonBody = body; return this; },
+    };
+    await extractUser(req, res, () => {});
+    if (statusCode === 200) {
+      let nextOk = false;
+      requireAuth(req, res, () => { nextOk = true; });
+      return { nextOk, statusCode, body: jsonBody, user: req.user };
+    }
+    return { nextOk: false, statusCode, body: jsonBody, user: req.user };
+  };
+
+  // 6.1 User đã bị xóa khỏi CSDL -> 401
+  (prisma.user as any).findUnique = async () => null;
+  const deletedPrincipal = await callExtractAndAuth({ id: 55, role: Role.ADMIN });
+  assert(!deletedPrincipal.nextOk && deletedPrincipal.statusCode === 401, 'Từ chối JWT khi tài khoản đã bị xóa khỏi CSDL (401)');
+
+  // 6.2 Role bị hạ cấp trong CSDL và đổi roomId -> req.user phản ánh đúng CSDL
+  (prisma.user as any).findUnique = async () => ({
+    id: 55,
+    role: Role.RESIDENT,
+    username: 'demoted',
+    fullName: 'Demoted User',
+    roomId: 202,
+    isApproved: true,
+  });
+  const demotedPrincipal = await callExtractAndAuth({ id: 55, role: Role.ADMIN, roomId: 101 });
+  assert(
+    demotedPrincipal.nextOk &&
+    demotedPrincipal.user?.role === Role.RESIDENT &&
+    demotedPrincipal.user?.roomId === 202,
+    'Ghi đè role và roomId từ CSDL thực tế thay vì tin vào claim cũ trong JWT'
+  );
+
+  // 6.3 Cư dân bị thu hồi duyệt (isApproved: false) -> 403
+  (prisma.user as any).findUnique = async () => ({
+    id: 55,
+    role: Role.RESIDENT,
+    username: 'unapproved',
+    fullName: 'Unapproved User',
+    roomId: 202,
+    isApproved: false,
+  });
+  const revokedPrincipal = await callExtractAndAuth({ id: 55, role: Role.RESIDENT, roomId: 202 });
+  assert(!revokedPrincipal.nextOk && revokedPrincipal.statusCode === 403, 'Từ chối ngay lập tức cư dân chưa/bị thu hồi duyệt (403)');
+
+  // 6.4 Lỗi kết nối CSDL khi đồng bộ danh tính -> 503 Fail-Closed
+  (prisma.user as any).findUnique = async () => {
+    throw new Error('ECONNREFUSED postgresql://secret:pass@localhost:5432/db');
+  };
+  const dbDownPrincipal = await callExtractAndAuth({ id: 1, role: Role.ADMIN });
+  assert(!dbDownPrincipal.nextOk && dbDownPrincipal.statusCode === 503, 'Fail-Closed 503 khi CSDL gián đoạn trong lúc xác thực token');
+
+  // 6.5 Chặn payload dạng mảng JSON [] khi login và đổi mật khẩu
+  const arrLogin = await invokeAuthRouter({ method: 'POST', url: '/login', body: [] });
+  assert(arrLogin.statusCode === 400, 'Chặn body dạng mảng [] tại POST /api/auth/login');
+  const arrChangePass = await invokeAuthRouter({
+    method: 'POST',
+    url: '/change-password',
+    user: { id: 1, role: Role.ADMIN },
+    body: [],
+  });
+  assert(arrChangePass.statusCode === 400, 'Chặn body dạng mảng [] tại POST /api/auth/change-password');
 
   // Khôi phục Prisma stubs
   (prisma.user as any).findFirst = originalFindFirst;

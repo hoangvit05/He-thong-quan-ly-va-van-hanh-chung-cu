@@ -185,33 +185,34 @@ const uploadResult = await uploadResponse.json();
 - **Route Backend:** `/api/media/access/:publicId(*)`
 - **Method:** `GET`
 - **Headers:** `Authorization: Bearer <JWT_TOKEN>`
-- **Query Params:** `resourceType=image|video` (mặc định là `image` nếu không truyền)
-- **Mục đích:** Cấp URL tạm thời có chữ ký bảo mật từ Cloudinary (`cloudinary.utils.private_download_url`) cho các tài sản riêng tư (private/authenticated assets) với thời hạn hiệu lực (TTL) cố định là **1 giờ** (3600 giây).
+- **Mục đích:** Cấp URL tạm thời có chữ ký bảo mật từ Cloudinary (`cloudinary.utils.private_download_url`) cho các tài sản đã được xác nhận (`MediaAsset.isConfirmed = true`) với thời hạn hiệu lực (TTL) cố định là **1 giờ** (3600 giây). Thông số `resourceType`, `format` và `deliveryType` được Backend lấy trực tiếp từ bản ghi `MediaAsset` trong PostgreSQL (không tin tưởng query parameter từ client).
 
 #### Cách truyền `publicId` chứa dấu gạch chéo (`/`):
 Do `publicId` trên Cloudinary được tổ chức theo cấu trúc thư mục (ví dụ: `apartment/tickets/ticket_12/tickets_u42_1729600000_3a8b9c1d2e`), Backend sử dụng cú pháp route wildcard của Express `/:publicId(*)` để tiếp nhận toàn bộ chuỗi đường dẫn phân cấp:
 
 - **Cách 1 (Khuyến nghị chuẩn REST / Wildcard):** Truyền trực tiếp chuỗi `publicId` vào path segments:
   ```http
-  GET /api/media/access/apartment/tickets/ticket_12/tickets_u42_1729600000_3a8b9c1d2e?resourceType=image
+  GET /api/media/access/apartment/tickets/ticket_12/tickets_u42_1729600000_3a8b9c1d2e
   ```
   Express sẽ tự động gán toàn bộ chuỗi `apartment/tickets/ticket_12/...` vào `req.params.publicId`. Đây là cách tương thích tự nhiên nhất với route wildcard hiện tại.
 
 - **Cách 2 (Mã hóa URL qua HTTP Client):**
   Nếu client sử dụng `encodeURIComponent(publicId)`:
   ```http
-  GET /api/media/access/apartment%2Ftickets%2Fticket_12%2Ftickets_u42_1729600000_3a8b9c1d2e?resourceType=image
+  GET /api/media/access/apartment%2Ftickets%2Fticket_12%2Ftickets_u42_1729600000_3a8b9c1d2e
   ```
   *Lưu ý kiến trúc mạng:* Trong môi trường Node.js/Express, ký tự `%2F` trong path có thể được giải mã trước khi khớp route. Tuy nhiên, nếu hệ thống được triển khai đằng sau Reverse Proxy (như Nginx, AWS CloudFront, Cloudflare), một số proxy có cấu hình mặc định từ chối hoặc chuẩn hóa ký tự `%2F` trong URL path. Do đó, nếu môi trường proxy gặp lỗi định tuyến khi mã hóa `%2F`, client nên chuyển sang **Cách 1** (truyền path trực tiếp không encode dấu `/`).
 
-#### Ma trận phân quyền truy cập (Record-Level Access Control):
-Backend kiểm tra quyền xem tài sản ngay tại controller trước khi cấp URL:
-1. `ADMIN` và `BQL`: Toàn quyền lấy link truy cập tất cả tài sản trong tòa nhà.
-2. Tài sản thông báo chung (`announcements`): Cho phép mọi người dùng đã đăng nhập (`RESIDENT`, `TECHNICIAN`) truy cập.
+#### Ma trận phân quyền truy cập (DB-backed Record-Level Access Control):
+Backend truy vấn bản ghi `MediaAsset` từ PostgreSQL, từ chối mọi tài sản không tồn tại (`404`) hoặc chưa xác nhận (`isConfirmed !== true` -> `403`, áp dụng cho cả `ADMIN`/`BQL`), rồi kiểm tra quyền dựa trên `asset.purpose` và liên kết `asset.ticket`:
+1. `ADMIN` và `BQL`: Toàn quyền lấy link truy cập đối với mọi tài sản đã xác nhận (`isConfirmed = true`).
+2. Tài sản có `asset.purpose === 'announcements'` trong CSDL: Cho phép mọi người dùng đã đăng nhập (`RESIDENT`, `TECHNICIAN`) truy cập.
 3. Tài sản sự cố (`tickets`) và vật tư (`materials`):
-   - `RESIDENT`: Chỉ được truy cập nếu là chủ tạo phiếu hoặc cùng thuộc căn hộ (`roomId`) của phiếu đó.
-   - `TECHNICIAN`: Chỉ được truy cập nếu phiếu sự cố được phân công trực tiếp cho mình (`ticket.technicianId === currentUser.id`).
-   - Nếu `publicId` chưa gắn với `ticketId` cụ thể: Kiểm tra `uploaderId` trích xuất từ tên file (`u<userId>`) có trùng với `currentUser.id` hay không.
+   - Khi đã gắn với `ticketId` (`asset.ticketId !== null`):
+     - `RESIDENT`: Chỉ được truy cập nếu là chủ tạo phiếu hoặc cùng thuộc căn hộ (`roomId`) của phiếu đó.
+     - `TECHNICIAN`: Chỉ được truy cập nếu phiếu sự cố được phân công trực tiếp cho mình (`ticket.technicianId === currentUser.id`).
+   - Khi chưa gắn `ticketId` (`asset.ticketId === null`): Chỉ cho phép chính người đã tải lên (`asset.uploaderId === currentUser.id`).
+4. Các giá trị `purpose` khác hoặc role ngoài phạm vi trên đều bị từ chối mặc định (`403 Forbidden`).
 
 #### Response Thành công (HTTP 200 OK):
 ```json
@@ -226,23 +227,23 @@ Backend kiểm tra quyền xem tài sản ngay tại controller trước khi c�
 ```
 
 #### Các mã lỗi thường gặp:
-- `400 Bad Request`: Thiếu định danh `publicId`.
+- `400 Bad Request`: Thiếu hoặc sai định dạng `publicId` (chứa `..`, `\`, hoặc bắt đầu bằng `/`).
 - `401 Unauthorized`: Thiếu Bearer Token hoặc token không hợp lệ.
-- `403 Forbidden`: Người dùng không có quyền truy cập tài sản của căn hộ/thợ khác.
-- `404 Not Found`: Không tìm thấy phiếu sự cố liên quan trong CSDL.
-- `500 Internal Error`: Lỗi máy chủ hoặc lỗi cấu hình Cloudinary.
+- `403 Forbidden`: Tài sản chưa xác nhận hoặc người dùng không có quyền truy cập tài sản này.
+- `404 Not Found`: Không tìm thấy bản ghi `MediaAsset` hoặc phiếu sự cố liên quan trong CSDL.
+- `503 Service Unavailable`: Máy chủ chưa cấu hình biến môi trường Cloudinary (`CLOUDINARY_*`).
 
 ---
 
 ## 5. BẢO VỆ QUYỀN RIÊNG TƯ & TÌNH TRẠNG TÍCH HỢP CLIENT
 
-1. **Khi Cư dân tạo phiếu sự cố (`POST /api/tickets`):**
+1. **Khi Cư dân hoặc BQL tạo phiếu sự cố (`POST /api/tickets`):**
    - **Mobile App (`mobile/src/api/media.ts`):** Đã tích hợp đầy đủ quy trình Direct Signed Upload với `purpose: 'tickets'` khi cư dân đính kèm ảnh/video trong `CreateTicketScreen`.
-   - Sau khi xác nhận thành công nhận `secureUrl`, gửi `mediaUrl: secureUrl` khi gọi `POST /api/tickets`.
-   - Validator kiểm tra URL Cloudinary hợp lệ, chặn Base64 và xác minh quyền sở hữu `MediaAsset` (`verifyTicketMediaOwnership`).
+   - Sau khi xác nhận thành công (`POST /api/media/confirm`, bắt buộc lưu bền vững vào `MediaAsset` PostgreSQL theo chế độ fail-closed), gửi `mediaUrl: secureUrl` khi gọi `POST /api/tickets`.
+   - Validator và `verifyTicketMediaOwnership` từ chối mọi URL ngoài domain Cloudinary (`res.cloudinary.com`, khớp `CLOUDINARY_CLOUD_NAME` nếu đã cấu hình), chặn Base64, và xác minh quyền sở hữu `MediaAsset` theo tài khoản thực hiện request (`uploaderId === currentUser.id`, tách biệt với `residentId` khi BQL tạo phiếu hộ cư dân).
 2. **Khi Thợ kỹ thuật hoàn thành sửa chữa (`PUT /api/tickets/:id/status`):**
    - **Backend (`media.service.ts`):** Hỗ trợ đầy đủ `purpose: 'materials'` kèm `ticketId` cho `TECHNICIAN` được phân công khi phiếu ở trạng thái `IN_PROGRESS` hoặc `COMPLETED`.
-   - **Web Portal (`web/src/pages/TechnicianTasksPage.tsx`):** Hiện tại giao diện Web nhận và kiểm tra `completedMediaUrl` dạng URL hợp lệ (`isSafeMediaUrl`) chứ chưa tích hợp luồng chọn file và gọi `/api/media/signature` + `/api/media/confirm` trực tiếp từ trình duyệt.
+   - **Web Portal (`web/src/pages/TechnicianTasksPage.tsx`):** Hiện tại giao diện Web nhận và kiểm tra `completedMediaUrl` dạng URL hợp lệ (`isSafeMediaUrl`) chứ chưa tích hợp luồng chọn file và gọi `/api/media/signature` + `/api/media/confirm` trực tiếp từ trình duyệt (do Backend từ chối URL ngoài Cloudinary đã xác nhận, chỉ URL hợp lệ từ quy trình Cloudinary đã confirm mới qua được bước kiểm duyệt phía máy chủ).
 
 ---
 

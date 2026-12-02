@@ -257,122 +257,143 @@ assert(
 // -------------------------------------------------------------------------
 console.log('\n4. Kiểm thử Bảo mật Xác thực (Security Gate & Privilege Escalation Prevention):');
 import jwt from 'jsonwebtoken';
-import { extractUser, requireAuth, requireRoles } from '../../common/middleware/auth';
+import { extractUser, requireAuth, requireRoles, getJwtSecret } from '../../common/middleware/auth';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'super-secret-jwt-key';
 
-// Test 4.1: JWT hợp lệ được giải mã chính xác
-const validToken = jwt.sign({ id: 10, role: Role.RESIDENT, roomId: 101 }, JWT_SECRET, { expiresIn: '1h' });
-const mockReqValid: any = { headers: { authorization: `Bearer ${validToken}` } };
-const mockRes: any = {
-  statusCode: 200,
-  status(code: number) { this.statusCode = code; return this; },
-  json(data: any) { this.body = data; return this; }
-};
-let nextCalled = false;
-extractUser(mockReqValid, mockRes, () => { nextCalled = true; });
-assert(nextCalled && mockReqValid.user?.id === 10 && mockReqValid.user?.role === Role.RESIDENT, 'Xác minh chữ ký JWT và trích xuất đúng danh tính');
+async function runSection4SecurityTests() {
+  const originalUserFindUniqueSec = prisma.user.findUnique;
+  (prisma.user as any).findUnique = async ({ where }: any) => {
+    if (where.id === 10) {
+      return {
+        id: 10,
+        role: Role.RESIDENT,
+        username: 'res10',
+        fullName: 'Cư Dân Có Phòng',
+        roomId: 101,
+        isApproved: true,
+      };
+    }
+    return null;
+  };
 
-// Test 4.2: JWT giả mạo chữ ký (tampered token) bị từ chối
-nextCalled = false;
-const tamperedToken = validToken.slice(0, -5) + 'xxxxx';
-const mockReqTampered: any = { headers: { authorization: `Bearer ${tamperedToken}` } };
-extractUser(mockReqTampered, mockRes, () => { nextCalled = true; });
-assert(nextCalled && !mockReqTampered.user, 'Từ chối token bị giả mạo hoặc sai chữ ký (không cấp req.user)');
+  try {
+    // Test 4.1: JWT hợp lệ được giải mã chính xác và đồng bộ từ CSDL
+    const validToken = jwt.sign({ id: 10, role: Role.RESIDENT, roomId: 101 }, JWT_SECRET, { expiresIn: '1h' });
+    const mockReqValid: any = { headers: { authorization: `Bearer ${validToken}` } };
+    const mockRes: any = {
+      statusCode: 200,
+      status(code: number) { this.statusCode = code; return this; },
+      json(data: any) { this.body = data; return this; }
+    };
+    let nextCalled = false;
+    await extractUser(mockReqValid, mockRes, () => { nextCalled = true; });
+    assert(nextCalled && mockReqValid.user?.id === 10 && mockReqValid.user?.role === Role.RESIDENT, 'Xác minh chữ ký JWT và trích xuất đúng danh tính');
 
-// Test 4.3: Chặn TUYỆT ĐỐI header x-user-id / x-user-role khi ở môi trường Production
-const originalEnv = process.env.NODE_ENV;
-process.env.NODE_ENV = 'production';
-const mockReqProdSpoof: any = {
-  headers: {
-    'x-user-id': '999',
-    'x-user-role': 'ADMIN',
-  }
-};
-nextCalled = false;
-extractUser(mockReqProdSpoof, mockRes, () => { nextCalled = true; });
-assert(!mockReqProdSpoof.user, 'CHẶN ĐỨNG lỗ hổng giả mạo Header x-user-* khi NODE_ENV=production');
-process.env.NODE_ENV = originalEnv; // Phục hồi môi trường
+    // Test 4.2: JWT giả mạo chữ ký (tampered token) bị từ chối
+    nextCalled = false;
+    const tamperedToken = validToken.slice(0, -5) + 'xxxxx';
+    const mockReqTampered: any = { headers: { authorization: `Bearer ${tamperedToken}` } };
+    await extractUser(mockReqTampered, mockRes, () => { nextCalled = true; });
+    assert(nextCalled && !mockReqTampered.user, 'Từ chối token bị giả mạo hoặc sai chữ ký (không cấp req.user)');
 
-// Test 4.4: requireAuth từ chối request ẩn danh (401 Unauthorized)
-const mockReqAnonymous: any = { headers: {} };
-let authBlocked = false;
-const mockRes401: any = {
-  status(code: number) {
-    if (code === 401) authBlocked = true;
-    return this;
-  },
-  json() { return this; }
-};
-requireAuth(mockReqAnonymous, mockRes401, () => {});
-assert(authBlocked, 'requireAuth trả về 401 Unauthorized khi không có phiên đăng nhập');
+    // Test 4.3: Chặn TUYỆT ĐỐI header x-user-id / x-user-role khi ở môi trường Production
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    const mockReqProdSpoof: any = {
+      headers: {
+        'x-user-id': '999',
+        'x-user-role': 'ADMIN',
+      }
+    };
+    nextCalled = false;
+    await extractUser(mockReqProdSpoof, mockRes, () => { nextCalled = true; });
+    assert(!mockReqProdSpoof.user, 'CHẶN ĐỨNG lỗ hổng giả mạo Header x-user-* khi NODE_ENV=production');
+    process.env.NODE_ENV = originalEnv; // Phục hồi môi trường
 
-// Test 4.5: requireRoles chặn sai vai trò (403 Forbidden)
-let roleForbidden = false;
-const mockRes403: any = {
-  status(code: number) {
-    if (code === 403) roleForbidden = true;
-    return this;
-  },
-  json() { return this; }
-};
-const mockReqResident: any = { user: { id: 10, role: Role.RESIDENT } };
-requireRoles(Role.ADMIN, Role.BQL)(mockReqResident, mockRes403, () => {});
-assert(roleForbidden, 'requireRoles trả về 403 Forbidden khi Cư dân cố truy cập API gán việc của BQL');
+    // Test 4.4: requireAuth từ chối request ẩn danh (401 Unauthorized)
+    const mockReqAnonymous: any = { headers: {} };
+    let authBlocked = false;
+    const mockRes401: any = {
+      status(code: number) {
+        if (code === 401) authBlocked = true;
+        return this;
+      },
+      json() { return this; }
+    };
+    requireAuth(mockReqAnonymous, mockRes401, () => {});
+    assert(authBlocked, 'requireAuth trả về 401 Unauthorized khi không có phiên đăng nhập');
 
-// Test 4.6: Chặn header x-user-* ở dev nếu không có cấu hình tường minh ALLOW_DEV_AUTH_HEADERS=true
-const prevAllow = process.env.ALLOW_DEV_AUTH_HEADERS;
-delete process.env.ALLOW_DEV_AUTH_HEADERS;
-const prevNodeEnv = process.env.NODE_ENV;
-process.env.NODE_ENV = 'development';
+    // Test 4.5: requireRoles chặn sai vai trò (403 Forbidden)
+    let roleForbidden = false;
+    const mockRes403: any = {
+      status(code: number) {
+        if (code === 403) roleForbidden = true;
+        return this;
+      },
+      json() { return this; }
+    };
+    const mockReqResident: any = { user: { id: 10, role: Role.RESIDENT } };
+    requireRoles(Role.ADMIN, Role.BQL)(mockReqResident, mockRes403, () => {});
+    assert(roleForbidden, 'requireRoles trả về 403 Forbidden khi Cư dân cố truy cập API gán việc của BQL');
 
-const mockReqDevUnconfigured: any = {
-  headers: {
-    'x-user-id': '888',
-    'x-user-role': 'RESIDENT',
-  }
-};
-extractUser(mockReqDevUnconfigured, mockRes, () => {});
-assert(!mockReqDevUnconfigured.user, 'Chặn header x-user-* ở dev khi KHÔNG có cấu hình tường minh ALLOW_DEV_AUTH_HEADERS=true');
+    // Test 4.6: Chặn header x-user-* ở dev nếu không có cấu hình tường minh ALLOW_DEV_AUTH_HEADERS=true
+    const prevAllow = process.env.ALLOW_DEV_AUTH_HEADERS;
+    delete process.env.ALLOW_DEV_AUTH_HEADERS;
+    const prevNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
 
-process.env.NODE_ENV = prevNodeEnv;
-if (prevAllow) process.env.ALLOW_DEV_AUTH_HEADERS = prevAllow;
+    const mockReqDevUnconfigured: any = {
+      headers: {
+        'x-user-id': '888',
+        'x-user-role': 'RESIDENT',
+      }
+    };
+    await extractUser(mockReqDevUnconfigured, mockRes, () => {});
+    assert(!mockReqDevUnconfigured.user, 'Chặn header x-user-* ở dev khi KHÔNG có cấu hình tường minh ALLOW_DEV_AUTH_HEADERS=true');
 
-// Test 4.7: Token hết hạn (TokenExpiredError) bị từ chối
-const expiredToken = jwt.sign({ id: 10, role: Role.RESIDENT }, JWT_SECRET, { expiresIn: '-1s' });
-const mockReqExpired: any = { headers: { authorization: `Bearer ${expiredToken}` } };
-let expiredBlocked = false;
-extractUser(mockReqExpired, mockRes, () => {});
-const mockResExpired: any = {
-  status(code: number) {
-    if (code === 401) expiredBlocked = true;
-    return this;
-  },
-  json(body: any) {
-    if (body.message?.includes('hết hạn')) expiredBlocked = true;
-    return this;
-  }
-};
-requireAuth(mockReqExpired, mockResExpired, () => {});
-assert(expiredBlocked, 'Token hết hạn bị từ chối với mã lỗi 401 Unauthorized (Token Expired)');
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevAllow) process.env.ALLOW_DEV_AUTH_HEADERS = prevAllow;
 
-// Test 4.8: Từ chối khởi động ở Production nếu JWT_SECRET dùng giá trị mặc định không an toàn
-import { getJwtSecret } from '../../common/middleware/auth';
-process.env.NODE_ENV = 'production';
-process.env.JWT_SECRET = 'super-secret-jwt-key';
-let startupFailed = false;
-try {
-  getJwtSecret();
-} catch (err: any) {
-  if (err.message?.includes('FATAL SECURITY ERROR')) {
-    startupFailed = true;
+    // Test 4.7: Token hết hạn (TokenExpiredError) bị từ chối
+    const expiredToken = jwt.sign({ id: 10, role: Role.RESIDENT }, JWT_SECRET, { expiresIn: '-1s' });
+    const mockReqExpired: any = { headers: { authorization: `Bearer ${expiredToken}` } };
+    let expiredBlocked = false;
+    await extractUser(mockReqExpired, mockRes, () => {});
+    const mockResExpired: any = {
+      status(code: number) {
+        if (code === 401) expiredBlocked = true;
+        return this;
+      },
+      json(body: any) {
+        if (body.message?.includes('hết hạn')) expiredBlocked = true;
+        return this;
+      }
+    };
+    requireAuth(mockReqExpired, mockResExpired, () => {});
+    assert(expiredBlocked, 'Token hết hạn bị từ chối với mã lỗi 401 Unauthorized (Token Expired)');
+
+    // Test 4.8: Từ chối khởi động ở Production nếu JWT_SECRET dùng giá trị mặc định không an toàn
+    process.env.NODE_ENV = 'production';
+    process.env.JWT_SECRET = 'super-secret-jwt-key';
+    let startupFailed = false;
+    try {
+      getJwtSecret();
+    } catch (err: any) {
+      if (err.message?.includes('FATAL SECURITY ERROR')) {
+        startupFailed = true;
+      }
+    }
+    assert(startupFailed, 'Fail-Fast: Ứng dụng từ chối khởi động ở Production khi JWT_SECRET là giá trị mặc định');
+    process.env.NODE_ENV = prevNodeEnv; // Phục hồi môi trường
+    process.env.JWT_SECRET = JWT_SECRET;
+  } finally {
+    (prisma.user as any).findUnique = originalUserFindUniqueSec;
   }
 }
-assert(startupFailed, 'Fail-Fast: Ứng dụng từ chối khởi động ở Production khi JWT_SECRET là giá trị mặc định');
-process.env.NODE_ENV = prevNodeEnv; // Phục hồi môi trường
-process.env.JWT_SECRET = JWT_SECRET;
 
 async function runAsyncTests() {
+  await runSection4SecurityTests();
   // -------------------------------------------------------------------------
   // 5. KIỂM THỬ HIEU-001 — KIỂM SOÁT ROOMID VÀ PHÂN QUYỀN CĂN HỘ
   // -------------------------------------------------------------------------
@@ -386,11 +407,16 @@ async function runAsyncTests() {
   const originalTx = prisma.$transaction;
   const originalUserFindUnique = prisma.user.findUnique;
   const originalRoomFindUnique = prisma.room.findUnique;
+  const originalMediaAssetFindFirst = (prisma as any).mediaAsset?.findFirst;
+  const originalMediaAssetUpdateMany = (prisma as any).mediaAsset?.updateMany;
+  let capturedMediaUpdateWhere: any = null;
 
   (prisma.user as any).findUnique = async ({ where }: any) => {
-    if (where.id === 10) return { id: 10, role: Role.RESIDENT, fullName: 'Cư Dân Có Phòng' };
-    if (where.id === 11) return { id: 11, role: Role.RESIDENT, fullName: 'Cư Dân Chưa Phòng' };
-    if (where.id === 2) return { id: 2, role: Role.BQL, fullName: 'Ban Quản Lý' };
+    if (where.id === 10) return { id: 10, role: Role.RESIDENT, username: 'res10', fullName: 'Cư Dân Có Phòng', roomId: 101, isApproved: true };
+    if (where.id === 11) return { id: 11, role: Role.RESIDENT, username: 'res11', fullName: 'Cư Dân Chưa Phòng', roomId: null, isApproved: true };
+    if (where.id === 2) return { id: 2, role: Role.BQL, username: 'bql2', fullName: 'Ban Quản Lý', roomId: null, isApproved: true };
+    if (where.id === 1) return { id: 1, role: Role.ADMIN, username: 'admin1', fullName: 'Quản Trị Viên', roomId: null, isApproved: true };
+    if (where.id === 20) return { id: 20, role: Role.TECHNICIAN, username: 'tech20', fullName: 'Thợ Kỹ Thuật', roomId: null, isApproved: true };
     return null;
   };
 
@@ -414,6 +440,12 @@ async function runAsyncTests() {
       },
       room: {
         findUnique: async (args: any) => prisma.room.findUnique(args),
+      },
+      mediaAsset: {
+        updateMany: async (args: any) => {
+          capturedMediaUpdateWhere = args?.where;
+          return { count: 1 };
+        },
       },
       ticket: {
         findFirst: async () => null,
@@ -512,16 +544,109 @@ async function runAsyncTests() {
     'HIEU-001.7: Cư dân chưa gán phòng báo sự cố khu vực chung thành công (roomId = null)'
   );
 
-  // 5.8 BQL tạo phiếu hộ cư dân chỉ định residentId và roomId -> 201 Created
+  // 5.8 BQL tạo phiếu hộ cư dân chỉ định residentId và roomId khớp căn hộ cư dân -> 201 Created
   const resBqlCreate = await invokeTicketsRouter({
     method: 'POST',
     url: '/',
     user: { id: 2, role: Role.BQL },
-    body: { category: 'Điện-H1.8', description: 'BQL lập phiếu hộ cư dân phòng 202', residentId: 10, roomId: 202 },
+    body: { category: 'Điện-H1.8', description: 'BQL lập phiếu hộ cư dân phòng 101', residentId: 10, roomId: 101 },
   });
   assert(
-    resBqlCreate.statusCode === 201 && capturedCreatedTicketData?.residentId === 10 && capturedCreatedTicketData?.roomId === 202,
-    'HIEU-001.8: Ban quản lý tạo phiếu hộ cư dân với residentId và roomId chỉ định thành công'
+    resBqlCreate.statusCode === 201 && capturedCreatedTicketData?.residentId === 10 && capturedCreatedTicketData?.roomId === 101,
+    'HIEU-001.8: Ban quản lý tạo phiếu hộ cư dân với residentId và roomId khớp nhau thành công'
+  );
+
+  // 5.9 BQL tạo phiếu hộ nhưng residentId không phải vai trò RESIDENT -> 400 Bad Request
+  const resBqlInvalidResidentRole = await invokeTicketsRouter({
+    method: 'POST',
+    url: '/',
+    user: { id: 2, role: Role.BQL },
+    body: { category: 'Điện-H1.9', description: 'Gán sai residentId là BQL', residentId: 2, roomId: 101 },
+  });
+  assert(
+    resBqlInvalidResidentRole.statusCode === 400,
+    'HIEU-001.9: Chặn BQL lập phiếu gắn residentId không phải tài khoản RESIDENT (400 Bad Request)'
+  );
+
+  // 5.10 BQL tạo phiếu hộ nhưng roomId không khớp phòng hiện tại của cư dân -> 400 Bad Request
+  const resBqlRoomMismatch = await invokeTicketsRouter({
+    method: 'POST',
+    url: '/',
+    user: { id: 2, role: Role.BQL },
+    body: { category: 'Điện-H1.10', description: 'Cư dân 10 ở phòng 101 nhưng chỉ định 202', residentId: 10, roomId: 202 },
+  });
+  assert(
+    resBqlRoomMismatch.statusCode === 400,
+    'HIEU-001.10: Chặn BQL tạo phiếu hộ khi roomId chỉ định không thuộc căn hộ của residentId (400 Bad Request)'
+  );
+
+  // 5.11 BQL tạo phiếu hộ cư dân với media do nhân viên BQL (id=2) upload -> Tách biệt uploaderId & residentId
+  const { getCloudinaryConfig } = await import('../media/media.config');
+  const activeCloudName = getCloudinaryConfig()?.cloudName || 'demo';
+  const origMediaAsset = (prisma as any).mediaAsset;
+  (prisma as any).mediaAsset = {
+    ...(origMediaAsset || {}),
+    findFirst: async ({ where }: any) => {
+      if (where?.url?.includes('bql_staff_photo')) {
+        return {
+          id: 501,
+          uploaderId: 2,
+          purpose: 'tickets',
+          ticketId: null,
+          isConfirmed: true,
+        };
+      }
+      return null;
+    },
+  };
+  capturedMediaUpdateWhere = null;
+  const resBqlMediaCreate = await invokeTicketsRouter({
+    method: 'POST',
+    url: '/',
+    user: { id: 2, role: Role.BQL },
+    body: {
+      category: 'Nước-H1.11',
+      description: 'BQL đính kèm ảnh do nhân viên BQL tự chụp hộ cư dân 101',
+      residentId: 10,
+      roomId: 101,
+      mediaUrl: `https://res.cloudinary.com/${activeCloudName}/image/upload/apartment/tickets/bql_staff_photo.jpg`,
+    },
+  });
+  assert(
+    resBqlMediaCreate.statusCode === 201 &&
+    capturedCreatedTicketData?.residentId === 10 &&
+    capturedMediaUpdateWhere?.uploaderId === 2,
+    'HIEU-001.11: BQL tạo phiếu hộ dùng ảnh do BQL upload tách biệt đúng actingUserId (2) và ticket.residentId (10)'
+  );
+
+  // 5.12 Cư dân cố gắn ảnh của người dùng khác -> 403 Forbidden
+  (prisma as any).mediaAsset.findFirst = async () => ({
+    id: 502,
+    uploaderId: 99,
+    purpose: 'tickets',
+    ticketId: null,
+    isConfirmed: true,
+  });
+  const resSpoofMedia = await invokeTicketsRouter({
+    method: 'POST',
+    url: '/',
+    user: { id: 10, role: Role.RESIDENT, roomId: 101 },
+    body: {
+      category: 'Điện-H1.12',
+      description: 'Cố tình gắn ảnh của cư dân 99',
+      roomId: 101,
+      mediaUrl: `https://res.cloudinary.com/${activeCloudName}/image/upload/apartment/tickets/other_user.jpg`,
+    },
+  });
+  assert(
+    resSpoofMedia.statusCode === 403 && resSpoofMedia.body?.message?.includes('người dùng khác'),
+    'HIEU-001.12: Chặn gắn URL media thuộc uploader khác (403 Forbidden)'
+  );
+  (prisma as any).mediaAsset = origMediaAsset;
+  assert(validateTicketInput([]).isValid === false, 'Chặn payload dạng mảng [] khi tạo Ticket');
+  assert(
+    validateRatingInput({ rating: 5, ratingComment: 'data:image/png;base64,AAAA' }).isValid === false,
+    'Chặn Base64 nhúng trong ratingComment'
   );
 
   // -------------------------------------------------------------------------

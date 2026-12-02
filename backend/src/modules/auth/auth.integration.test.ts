@@ -325,6 +325,37 @@ export async function runAuthIntegrationTests(
       duplicateThrown && prismaErrorCode === 'P2002',
       'AUTH-INT-06: PostgreSQL ném lỗi P2002 (Unique constraint failed) khi cố tình tạo trùng username'
     );
+
+    // -----------------------------------------------------------------------
+    // TEST 7: DB PRINCIPAL SYNC SAU KHI THU HỒI QUYỀN / XÓA TÀI KHOẢN (AUTH-INT-07)
+    // -----------------------------------------------------------------------
+    console.log('\n6. Kiểm thử Đồng bộ Danh tính CSDL trên PostgreSQL thật (Auth DB Sync):');
+    const syncResUser = await prisma.user.create({
+      data: {
+        username: `sync_test_${Date.now()}`,
+        password: initialHashedPassword,
+        fullName: 'Sync Test User',
+        role: Role.RESIDENT,
+        isApproved: true,
+      },
+    });
+    const syncToken = jwt.sign(
+      { id: syncResUser.id, role: Role.ADMIN, username: syncResUser.username, fullName: syncResUser.fullName },
+      getJwtSecret(),
+      { expiresIn: '1h', algorithm: 'HS256' }
+    );
+
+    try {
+      // Hạ/thu hồi isApproved -> JWT bị từ chối 403 ngay cả khi còn hạn
+      await prisma.user.update({ where: { id: syncResUser.id }, data: { isApproved: false } });
+      const unapprovedMeRes = await invokeAuth({ method: 'GET', url: '/me', token: syncToken });
+      assert(unapprovedMeRes.statusCode === 403, 'AUTH-INT-07: Từ chối 403 ngay lập tức khi Cư dân bị thu hồi isApproved trong PostgreSQL');
+    } finally {
+      await prisma.user.delete({ where: { id: syncResUser.id } }).catch(() => {});
+    }
+
+    const deletedMeRes = await invokeAuth({ method: 'GET', url: '/me', token: syncToken });
+    assert(deletedMeRes.statusCode === 401, 'AUTH-INT-07: Từ chối 401 ngay lập tức khi User đã bị xóa khỏi PostgreSQL');
   } finally {
     // Không cleanup ở đây; cleanup được Runner quản lý tập trung trong khối finally của tiến trình
   }

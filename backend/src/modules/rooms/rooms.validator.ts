@@ -88,7 +88,7 @@ export function validateRoomsQuery(query: any): ValidationResult<RoomsQuery> {
     }
   }
 
-  const search = typeof q.search === 'string' && q.search.trim() ? q.search.trim() : undefined;
+  const search = typeof q.search === 'string' && q.search.trim() ? q.search.trim().slice(0, 100) : undefined;
 
   if (errors.length > 0) {
     return { isValid: false, errors };
@@ -107,10 +107,10 @@ export function validateRoomsQuery(query: any): ValidationResult<RoomsQuery> {
 export function validateCreateRoomInput(body: any): ValidationResult<CreateRoomInput> {
   const errors: string[] = [];
 
-  if (!body || typeof body !== 'object') {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return {
       isValid: false,
-      errors: ['Dữ liệu tạo căn hộ không hợp lệ (body rỗng).'],
+      errors: ['Dữ liệu tạo căn hộ không hợp lệ (yêu cầu JSON object).'],
     };
   }
 
@@ -187,10 +187,10 @@ export function validateCreateRoomInput(body: any): ValidationResult<CreateRoomI
 export function validateUpdateRoomInput(body: any): ValidationResult<UpdateRoomInput> {
   const errors: string[] = [];
 
-  if (!body || typeof body !== 'object') {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return {
       isValid: false,
-      errors: ['Dữ liệu cập nhật căn hộ không hợp lệ (body rỗng).'],
+      errors: ['Dữ liệu cập nhật căn hộ không hợp lệ (yêu cầu JSON object).'],
     };
   }
 

@@ -1,5 +1,5 @@
 import { TicketStatus, Role } from '@prisma/client';
-import { isValidMediaUrl, sanitizeMaterials } from '../../common/utils/validation';
+import { isValidMediaUrl, sanitizeMaterials, containsBase64Payload } from '../../common/utils/validation';
 
 /**
  * Kiểm tra xem một giá trị có phải là TicketStatus hợp lệ hay không
@@ -124,6 +124,13 @@ export function canTransitionTicketStatus(
 export function validateTicketInput(data: any): { isValid: boolean; errors: string[] } {
   const errors: string[] = [];
 
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return {
+      isValid: false,
+      errors: ['Dữ liệu gửi lên không đúng định dạng JSON.'],
+    };
+  }
+
   if (!data.category || typeof data.category !== 'string' || data.category.trim().length === 0) {
     errors.push('Danh mục sự cố (category) không được để trống (ví dụ: Điện, Nước, Internet, Thang máy...).');
   } else if (data.category.trim().length > 50) {
@@ -161,8 +168,13 @@ export function validateRatingInput(rating: any, comment?: any): { isValid: bool
     return { isValid: false, error: 'Điểm đánh giá phải là số nguyên từ 1 đến 5 sao.' };
   }
 
-  if (comment !== undefined && comment !== null && typeof comment === 'string' && comment.length > 500) {
-    return { isValid: false, error: 'Nhận xét đánh giá không được vượt quá 500 ký tự.' };
+  if (comment !== undefined && comment !== null && typeof comment === 'string') {
+    if (comment.length > 500) {
+      return { isValid: false, error: 'Nhận xét đánh giá không được vượt quá 500 ký tự.' };
+    }
+    if (containsBase64Payload(comment)) {
+      return { isValid: false, error: 'Nhận xét đánh giá không được chứa dữ liệu mã hóa Base64.' };
+    }
   }
 
   return { isValid: true };

@@ -366,6 +366,12 @@ assert(
 const toggledStatus = { ...afterReply, isResolved: false };
 assert(toggledStatus.isResolved === false, 'BQL có thể mở lại trạng thái phản ánh độc lập khi cần thiết');
 
+// 4.11 Chống payload dạng mảng & ép ID nghiêm ngặt
+assert(!validateFeedbackInput([]).isValid, 'Chặn body dạng mảng [] khi gửi phản ánh');
+assert(!validateReplyInput([]).isValid, 'Chặn body dạng mảng [] khi trả lời phản ánh');
+assert(!validateStatusInput([]).isValid, 'Chặn body dạng mảng [] khi cập nhật trạng thái');
+assert(!validateFeedbackInput({ title: 'Tiêu đề ok', content: 'Nội dung đủ dài để pass', roomId: true }).isValid, 'Chặn roomId kiểu boolean (Number(true) === 1)');
+
 console.log('\n======================================================');
 console.log(`📊 TỔNG KẾT KIỂM THỬ: ${passCount} ĐẠT (PASS) | ${failCount} THẤT BẠI (FAIL)`);
 console.log('======================================================\n');

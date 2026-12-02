@@ -654,6 +654,74 @@ export async function runInvoicesIntegrationTests(
       totalPaymentsSum?.toFixed(2) === finalConcInvoice?.paidAmount.toFixed(2),
       'INV-INT-07: Bất biến Toàn vẹn: Tổng các Payment trong CSDL khớp 100% với Invoice.paidAmount'
     );
+
+    // -----------------------------------------------------------------------
+    // INV-INT-08: CHẶN MÂU THUẪN TRẠNG THÁI & TRÙNG MÃ GIAO DỊCH TRÊN POSTGRESQL THẬT
+    // -----------------------------------------------------------------------
+    console.log('\n9. Kiểm thử Chống mâu thuẫn trạng thái & trùng mã giao dịch (INV-INT-08):');
+    const secInvoice = await prisma.invoice.create({
+      data: {
+        roomId: testRoom2.id,
+        month: '2026-11',
+        managementFee: new Prisma.Decimal('400000.00'),
+        parkingFee: new Prisma.Decimal('0.00'),
+        waterFee: new Prisma.Decimal('0.00'),
+        otherFee: new Prisma.Decimal('0.00'),
+        totalAmount: new Prisma.Decimal('400000.00'),
+        paidAmount: new Prisma.Decimal('0.00'),
+        status: InvoiceStatus.UNPAID,
+      },
+    });
+    tracker.trackInvoice(secInvoice.id);
+
+    // Nộp 100k/400k nhưng đòi đặt status=PAID -> 400 STATUS_MISMATCH
+    const mismatchRes = await invokeInvoices({
+      method: 'PUT',
+      url: `/${secInvoice.id}/status`,
+      token: bqlToken,
+      body: {
+        paidAmount: '100000.00',
+        status: InvoiceStatus.PAID,
+        transactionCode: `TX_MISMATCH_${RUN_KEY}`,
+      },
+    });
+    assert(
+      mismatchRes.statusCode === 400,
+      'INV-INT-08A: Chặn đặt status=PAID khi mới nộp 100k/400k (400 Bad Request)'
+    );
+
+    // Nộp 100k hợp lệ với transactionCode unique -> 200 PARTIALLY_PAID
+    const validPartialRes = await invokeInvoices({
+      method: 'PUT',
+      url: `/${secInvoice.id}/status`,
+      token: bqlToken,
+      body: {
+        paidAmount: '100000.00',
+        transactionCode: `TX_DUP_CHK_${RUN_KEY}`,
+      },
+    });
+    assert(
+      validPartialRes.statusCode === 200 && validPartialRes.body?.data?.status === InvoiceStatus.PARTIALLY_PAID,
+      'INV-INT-08B: Thanh toán một phần hợp lệ tự suy ra status=PARTIALLY_PAID'
+    );
+
+    const paymentsSec = await prisma.payment.findMany({ where: { invoiceId: secInvoice.id } });
+    paymentsSec.forEach((p: any) => tracker.trackPayment(p.id));
+
+    // Nộp tiếp với cùng transactionCode trên cùng hóa đơn -> 409 Conflict
+    const dupTxRes = await invokeInvoices({
+      method: 'PUT',
+      url: `/${secInvoice.id}/status`,
+      token: bqlToken,
+      body: {
+        paidAmount: '50000.00',
+        transactionCode: `TX_DUP_CHK_${RUN_KEY}`,
+      },
+    });
+    assert(
+      dupTxRes.statusCode === 409,
+      'INV-INT-08C: Chặn 409 Conflict khi gửi trùng transactionCode trên cùng hóa đơn'
+    );
   } finally {
     // Không cleanup ở đây; cleanup được Runner quản lý tập trung trong khối finally của tiến trình
   }

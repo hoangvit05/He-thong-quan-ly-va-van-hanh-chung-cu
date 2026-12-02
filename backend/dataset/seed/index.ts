@@ -72,6 +72,7 @@ export interface SeedOrchestrationOptions {
   databaseUrl?: string;
   databaseAllowlist?: string | (string | DatabaseTarget)[];
   passwordHash?: string;
+  datasetOverride?: EntireDataset;
 }
 
 /**
@@ -642,11 +643,15 @@ export async function executeSeed(options: SeedOrchestrationOptions = {}): Promi
   const safeTarget = assertSafeDatabaseEnvironment(options.databaseUrl, options.databaseAllowlist);
   logger(`[Seed Safety] Target database an toàn đã được xác thực: ${formatDatabaseTarget(safeTarget)}`);
 
+  if (options.datasetOverride && process.env.NODE_ENV === 'production') {
+    throw new Error('[Seed Safety] Không được phép dùng datasetOverride trong môi trường production.');
+  }
+
   const seed = options.seed ?? DATASET_CONFIG.RANDOM_SEED;
 
-  // 2. Sinh toàn bộ dữ liệu đơn định trong bộ nhớ
-  logger(`[Seed] Bắt đầu sinh dataset với seed = ${seed}...`);
-  const dataset = generateEntireDataset({ seed, passwordHash: options.passwordHash });
+  // 2. Sinh toàn bộ dữ liệu đơn định trong bộ nhớ (hoặc nhận datasetOverride chỉ phục vụ kiểm thử)
+  logger(`[Seed] Bắt đầu ${options.datasetOverride ? 'nạp datasetOverride' : `sinh dataset với seed = ${seed}`}...`);
+  const dataset = options.datasetOverride ?? generateEntireDataset({ seed, passwordHash: options.passwordHash });
 
   // 3. Kiểm định toàn vẹn dữ liệu trước khi ghi database
   logger('[Seed] Kiểm định dữ liệu trước khi ghi (Pre-write Validation)...');

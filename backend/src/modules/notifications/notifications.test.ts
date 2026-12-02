@@ -303,7 +303,13 @@ async function runTests() {
     (prisma.notification.findMany as any) = async () => [];
     (prisma.notification.count as any) = async () => 0;
     (prisma.room.findUnique as any) = async () => ({ id: 1, roomNumber: '101' });
-    (prisma.user.findUnique as any) = async () => ({ id: 4, roomId: 1, room: { roomNumber: '101' } });
+    (prisma.user.findUnique as any) = async ({ where }: any) => {
+      if (where?.id === 1) return { id: 1, role: Role.ADMIN, username: 'admin1', fullName: 'Quản trị viên', roomId: null, isApproved: true };
+      if (where?.id === 2) return { id: 2, role: Role.BQL, username: 'bql1', fullName: 'Ban Quản Lý', roomId: null, isApproved: true };
+      if (where?.id === 3) return { id: 3, role: Role.TECHNICIAN, username: 'tech1', fullName: 'Thợ kỹ thuật', roomId: null, isApproved: true };
+      if (where?.id === 4) return { id: 4, role: Role.RESIDENT, username: 'res1', fullName: 'Cư dân 1', roomId: 1, isApproved: true, room: { roomNumber: '101' } };
+      return null;
+    };
 
     const getAdmin = await invokeRootApp({
       method: 'GET',
@@ -391,6 +397,20 @@ async function runTests() {
           ];
         },
       },
+      user: {
+        findUnique: async ({ where }: any) => {
+          if (where.id === 4) {
+            return { roomId: 1, isApproved: true, room: { roomNumber: '101' } };
+          }
+          if (where.id === 5) {
+            return { roomId: null, isApproved: true, room: null };
+          }
+          if (where.id === 6) {
+            return { roomId: null, isApproved: true, room: null };
+          }
+          return null;
+        },
+      },
       room: {
         findUnique: async ({ where }: any) => {
           if (where.id === 1) return { id: 1, roomNumber: '101' };
@@ -438,6 +458,28 @@ async function runTests() {
       mockPrisma
     );
     assert(capturedWhere.targetRoom === null, 'TECHNICIAN: Bị ép chặt CHỈ xem thông báo chung toàn tòa nhà (targetRoom: null)');
+
+    // F. Stale token có roomId=1 nhưng DB user đã rời phòng -> KHÔNG fallback về room 101
+    await NotificationService.getNotifications(
+      { user: { id: 6, role: Role.RESIDENT, username: 'moved_res', fullName: 'Cư dân vừa chuyển', roomId: 1 } },
+      mockPrisma
+    );
+    assert(
+      capturedWhere.targetRoom === null && capturedWhere.OR === undefined,
+      'ANTI-STALE-TOKEN: Không fallback dùng user.roomId từ JWT khi DB user không còn căn hộ'
+    );
+
+    // G. Vai trò lạ -> fail-closed 403 thay vì query không có filter
+    let unknownRoleBlocked = false;
+    try {
+      await NotificationService.getNotifications(
+        { user: { id: 999, role: 'UNKNOWN_ROLE' as Role, username: 'x', fullName: 'X', roomId: null } },
+        mockPrisma
+      );
+    } catch (err: any) {
+      unknownRoleBlocked = err?.statusCode === 403;
+    }
+    assert(unknownRoleBlocked, 'FAIL-CLOSED: Vai trò không hợp lệ bị từ chối thay vì bỏ qua điều kiện WHERE');
   }
 
   // -------------------------------------------------------------------
@@ -516,8 +558,13 @@ async function runTests() {
     // Mock prisma toàn cục tạm thời cho controller test
     const origRoomFind = prisma.room.findUnique;
     const origNotifCreate = prisma.notification.create;
+    const origUserFind = prisma.user.findUnique;
 
     let controllerSavedAuthorId: number | null = null;
+    (prisma.user.findUnique as any) = async ({ where }: any) => {
+      if (where?.id === 10) return { id: 10, role: Role.ADMIN, username: 'admin_real', fullName: 'Admin Thật', roomId: null, isApproved: true };
+      return null;
+    };
     (prisma.room.findUnique as any) = async () => ({ id: 1, roomNumber: '101' });
     (prisma.notification.create as any) = async ({ data }: any) => {
       controllerSavedAuthorId = data.authorId;
@@ -546,6 +593,7 @@ async function runTests() {
 
     prisma.room.findUnique = origRoomFind;
     prisma.notification.create = origNotifCreate;
+    prisma.user.findUnique = origUserFind;
   }
 
   // -------------------------------------------------------------------
@@ -556,6 +604,11 @@ async function runTests() {
     const bqlToken = generateTestToken({ id: 2, role: Role.BQL, username: 'bql1', fullName: 'BQL' });
 
     const origRoomFind = prisma.room.findUnique;
+    const origUserFind = prisma.user.findUnique;
+    (prisma.user.findUnique as any) = async ({ where }: any) => {
+      if (where?.id === 2) return { id: 2, role: Role.BQL, username: 'bql1', fullName: 'BQL', roomId: null, isApproved: true };
+      return null;
+    };
     (prisma.room.findUnique as any) = async () => {
       throw new Error('Connection to database failed unexpectedly');
     };
@@ -575,6 +628,7 @@ async function runTests() {
     assert(resDbErr.body.success === false, 'Phản hồi chứa success = false');
 
     prisma.room.findUnique = origRoomFind;
+    prisma.user.findUnique = origUserFind;
   }
 
   // -------------------------------------------------------------------
@@ -630,6 +684,7 @@ async function runTests() {
             return {
               id: 50,
               roomId: 2,
+              isApproved: true,
               room: { roomNumber: '202' },
             };
           }
@@ -673,6 +728,7 @@ async function runTests() {
             return {
               id: 51,
               roomId: 5,
+              isApproved: true,
               room: { roomNumber: '105' },
             };
           }
@@ -823,6 +879,7 @@ async function runTests() {
           username: 'res101',
           fullName: 'Cư dân 101',
           roomId: resident1CurrentRoomId,
+          isApproved: true,
           room: { id: resident1CurrentRoomId, roomNumber: resident1CurrentRoom },
         };
       }
@@ -833,6 +890,18 @@ async function runTests() {
           username: 'res202',
           fullName: 'Cư dân 202',
           roomId: 2,
+          isApproved: true,
+          room: { id: 2, roomNumber: '202' },
+        };
+      }
+      if (where.id === 303) {
+        return {
+          id: 303,
+          role: Role.RESIDENT,
+          username: 'unapproved303',
+          fullName: 'Chưa Duyệt',
+          roomId: 2,
+          isApproved: false,
           room: { id: 2, roomNumber: '202' },
         };
       }
@@ -843,6 +912,7 @@ async function runTests() {
           username: 'bql_staff',
           fullName: 'Ban Quản Lý',
           roomId: null,
+          isApproved: true,
           room: null,
         };
       }
@@ -853,6 +923,7 @@ async function runTests() {
           username: 'tech_staff',
           fullName: 'Kỹ Thuật Viên',
           roomId: null,
+          isApproved: true,
           room: null,
         };
       }
@@ -969,6 +1040,77 @@ async function runTests() {
     // Kịch bản 6: Chống trùng lặp sự kiện (Deduplication)
     const bql1002Count = receivedBql.filter((n) => n.id === 1002).length;
     assert(bql1002Count === 1, 'BQL chỉ nhận thông báo chung đúng 1 lần (không bị duplicate event)');
+
+    // Kịch bản 6B: Bảo mật Handshake Socket.IO — CORS Origin lạ, Cư dân chưa duyệt, User bị xóa & Client tự join phòng
+    const badOriginSocket = ioClient(serverUrl, {
+      transports: ['polling', 'websocket'],
+      auth: { token: tokenRes1 },
+      extraHeaders: { origin: 'https://evil-cors-attacker.example' },
+      autoConnect: false,
+    });
+    let badOriginRejected: any = false;
+    badOriginSocket.on('connect_error', () => {
+      badOriginRejected = true;
+    });
+    badOriginSocket.connect();
+    await new Promise((r) => setTimeout(r, 250));
+    badOriginSocket.disconnect();
+    assert(badOriginRejected === true, 'SOCKET CORS: Từ chối handshake từ Origin không nằm trong allowlist');
+
+    const unapprovedSocketToken = generateTestToken({
+      id: 303,
+      role: Role.RESIDENT,
+      username: 'unapproved303',
+      fullName: 'Chưa Duyệt',
+      roomId: 2,
+    });
+    const badUnapprovedSocket = ioClient(serverUrl, {
+      transports: ['websocket'],
+      auth: { token: unapprovedSocketToken },
+      autoConnect: false,
+    });
+    let unapprovedRejectedMsg = '';
+    badUnapprovedSocket.on('connect_error', (err) => {
+      unapprovedRejectedMsg = err.message;
+    });
+    badUnapprovedSocket.connect();
+    await new Promise((r) => setTimeout(r, 250));
+    badUnapprovedSocket.disconnect();
+    assert(unapprovedRejectedMsg.includes('AUTHENTICATION_ERROR'), 'SOCKET DB SYNC: Từ chối cư dân chưa được phê duyệt');
+
+    const deletedUserSocketToken = generateTestToken({
+      id: 404,
+      role: Role.ADMIN,
+      username: 'deleted404',
+      fullName: 'Đã Xóa',
+    });
+    const badDeletedSocket = ioClient(serverUrl, {
+      transports: ['websocket'],
+      auth: { token: deletedUserSocketToken },
+      autoConnect: false,
+    });
+    let deletedRejectedMsg = '';
+    badDeletedSocket.on('connect_error', (err) => {
+      deletedRejectedMsg = err.message;
+    });
+    badDeletedSocket.connect();
+    await new Promise((r) => setTimeout(r, 250));
+    badDeletedSocket.disconnect();
+    assert(deletedRejectedMsg.includes('AUTHENTICATION_ERROR'), 'SOCKET DB SYNC: Từ chối tài khoản đã bị xóa khỏi CSDL');
+
+    // ClientRes1 cố tự emit('join', 'room:202') trước khi chuyển phòng -> không nhận thông báo phòng 202
+    clientRes1.emit('join', 'room:202');
+    await new Promise((r) => setTimeout(r, 150));
+    emitNewNotification({
+      id: 10025,
+      title: 'Thử join phòng 202 trái phép',
+      content: 'Nội dung riêng 202',
+      targetRoom: '202',
+      authorId: 900,
+      createdAt: new Date().toISOString(),
+    });
+    await new Promise((r) => setTimeout(r, 250));
+    assert(!receivedRes1.some((n) => n.id === 10025), 'ANTI-JOIN-SPOOF: Client tự emit sự kiện join phòng khác bị phớt lờ');
 
     // Kịch bản 5: Cư dân 101 chuyển sang phòng 202 khi socket đang kết nối
     resident1CurrentRoom = '202';

@@ -346,6 +346,7 @@ async function runMediaUnitTests() {
     const origUploaderDestroy = cloudinary.uploader.destroy;
 
     (prisma as any).mediaAsset = {
+      findUnique: async () => null,
       upsert: async (args: any) => ({ id: 1, ...args.create }),
       findFirst: async ({ where }: any) => {
         if (where.url?.includes('tickets_u101_sample')) {
@@ -471,6 +472,33 @@ async function runMediaUnitTests() {
     }
     check(notFoundCaught === true, 'Báo lỗi 404 chuẩn khi tệp chưa tải lên hoặc không tồn tại trên Cloudinary');
 
+    // G. FAIL-CLOSED: Khi DB mediaAsset lỗi -> confirmUploadedAsset từ chối, không đánh dấu thành công
+    (cloudinary.api as any).resource = async (publicId: string) => ({
+      public_id: publicId,
+      secure_url: `https://res.cloudinary.com/apartment_cloud_test/image/upload/${publicId}.png`,
+      bytes: 1024,
+      format: 'png',
+    });
+    (prisma as any).mediaAsset.upsert = async () => {
+      throw new Error('DB_UNAVAILABLE');
+    };
+    const prevFallbackFlag = process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
+    delete process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
+    confirmedAssetsStore.delete('tickets_u101_sample_asset');
+
+    let persistenceFailedCaught = false;
+    try {
+      await confirmUploadedAsset(
+        { id: 101, role: Role.RESIDENT },
+        { publicId: 'tickets_u101_sample_asset', intentToken: validIntentToken, resourceType: 'image' }
+      );
+    } catch (err: any) {
+      persistenceFailedCaught = err.message.includes('MEDIA_PERSISTENCE_FAILED');
+    }
+    check(persistenceFailedCaught === true, 'FAIL-CLOSED: Từ chối /confirm khi không lưu được MediaAsset xuống CSDL');
+    check(!confirmedAssetsStore.has('tickets_u101_sample_asset'), 'FAIL-CLOSED: Không ghi confirmedAssetsStore khi lưu CSDL thất bại');
+    if (prevFallbackFlag) process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK = prevFallbackFlag;
+
     // Khôi phục Cloudinary API gốc
     cloudinary.api.resource = origApiResource;
     cloudinary.uploader.destroy = origUploaderDestroy;
@@ -491,17 +519,20 @@ async function runMediaUnitTests() {
   // -------------------------------------------------------------------
   console.log('\n7B. Kiểm thử Xác minh Quyền Sở hữu & Mục đích Media Gắn với Ticket (verifyTicketMediaOwnership):');
   {
+    const prevFallback = process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
+    delete process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
+
     // A. URL rỗng / null -> Cho qua
     const emptyCheck = await verifyTicketMediaOwnership({ mediaUrl: null, userId: 101, purpose: 'tickets' });
     check(emptyCheck.isValid === true, 'URL rỗng/null được chấp nhận (phiếu không kèm ảnh)');
 
-    // B. URL không phải Cloudinary (Mock / Local test) -> Tương thích ngược
+    // B. URL không phải Cloudinary -> Bị từ chối nghiêm ngặt (không còn bypass res.cloudinary.com)
     const nonCloudCheck = await verifyTicketMediaOwnership({
       mediaUrl: 'https://example.com/mock-image.png',
       userId: 101,
       purpose: 'tickets',
     });
-    check(nonCloudCheck.isValid === true, 'Cho phép URL không phải Cloudinary để bảo toàn tương thích ngược cho unit test');
+    check(nonCloudCheck.isValid === false, 'BẢO MẬT: Từ chối URL bên ngoài không phải Cloudinary đã xác minh');
 
     // C. URL Cloudinary CHƯA CONFIRM -> Bị từ chối an toàn
     const unconfirmedCheck = await verifyTicketMediaOwnership({
@@ -511,63 +542,260 @@ async function runMediaUnitTests() {
     });
     check(unconfirmedCheck.isValid === false, 'BẢO MẬT: Từ chối tuyệt đối tệp Cloudinary chưa qua bước xác minh confirm');
 
-    // D. Đăng ký tài sản đã confirm hợp lệ
-    confirmedAssetsStore.set('apartment/tickets/ticket_1/tickets_u101_sample', {
-      publicId: 'apartment/tickets/ticket_1/tickets_u101_sample',
-      secureUrl: 'https://res.cloudinary.com/apartment_cloud_test/image/upload/apartment/tickets/ticket_1/tickets_u101_sample.png',
+    // D. Bật fallback in-memory tường minh cho kiểm thử đơn vị (MEDIA_ALLOW_IN_MEMORY_FALLBACK=true)
+    const memOnlyPublicId = 'apartment/tickets/ticket_1/memory_only_sample';
+    const memOnlyUrl = 'https://res.cloudinary.com/apartment_cloud_test/image/upload/apartment/tickets/ticket_1/memory_only_sample.png';
+    confirmedAssetsStore.set(memOnlyPublicId, {
+      publicId: memOnlyPublicId,
+      secureUrl: memOnlyUrl,
       purpose: 'tickets',
       ticketId: 1,
+      uploaderId: 101,
       bytes: 1024,
       format: 'png',
       resourceType: 'image',
       confirmedAt: new Date().toISOString(),
     });
 
-    const validOwnershipCheck = await verifyTicketMediaOwnership({
-      mediaUrl: 'https://res.cloudinary.com/apartment_cloud_test/image/upload/apartment/tickets/ticket_1/tickets_u101_sample.png',
+    // Chặn fallback khi chưa bật MEDIA_ALLOW_IN_MEMORY_FALLBACK=true hoặc không ở NODE_ENV=test
+    const origNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK = 'true';
+    const noFallbackDevEnvCheck = await verifyTicketMediaOwnership({
+      mediaUrl: memOnlyUrl,
       userId: 101,
       purpose: 'tickets',
       ticketId: 1,
     });
-    check(validOwnershipCheck.isValid === true, 'Chấp nhận tệp đính kèm đã xác minh đúng tài khoản và đúng mục đích');
+    check(noFallbackDevEnvCheck.isValid === false, 'FAIL-CLOSED: Từ chối in-memory store ở môi trường non-test kể cả khi đặt flag');
 
-    // E. Đăng ký tài sản announcements -> Cố tình gắn vào ticket -> Bị chặn
-    confirmedAssetsStore.set('apartment/announcements/ann_sample', {
-      publicId: 'apartment/announcements/ann_sample',
-      secureUrl: 'https://res.cloudinary.com/apartment_cloud_test/image/upload/apartment/announcements/ann_sample.png',
-      purpose: 'announcements',
-      bytes: 2048,
-      format: 'png',
-      resourceType: 'image',
-      confirmedAt: new Date().toISOString(),
-    });
-
-    const wrongPurposeCheck = await verifyTicketMediaOwnership({
-      mediaUrl: 'https://res.cloudinary.com/apartment_cloud_test/image/upload/apartment/announcements/ann_sample.png',
+    delete process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
+    process.env.NODE_ENV = 'test';
+    const noFallbackFlagCheck = await verifyTicketMediaOwnership({
+      mediaUrl: memOnlyUrl,
       userId: 101,
       purpose: 'tickets',
+      ticketId: 1,
     });
-    check(wrongPurposeCheck.isValid === false, 'Từ chối gán tệp sai mục đích (ví dụ gắn ảnh thông báo vào phiếu sự cố)');
+    check(noFallbackFlagCheck.isValid === false, 'FAIL-CLOSED: Từ chối in-memory store khi MEDIA_ALLOW_IN_MEMORY_FALLBACK không bật');
 
-    // F. CHỐNG TÁI SỬ DỤNG: Tệp đã gắn vào phiếu sự cố #1 -> Cố tình tạo phiếu mới với tệp này -> Bị chặn
-    const reuseCheck = await verifyTicketMediaOwnership({
-      mediaUrl: 'https://res.cloudinary.com/apartment_cloud_test/image/upload/apartment/tickets/ticket_1/tickets_u101_sample.png',
-      userId: 101,
-      purpose: 'tickets',
-    });
-    check(reuseCheck.isValid === false, 'CHỐNG TÁI SỬ DỤNG: Chặn tái sử dụng tệp đã gắn vào phiếu khác khi tạo phiếu mới');
+    process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK = 'true';
+    try {
+      const validOwnershipCheck = await verifyTicketMediaOwnership({
+        mediaUrl: memOnlyUrl,
+        userId: 101,
+        purpose: 'tickets',
+        ticketId: 1,
+      });
+      check(validOwnershipCheck.isValid === true, 'Chấp nhận tệp đính kèm đã xác minh đúng tài khoản và đúng mục đích');
 
-    // G. CHỐNG GÁN CHÉO PHIẾU: Tệp cấp cho phiếu #1 cố gán vào phiếu #2 -> Bị chặn
-    const wrongTicketCheck = await verifyTicketMediaOwnership({
-      mediaUrl: 'https://res.cloudinary.com/apartment_cloud_test/image/upload/apartment/tickets/ticket_1/tickets_u101_sample.png',
-      userId: 101,
-      purpose: 'tickets',
-      ticketId: 2,
-    });
-    check(wrongTicketCheck.isValid === false, 'CHỐNG GÁN CHÉO: Chặn gán tệp của phiếu sự cố #1 vào phiếu sự cố #2');
+      const wrongUploaderFallback = await verifyTicketMediaOwnership({
+        mediaUrl: memOnlyUrl,
+        userId: 999,
+        purpose: 'tickets',
+        ticketId: 1,
+      });
+      check(wrongUploaderFallback.isValid === false, 'CHỐNG CHIẾM QUYỀN: Fallback in-memory vẫn chặn người dùng khác uploaderId');
+
+      // E. Đăng ký tài sản announcements -> Cố tình gắn vào ticket -> Bị chặn
+      confirmedAssetsStore.set('apartment/announcements/ann_mem_only', {
+        publicId: 'apartment/announcements/ann_mem_only',
+        secureUrl: 'https://res.cloudinary.com/apartment_cloud_test/image/upload/apartment/announcements/ann_mem_only.png',
+        purpose: 'announcements',
+        uploaderId: 101,
+        bytes: 2048,
+        format: 'png',
+        resourceType: 'image',
+        confirmedAt: new Date().toISOString(),
+      });
+
+      const wrongPurposeCheck = await verifyTicketMediaOwnership({
+        mediaUrl: 'https://res.cloudinary.com/apartment_cloud_test/image/upload/apartment/announcements/ann_mem_only.png',
+        userId: 101,
+        purpose: 'tickets',
+      });
+      check(wrongPurposeCheck.isValid === false, 'Từ chối gán tệp sai mục đích (ví dụ gắn ảnh thông báo vào phiếu sự cố)');
+
+      // F. CHỐNG TÁI SỬ DỤNG: Tệp đã gắn vào phiếu sự cố #1 -> Cố tình tạo phiếu mới với tệp này -> Bị chặn
+      const reuseCheck = await verifyTicketMediaOwnership({
+        mediaUrl: memOnlyUrl,
+        userId: 101,
+        purpose: 'tickets',
+      });
+      check(reuseCheck.isValid === false, 'CHỐNG TÁI SỬ DỤNG: Chặn tái sử dụng tệp đã gắn vào phiếu khác khi tạo phiếu mới');
+
+      // G. CHỐNG GÁN CHÉO PHIẾU: Tệp cấp cho phiếu #1 cố gán vào phiếu #2 -> Bị chặn
+      const wrongTicketCheck = await verifyTicketMediaOwnership({
+        mediaUrl: memOnlyUrl,
+        userId: 101,
+        purpose: 'tickets',
+        ticketId: 2,
+      });
+      check(wrongTicketCheck.isValid === false, 'CHỐNG GÁN CHÉO: Chặn gán tệp của phiếu sự cố #1 vào phiếu sự cố #2');
+    } finally {
+      if (prevFallback) process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK = prevFallback;
+      else delete process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
+      if (origNodeEnv !== undefined) process.env.NODE_ENV = origNodeEnv;
+      else delete process.env.NODE_ENV;
+    }
 
     // Khôi phục mock prisma.mediaAsset
     (prisma as any).mediaAsset = origMediaAsset;
+  }
+
+  // -------------------------------------------------------------------
+  // NHÓM 8: KIỂM THỬ ROUTE GET /api/media/access/:publicId (DB-BACKED AUTH)
+  // -------------------------------------------------------------------
+  console.log('\n8. Kiểm thử Phân quyền Signed Access Dựa trên CSDL (GET /api/media/access):');
+  {
+    const express = (await import('express')).default;
+    const http = await import('http');
+    const mediaRouter = (await import('./media.controller')).default;
+    const origUserFind = prisma.user.findUnique;
+    const origMediaFindUnique = (prisma as any).mediaAsset?.findUnique;
+    const origPrivateDownloadUrl = cloudinary.utils.private_download_url;
+
+    (prisma.user as any).findUnique = async ({ where }: any) => {
+      if (where?.id === 1) return { id: 1, role: Role.ADMIN, username: 'admin1', fullName: 'Admin', roomId: null, isApproved: true };
+      if (where?.id === 101) return { id: 101, role: Role.RESIDENT, username: 'res101', fullName: 'Res 101', roomId: 1, isApproved: true };
+      if (where?.id === 202) return { id: 202, role: Role.RESIDENT, username: 'res202', fullName: 'Res 202', roomId: 2, isApproved: true };
+      return null;
+    };
+
+    (prisma as any).mediaAsset = {
+      ...(prisma as any).mediaAsset,
+      findUnique: async ({ where }: any) => {
+        if (where.publicId === 'apartment/tickets/fake_announcements_bypass') {
+          return {
+            id: 500,
+            publicId: 'apartment/tickets/fake_announcements_bypass',
+            purpose: 'tickets',
+            resourceType: 'video',
+            deliveryType: 'authenticated',
+            format: 'webm',
+            uploaderId: 101,
+            ticketId: 1,
+            isConfirmed: true,
+            ticket: { id: 1, residentId: 101, roomId: 1, technicianId: 30 },
+          };
+        }
+        if (where.publicId === 'apartment/tickets/unconfirmed_draft') {
+          return {
+            id: 501,
+            publicId: 'apartment/tickets/unconfirmed_draft',
+            purpose: 'tickets',
+            resourceType: 'image',
+            deliveryType: 'authenticated',
+            format: 'png',
+            uploaderId: 101,
+            ticketId: null,
+            isConfirmed: false,
+            ticket: null,
+          };
+        }
+        return null;
+      },
+    };
+
+    let capturedDownloadArgs: any = null;
+    (cloudinary.utils as any).private_download_url = (pid: string, fmt: string, opts: any) => {
+      capturedDownloadArgs = { pid, fmt, opts };
+      return `https://res.cloudinary.com/signed/${pid}.${fmt}`;
+    };
+
+    const app = express();
+    app.use('/api/media', mediaRouter);
+    const mediaHttpServer = http.createServer(app);
+    await new Promise<void>((resolve) => mediaHttpServer.listen(0, '127.0.0.1', () => resolve()));
+    const mediaPort = (mediaHttpServer.address() as any).port;
+
+    const invokeAccess = (publicId: string, tokenPayload: any) =>
+      new Promise<{ statusCode: number; body: any }>((resolve, reject) => {
+        const token = generateTestToken(tokenPayload);
+        const req = http.request(
+          {
+            hostname: '127.0.0.1',
+            port: mediaPort,
+            path: `/api/media/access/${publicId}?resourceType=image`,
+            method: 'GET',
+            headers: { Authorization: `Bearer ${token}` },
+          },
+          (res) => {
+            let data = '';
+            res.on('data', (c) => (data += c));
+            res.on('end', () => {
+              try {
+                resolve({ statusCode: res.statusCode || 0, body: JSON.parse(data) });
+              } catch {
+                resolve({ statusCode: res.statusCode || 0, body: data });
+              }
+            });
+          }
+        );
+        req.on('error', reject);
+        req.end();
+      });
+
+    try {
+      // A. Res202 dùng publicId chứa chữ "announcements" nhưng purpose trong DB là "tickets" của Res101 -> 403
+      const spoofRes = await invokeAccess('apartment/tickets/fake_announcements_bypass', {
+        id: 202,
+        role: Role.RESIDENT,
+        username: 'res202',
+        fullName: 'Res 202',
+        roomId: 2,
+      });
+      check(
+        spoofRes.statusCode === 403,
+        `CHỐNG BYPASS REGEX: Public ID chứa chuỗi "announcements" không qua mặt được DB purpose (got ${spoofRes.statusCode})`
+      );
+
+      // B. Asset chưa isConfirmed -> bị từ chối kể cả ADMIN
+      const unconfirmedAdminRes = await invokeAccess('apartment/tickets/unconfirmed_draft', {
+        id: 1,
+        role: Role.ADMIN,
+        username: 'admin1',
+        fullName: 'Admin',
+      });
+      check(
+        unconfirmedAdminRes.statusCode === 403,
+        `Từ chối cấp signed URL cho asset chưa xác nhận (got ${unconfirmedAdminRes.statusCode})`
+      );
+
+      // C. Asset không tồn tại trong DB -> 404
+      const missingRes = await invokeAccess('apartment/tickets/does_not_exist', {
+        id: 1,
+        role: Role.ADMIN,
+        username: 'admin1',
+        fullName: 'Admin',
+      });
+      check(
+        missingRes.statusCode === 404,
+        `Từ chối 404 với publicId không có trong CSDL (got ${missingRes.statusCode})`
+      );
+
+      // D. Owner hợp lệ truy cập video (webm, authenticated) dù query gửi resourceType=image -> Dùng DB format 'webm' và type 'authenticated'
+      const ownerVideoRes = await invokeAccess('apartment/tickets/fake_announcements_bypass', {
+        id: 101,
+        role: Role.RESIDENT,
+        username: 'res101',
+        fullName: 'Res 101',
+        roomId: 1,
+      });
+      check(
+        ownerVideoRes.statusCode === 200 &&
+        capturedDownloadArgs?.fmt === 'webm' &&
+        capturedDownloadArgs?.opts?.resource_type === 'video' &&
+        capturedDownloadArgs?.opts?.type === 'authenticated',
+        'Signed URL sử dụng đúng format/resourceType/deliveryType từ CSDL (video webm)'
+      );
+    } finally {
+      await new Promise<void>((resolve) => mediaHttpServer.close(() => resolve()));
+      (prisma.user as any).findUnique = origUserFind;
+      (prisma as any).mediaAsset = origMediaAsset;
+      (cloudinary.utils as any).private_download_url = origPrivateDownloadUrl;
+      void origMediaFindUnique;
+    }
   }
 
   // Khôi phục biến môi trường gốc sau khi kết thúc unit tests

@@ -8,6 +8,7 @@ import { Router, Request, Response } from 'express';
 import { Prisma, Role, InvoiceStatus } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireAuth, requireRoles } from '../../common/middleware/auth';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { generateVietQRUrl } from '../../common/utils/vietqr';
 import {
   normalizeMonth,
@@ -329,7 +330,7 @@ router.get('/:id/vietqr', async (req: Request, res: Response) => {
     }
 
     const invoiceId = Number(req.params.id);
-    if (isNaN(invoiceId) || invoiceId <= 0) {
+    if (!Number.isInteger(invoiceId) || invoiceId <= 0) {
       return res.status(400).json({
         success: false,
         data: null,
@@ -415,7 +416,7 @@ router.get('/:id/vietqr', async (req: Request, res: Response) => {
 router.put('/:id/status', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, res: Response) => {
   try {
     const invoiceId = Number(req.params.id);
-    if (isNaN(invoiceId) || invoiceId <= 0) {
+    if (!Number.isInteger(invoiceId) || invoiceId <= 0) {
       return res.status(400).json({
         success: false,
         data: null,
@@ -463,53 +464,74 @@ router.put('/:id/status', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
         throw new Error('INVALID_TRANSITION: Không thể chuyển trạng thái về UNPAID khi hóa đơn đã có khoản thanh toán được ghi nhận.');
       }
 
-      // 2. Kiểm tra hóa đơn đã thanh toán đủ 100%
+      // 2. Chống ghi nhận trùng mã giao dịch ngân hàng trên cùng một hóa đơn
+      if (transactionCode) {
+        const duplicateTx = await tx.payment.findFirst({
+          where: {
+            invoiceId,
+            transactionCode,
+          },
+          select: { id: true },
+        });
+        if (duplicateTx) {
+          throw new Error(
+            `DUPLICATE_TRANSACTION_CODE: Mã giao dịch [${transactionCode}] đã được ghi nhận cho hóa đơn này.`
+          );
+        }
+      }
+
+      // 3. Kiểm tra hóa đơn đã thanh toán đủ 100%
       if (remainingAmount.isZero() && paidAmount && !paidAmount.isZero()) {
         throw new Error('ALREADY_PAID: Hóa đơn này đã được thanh toán đầy đủ 100%. Không thể nộp thêm tiền.');
       }
 
-      // 3. Chặn thanh toán vượt quá số tiền còn lại (Overpayment Prevention)
+      // 4. Chặn thanh toán vượt quá số tiền còn lại (Overpayment Prevention)
       if (paidAmount && paidAmount.greaterThan(remainingAmount)) {
         throw new Error(
           `OVERPAYMENT: Số tiền thanh toán (${paidAmount.toString()} VND) vượt quá số tiền còn lại cần nộp (${remainingAmount.toString()} VND).`
         );
       }
 
-      // 4. Nếu BQL chọn đánh dấu PAID mà không nhập paidAmount, tự động bù đủ số tiền còn lại
+      // 5. Nếu BQL chọn đánh dấu PAID mà không nhập paidAmount, tự động bù đủ số tiền còn lại
       let effectivePaidAmount = paidAmount;
       if (!effectivePaidAmount && status === InvoiceStatus.PAID && remainingAmount.greaterThan(0)) {
         effectivePaidAmount = remainingAmount;
       }
 
-      let paymentRecord = null;
-      let newPaidAmount = currentPaid;
+      const paymentIncrement =
+        effectivePaidAmount && !effectivePaidAmount.isZero()
+          ? effectivePaidAmount
+          : new Prisma.Decimal(0);
+      const newPaidAmount = currentPaid.plus(paymentIncrement);
 
-      // Nếu có số tiền thanh toán thực tế được ghi nhận
-      if (effectivePaidAmount && !effectivePaidAmount.isZero()) {
+      // 6. Tính trạng thái kế toán duy nhất hợp lệ từ newPaidAmount & totalAmount (Prisma.Decimal)
+      let calculatedStatus: InvoiceStatus;
+      if (newPaidAmount.isZero()) {
+        calculatedStatus = InvoiceStatus.UNPAID;
+      } else if (newPaidAmount.lessThan(totalAmount)) {
+        calculatedStatus = InvoiceStatus.PARTIALLY_PAID;
+      } else {
+        calculatedStatus = InvoiceStatus.PAID;
+      }
+
+      // Từ chối nghiêm ngặt nếu client gửi status mâu thuẫn với tổng tiền thanh toán thực tế
+      if (status && status !== calculatedStatus) {
+        throw new Error(
+          `STATUS_MISMATCH: Trạng thái yêu cầu (${status}) không khớp với tổng tiền đã thanh toán (${newPaidAmount.toString()} / ${totalAmount.toString()} VND; trạng thái hợp lệ là ${calculatedStatus}).`
+        );
+      }
+
+      let paymentRecord = null;
+      if (!paymentIncrement.isZero()) {
         paymentRecord = await tx.payment.create({
           data: {
             invoiceId,
-            amount: effectivePaidAmount,
+            amount: paymentIncrement,
             paymentMethod,
             transactionCode,
             note,
           },
         });
-        newPaidAmount = currentPaid.plus(effectivePaidAmount);
-      }
-
-      // Xác định trạng thái thanh toán mới
-      let calculatedStatus: InvoiceStatus;
-      if (status) {
-        calculatedStatus = status;
-      } else {
-        if (newPaidAmount.greaterThanOrEqualTo(totalAmount)) {
-          calculatedStatus = InvoiceStatus.PAID;
-        } else if (newPaidAmount.greaterThan(0)) {
-          calculatedStatus = InvoiceStatus.PARTIALLY_PAID;
-        } else {
-          calculatedStatus = InvoiceStatus.UNPAID;
-        }
       }
 
       const updatedInvoice = await tx.invoice.update({
@@ -541,10 +563,19 @@ router.put('/:id/status', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
       message: 'Cập nhật trạng thái thanh toán và ghi nhận giao dịch thành công.',
     });
   } catch (error: any) {
+    if (error.message?.startsWith('DUPLICATE_TRANSACTION_CODE:')) {
+      return res.status(409).json({
+        success: false,
+        data: null,
+        message: error.message.replace(/^[A-Z_]+:\s*/, ''),
+      });
+    }
+
     if (
       error.message?.startsWith('INVALID_TRANSITION:') ||
       error.message?.startsWith('ALREADY_PAID:') ||
-      error.message?.startsWith('OVERPAYMENT:')
+      error.message?.startsWith('OVERPAYMENT:') ||
+      error.message?.startsWith('STATUS_MISMATCH:')
     ) {
       return res.status(400).json({
         success: false,
@@ -561,7 +592,7 @@ router.put('/:id/status', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
       });
     }
 
-    console.error('[Invoices Controller Error - PUT /:id/status]:', error?.message || error);
+    console.error('[Invoices Controller Error - PUT /:id/status]:', sanitizeForLog(String(error?.message || error)));
     res.status(500).json({
       success: false,
       data: null,
