@@ -21,7 +21,6 @@ Dataset phục vụ:
 ```text
 backend/dataset/
 ├── README.md                      # Tài liệu tổng quan và hướng dẫn vận hành
-├── SPEC.md                        # Đặc tả kỹ thuật chi tiết của dataset
 ├── DATA_DICTIONARY.md             # Từ điển dữ liệu toàn diện (8 models)
 ├── config/
 │   └── dataset.config.ts          # Cấu hình quy mô, phân bổ và random seed
@@ -76,7 +75,9 @@ backend/dataset/
 - **TypeScript thuần**: Toàn bộ generator, cấu hình và validator được viết bằng TypeScript với strict typechecking.
 - **Deterministic (Đơn định)**: Sử dụng bộ sinh số ngẫu nhiên giả lập (PRNG) với seed cố định (`RANDOM_SEED: 20261111`), đảm bảo kết quả sinh dữ liệu giữa các lần chạy luôn giống hệt nhau.
 - **Prisma Client**: Tương thích hoàn toàn với `@prisma/client` hiện có của backend, sử dụng `Prisma.Decimal` cho toàn bộ các trường tài chính tiền tệ.
-- **Bcryptjs Hash**: Mật khẩu của mọi tài khoản được băm chuẩn định dạng Bcrypt ($2a$/$2b$, salt rounds = 10) tương thích với `auth.controller.ts`.
+- **Bcryptjs Hash**: Mật khẩu của mọi tài khoản được băm chuẩn định dạng Bcrypt ($2a$/$2b$, salt rounds = 10) tương thích với `auth.controller.ts`. Mật khẩu demo mặc định cho tài khoản sinh sẵn là `Password123!` (`DEFAULT_DEMO_PASSWORD` trong `seed/utils/password.ts`, chỉ dùng cho dev/demo/test).
+- **Quy mô mục tiêu (`DATASET_CONFIG.TARGET_COUNTS`)**: `Room` (100), `User` (108–158: `1 ADMIN`, `2 BQL`, `5 TECHNICIAN`, `100–150 RESIDENT`), `Ticket` (150–200), `Invoice` (400–600), `Payment` (300–500), `Feedback` (30–50), `Notification` (20–30), `MediaAsset` (`0` theo chính sách Zero-Asset).
+- **Thứ tự nạp khóa ngoại (`seed/index.ts`)**: `Room` → `User` → `Invoice` → `Payment` → `Ticket` → `Feedback` → `Notification` (và kiểm tra `MediaAsset = 0`). Xem chi tiết từng trường và ràng buộc của cả 8 models tại [DATA_DICTIONARY.md](DATA_DICTIONARY.md) và [schema.prisma](../src/database/schema.prisma).
 
 ---
 
