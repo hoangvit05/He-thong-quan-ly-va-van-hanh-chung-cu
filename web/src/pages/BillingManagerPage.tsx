@@ -15,7 +15,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { ApiEnvelope } from '../utils/auth';
-import { fetchAllPaginatedItems } from '../utils/apiPagination';
+import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
 import {
   Button,
   Card,
@@ -281,6 +281,7 @@ export const BillingManagerPage: React.FC = () => {
   const [roomFilter, setRoomFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [availableRooms, setAvailableRooms] = useState<RoomOption[]>([]);
+  const [roomsPaginationWarning, setRoomsPaginationWarning] = useState<string>('');
 
   // STATE: Thống kê hệ thống độc lập
   const [systemStats, setSystemStats] = useState<{
@@ -354,10 +355,15 @@ export const BillingManagerPage: React.FC = () => {
   const fetchRoomsForFilter = useCallback(async () => {
     const seq = ++roomsOptionsSeqRef.current;
     try {
-      const rooms = await fetchAllPaginatedItems<RoomOption>(API_ENDPOINTS.ROOMS.LIST);
+      const roomsRes = await fetchAllPaginatedItems<RoomOption>(API_ENDPOINTS.ROOMS.LIST);
 
       if (seq !== roomsOptionsSeqRef.current || !isMountedRef.current) return;
-      setAvailableRooms(rooms);
+      setAvailableRooms(roomsRes.items);
+      setRoomsPaginationWarning(
+        roomsRes.truncated && !roomsRes.aborted
+          ? formatPaginationWarning('căn hộ trong bộ lọc', roomsRes)
+          : ''
+      );
     } catch {
       // Giữ danh sách cũ nếu lỗi cục bộ
     }
@@ -922,6 +928,7 @@ export const BillingManagerPage: React.FC = () => {
       </div>
 
       {systemStatsError && <AlertBanner type="warning" message={systemStatsError} />}
+      {roomsPaginationWarning && <AlertBanner type="warning" message={roomsPaginationWarning} />}
 
       {/* BỘ LỌC TÌM KIẾM */}
       <Card>

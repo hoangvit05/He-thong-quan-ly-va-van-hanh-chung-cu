@@ -9,7 +9,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { ApiEnvelope, getStoredUser } from '../utils/auth';
-import { fetchAllPaginatedItems } from '../utils/apiPagination';
+import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
 import { validateResidentForApproval, validateRoomForAssignment } from '../utils/roomValidation';
 import {
   Button,
@@ -196,6 +196,7 @@ export const ResidentsPage: React.FC = () => {
   const [assigningResident, setAssigningResident] = useState<ResidentItem | null>(null);
   const [selectedAssignRoomId, setSelectedAssignRoomId] = useState<string>('');
   const [assignRoomsList, setAssignRoomsList] = useState<RoomItem[]>([]);
+  const [assignRoomsWarning, setAssignRoomsWarning] = useState<string>('');
   const [assignLoadingRooms, setAssignLoadingRooms] = useState<boolean>(false);
   const [assignSubmitting, setAssignSubmitting] = useState<boolean>(false);
   const [assignError, setAssignError] = useState<string>('');
@@ -572,13 +573,19 @@ export const ResidentsPage: React.FC = () => {
     setSelectedAssignRoomId(resident.roomId ? String(resident.roomId) : '');
     setAssignError('');
     setAssignSuccess('');
+    setAssignRoomsWarning('');
     setIsAssignModalOpen(true);
     setAssignLoadingRooms(true);
 
     try {
-      const fetchedRooms = await fetchAllPaginatedItems<RoomItem>(API_ENDPOINTS.ROOMS.LIST);
+      const fetchedRoomsRes = await fetchAllPaginatedItems<RoomItem>(API_ENDPOINTS.ROOMS.LIST);
       if (isMountedRef.current) {
-        setAssignRoomsList(fetchedRooms.length > 0 ? fetchedRooms : rooms);
+        setAssignRoomsList(fetchedRoomsRes.items.length > 0 ? fetchedRoomsRes.items : rooms);
+        setAssignRoomsWarning(
+          fetchedRoomsRes.truncated && !fetchedRoomsRes.aborted
+            ? formatPaginationWarning('căn hộ gán phòng', fetchedRoomsRes)
+            : ''
+        );
       }
     } catch {
       if (isMountedRef.current) {
@@ -1270,6 +1277,7 @@ export const ResidentsPage: React.FC = () => {
       >
         <form onSubmit={handleSubmitAssignRoom} className="space-y-4">
           {assignError && <AlertBanner type="error" message={assignError} />}
+          {assignRoomsWarning && <AlertBanner type="warning" message={assignRoomsWarning} />}
           {assignSuccess && <AlertBanner type="success" message={assignSuccess} />}
 
           <div>

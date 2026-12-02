@@ -9,7 +9,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { getStoredUser, StoredUser, ApiEnvelope } from '../utils/auth';
-import { fetchAllPaginatedItems } from '../utils/apiPagination';
+import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
 import {
   validateAnnouncementPayload,
   AnnouncementStatsSummary,
@@ -96,6 +96,9 @@ export const AnnouncementsPage: React.FC = () => {
 
   // Danh mục phòng nạp cho dropdown tạo thông báo
   const [availableRooms, setAvailableRooms] = useState<RoomOption[]>([]);
+  const [dataTruncationWarning, setDataTruncationWarning] = useState<string>('');
+  const [statsTruncationWarning, setStatsTruncationWarning] = useState<string>('');
+  const [roomsTruncationWarning, setRoomsTruncationWarning] = useState<string>('');
 
   // State Modal: Soạn thông báo mới
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
@@ -185,9 +188,14 @@ export const AnnouncementsPage: React.FC = () => {
   // -------------------------------------------------------------------------
   const fetchAvailableRooms = useCallback(async () => {
     try {
-      const rooms = await fetchAllPaginatedItems<RoomOption>(API_ENDPOINTS.ROOMS.LIST);
+      const roomsRes = await fetchAllPaginatedItems<RoomOption>(API_ENDPOINTS.ROOMS.LIST);
       if (isMountedRef.current) {
-        setAvailableRooms(rooms);
+        setAvailableRooms(roomsRes.items);
+        setRoomsTruncationWarning(
+          roomsRes.truncated && !roomsRes.aborted
+            ? formatPaginationWarning('căn hộ', roomsRes)
+            : ''
+        );
       }
     } catch {
       // Giữ danh sách rỗng nếu có lỗi cục bộ
@@ -206,9 +214,10 @@ export const AnnouncementsPage: React.FC = () => {
     setStatsLoading(true);
 
     try {
-      const allItems = await fetchAllPaginatedItems<NotificationItem>(
+      const allRes = await fetchAllPaginatedItems<NotificationItem>(
         API_ENDPOINTS.NOTIFICATIONS.LIST
       );
+      const allItems = allRes.items;
 
       if (seq === statsSeqRef.current && isMountedRef.current) {
         let general = 0;
@@ -225,6 +234,11 @@ export const AnnouncementsPage: React.FC = () => {
           allBuilding: general,
           targetedRoom: targeted,
         });
+        setStatsTruncationWarning(
+          allRes.truncated && !allRes.aborted
+            ? formatPaginationWarning('thống kê thông báo', allRes)
+            : ''
+        );
       }
     } catch {
       // Không chặn giao diện chính nếu lỗi thống kê
@@ -256,6 +270,7 @@ export const AnnouncementsPage: React.FC = () => {
           const res = (await axiosClient.get(url)) as unknown as ApiEnvelope<NotificationItem[]>;
 
           if (seq === fetchSeqRef.current && isMountedRef.current) {
+            setDataTruncationWarning('');
             if (res && res.success && Array.isArray(res.data)) {
               setAnnouncements(res.data);
               if (res.pagination) {
@@ -272,12 +287,20 @@ export const AnnouncementsPage: React.FC = () => {
             }
           }
         } else {
-          // Backend /api/notifications không có search toàn văn nên nạp phân trang đầy đủ rồi lọc & phân trang nhất quán
-          let list = await fetchAllPaginatedItems<NotificationItem>(
+          // Backend /api/notifications không có search toàn văn nên nạp phân trang có giới hạn an toàn và cảnh báo nếu chạm trần
+          const listRes = await fetchAllPaginatedItems<NotificationItem>(
             API_ENDPOINTS.NOTIFICATIONS.LIST
           );
 
           if (seq !== fetchSeqRef.current || !isMountedRef.current) return;
+
+          setDataTruncationWarning(
+            listRes.truncated && !listRes.aborted
+              ? formatPaginationWarning('thông báo khi lọc', listRes)
+              : ''
+          );
+
+          let list = listRes.items;
 
           if (scopeFilter === 'GENERAL') {
             list = list.filter((item) => !item.targetRoom || !item.targetRoom.trim());
@@ -970,6 +993,24 @@ export const AnnouncementsPage: React.FC = () => {
 
       {/* 4. MAIN LIST */}
       <main>
+        {(statsTruncationWarning || dataTruncationWarning) && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              marginBottom: '1rem',
+              padding: '0.75rem 1rem',
+              borderRadius: '0.5rem',
+              border: '1px solid #fcd34d',
+              background: '#fffbeb',
+              color: '#92400e',
+              fontSize: '0.875rem',
+              fontWeight: 500,
+            }}
+          >
+            ⚠️ {[statsTruncationWarning, dataTruncationWarning].filter(Boolean).join(' ')}
+          </div>
+        )}
         {loading ? (
           <div className="state-empty-box">
             <div style={{ fontSize: '2rem' }}>⏳</div>
@@ -1150,6 +1191,11 @@ export const AnnouncementsPage: React.FC = () => {
                     <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#0f172a', marginBottom: '0.375rem' }}>
                       Chọn hoặc nhập số căn hộ: *
                     </label>
+                    {roomsTruncationWarning && (
+                      <p role="status" style={{ fontSize: '0.75rem', color: '#92400e', marginBottom: '0.375rem' }}>
+                        ⚠️ {roomsTruncationWarning}
+                      </p>
+                    )}
                     {availableRooms.length > 0 ? (
                       <select
                         className="form-select"

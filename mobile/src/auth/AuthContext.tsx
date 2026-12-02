@@ -63,7 +63,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
   useEffect(() => {
-    const unsubscribe = tokenStore.subscribe(() => {
+    const unsubscribe = tokenStore.subscribe((event) => {
+      if (event === 'set') return;
       sequence.current++;
       setUser(null);
       setRestoring(false);

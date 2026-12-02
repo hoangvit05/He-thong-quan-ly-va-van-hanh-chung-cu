@@ -15,7 +15,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { ApiEnvelope } from '../utils/auth';
-import { fetchAllPaginatedItems } from '../utils/apiPagination';
+import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
 import {
   Button,
   Card,
@@ -161,6 +161,8 @@ export const TicketDispatchPage: React.FC = () => {
 
   // Danh mục phòng cho dropdown lọc
   const [availableRooms, setAvailableRooms] = useState<RoomOption[]>([]);
+  const [roomsPaginationWarning, setRoomsPaginationWarning] = useState<string>('');
+  const [techPaginationWarning, setTechPaginationWarning] = useState<string>('');
 
   // -----------------------------------------------------------------------
   // STATE: THỐNG KÊ ĐẦY ĐỦ TRẠNG THÁI TOÀN HỆ THỐNG
@@ -229,13 +231,18 @@ export const TicketDispatchPage: React.FC = () => {
   const fetchRoomsForFilter = useCallback(async () => {
     const seq = ++roomsOptionsSeqRef.current;
     try {
-      const rooms = await fetchAllPaginatedItems<RoomOption>(API_ENDPOINTS.ROOMS.LIST);
+      const roomsRes = await fetchAllPaginatedItems<RoomOption>(API_ENDPOINTS.ROOMS.LIST);
 
       if (seq !== roomsOptionsSeqRef.current || !isMountedRef.current) {
         return;
       }
 
-      setAvailableRooms(rooms);
+      setAvailableRooms(roomsRes.items);
+      setRoomsPaginationWarning(
+        roomsRes.truncated && !roomsRes.aborted
+          ? formatPaginationWarning('căn hộ trong bộ lọc', roomsRes)
+          : ''
+      );
     } catch {
       // Bỏ qua lỗi ngầm định, người dùng vẫn lọc được theo các tiêu chí khác
     }
@@ -248,7 +255,7 @@ export const TicketDispatchPage: React.FC = () => {
     const seq = ++techniciansSeqRef.current;
     setLoadingTechnicians(true);
     try {
-      const techList = await fetchAllPaginatedItems<TechnicianUser>(
+      const techRes = await fetchAllPaginatedItems<TechnicianUser>(
         API_ENDPOINTS.AUTH.ADMIN_USERS,
         { role: 'TECHNICIAN' }
       );
@@ -257,7 +264,12 @@ export const TicketDispatchPage: React.FC = () => {
         return;
       }
 
-      setTechnicians(techList);
+      setTechnicians(techRes.items);
+      setTechPaginationWarning(
+        techRes.truncated && !techRes.aborted
+          ? formatPaginationWarning('kỹ thuật viên', techRes)
+          : ''
+      );
     } catch {
       // Giữ nguyên mảng thợ cũ
     } finally {
@@ -614,6 +626,12 @@ export const TicketDispatchPage: React.FC = () => {
       </div>
 
       {statsError && <AlertBanner type="warning" message={statsError} />}
+      {(roomsPaginationWarning || techPaginationWarning) && (
+        <AlertBanner
+          type="warning"
+          message={[roomsPaginationWarning, techPaginationWarning].filter(Boolean).join(' ')}
+        />
+      )}
 
       {/* BỘ LỌC TÌM KIẾM VÀ PHÂN LOẠI */}
       <Card>

@@ -678,8 +678,13 @@ test('maintenance input limits match backend contracts, including no Base64 feed
   assert.ok(validateFeedback('abc', 'data:image/png;base64,aaaa'));
 });
 
-const { validateAttachment, pickAttachment, uploadAttachment, uploadClient, mediaLimits, MediaTransferError } = require('../src/api/media.ts');
-const { useNotificationUpdates } = require('../src/api/useNotificationUpdates.ts');
+const {
+  validateAttachment, pickAttachment, uploadAttachment, uploadClient, mediaLimits,
+  MediaTransferError, loadPendingMedia, clearPendingMedia,
+} = require('../src/api/media.ts');
+const {
+  useNotificationUpdates, MAX_SERVER_DISCONNECT_RETRIES, SOCKET_STABILITY_WINDOW_MS,
+} = require('../src/api/useNotificationUpdates.ts');
 const photo = { uri: 'file:///photo.jpg', name: 'attachment.jpg', kind: 'image', format: 'jpg', mimeType: 'image/jpeg', bytes: 1024 };
 const signature = { cloudName: 'demo-cloud', apiKey: 'public-key', timestamp: 12345, signature: 'test-signature',
   folder: 'apartment/tickets', publicId: 'tickets_u1_test', resourceType: 'image', deliveryType: 'authenticated',
@@ -1149,5 +1154,228 @@ test('mobile source files contain no CLOUDINARY_API_SECRET or unsigned upload_pr
     const src = fs.readFileSync(filePath, 'utf8');
     assert.equal(src.includes('CLOUDINARY_API_SECRET'), false, filePath);
     assert.equal(src.includes('upload_preset'), false, filePath);
+  }
+});
+
+test('socket stops reconnecting after consecutive short-lived server disconnects (does not reset on connect)', async () => {
+  await setAuthToken('resident-secret');
+  let refreshed = 0;
+  function UpdatesProbe() { useNotificationUpdates(() => { refreshed++; }); return null; }
+  await mount(UpdatesProbe);
+  const socket = sockets[0];
+  assert.ok(socket);
+  assert.equal(socket.connects, 1);
+
+  for (let i = 0; i < MAX_SERVER_DISCONNECT_RETRIES; i++) {
+    await act(async () => {
+      socket.fire('connect');
+      socket.fire('disconnect', 'io server disconnect');
+    });
+  }
+  assert.equal(socket.connects, 1 + MAX_SERVER_DISCONNECT_RETRIES);
+
+  // Exceeding the limit even after an immediate 'connect' must not reconnect again.
+  await act(async () => {
+    socket.fire('connect');
+    socket.fire('disconnect', 'io server disconnect');
+  });
+  assert.equal(socket.connects, 1 + MAX_SERVER_DISCONNECT_RETRIES);
+});
+
+test('socket stability window resets server-disconnect budget only after sustained connection', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await setAuthToken('resident-secret');
+  function UpdatesProbe() { useNotificationUpdates(() => {}); return null; }
+  await mount(UpdatesProbe);
+  const socket = sockets[0];
+
+  for (let i = 0; i < MAX_SERVER_DISCONNECT_RETRIES; i++) {
+    await act(async () => {
+      socket.fire('connect');
+      socket.fire('disconnect', 'io server disconnect');
+    });
+  }
+  assert.equal(socket.connects, 1 + MAX_SERVER_DISCONNECT_RETRIES);
+
+  // Simulate stable healthy connection lasting past SOCKET_STABILITY_WINDOW_MS.
+  await act(async () => {
+    socket.fire('connect');
+    t.mock.timers.tick(SOCKET_STABILITY_WINDOW_MS);
+  });
+  await act(async () => { socket.fire('disconnect', 'io server disconnect'); });
+  assert.equal(socket.connects, 2 + MAX_SERVER_DISCONNECT_RETRIES);
+});
+
+test('socket re-initializes on user token change while foreground, ignores old socket events, and avoids duplicate focus/appstate listeners', async () => {
+  await setAuthToken('token-user-a');
+  let refreshed = 0;
+  function UpdatesProbe() { useNotificationUpdates(() => { refreshed++; }); return null; }
+  await mount(UpdatesProbe);
+  assert.equal(sockets.length, 1);
+  const socketA = sockets[0];
+  assert.deepEqual(socketA.options.auth, { token: 'token-user-a' });
+
+  // Redundant 'active' event with same token must not spawn duplicate socket.
+  await setAppState('active');
+  assert.equal(sockets.length, 1);
+
+  // Switch User A -> User B while still foreground and focused.
+  await act(async () => { await setAuthToken('token-user-b'); });
+  await flush();
+  assert.equal(socketA.disconnected, true);
+  assert.equal(socketA.events.size, 0);
+  assert.equal(sockets.length, 2);
+  const socketB = sockets[1];
+  assert.deepEqual(socketB.options.auth, { token: 'token-user-b' });
+
+  // Events fired on stale socketA must never trigger refresh or reconnect.
+  const connectsBefore = socketA.connects;
+  const refreshedBefore = refreshed;
+  await act(async () => {
+    socketA.fire('connect');
+    socketA.fire('notification:new', { title: 'stale' });
+    socketA.fire('disconnect', 'io server disconnect');
+  });
+  assert.equal(socketA.connects, connectsBefore);
+  assert.equal(refreshed, refreshedBefore);
+
+  // Background -> foreground creates single new socket for User B; focus/unfocus cleans up cleanly.
+  await setAppState('background');
+  assert.equal(socketB.disconnected, true);
+  assert.equal(socketB.events.size, 0);
+  await setAppState('active');
+  assert.equal(sockets.length, 3);
+  assert.deepEqual(sockets[2].options.auth, { token: 'token-user-b' });
+
+  // Token clear stops socket completely without reconnecting.
+  await act(async () => { await clearAuthToken(); });
+  assert.equal(sockets[2].disconnected, true);
+  assert.equal(sockets[2].events.size, 0);
+  assert.equal(sockets.length, 3);
+
+  // Unfocus first probe cleanly, then mount second focus cycle.
+  await act(async () => renderer.unmount());
+  renderer = null;
+  await setAuthToken('token-user-c');
+  await mount(UpdatesProbe);
+  assert.equal(sockets.length, 4);
+  const socketC = sockets[3];
+  await act(async () => renderer.unmount());
+  renderer = null;
+  assert.equal(socketC.disconnected, true);
+  assert.equal(socketC.events.size, 0);
+});
+
+test('pending media persists across simulated app restart and recovers via confirm-only without re-upload or leaking JWT', async () => {
+  await setAuthToken('user-a-secret-jwt-token');
+  let confirmAttempts = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, signature);
+    if (config.url === '/api/media/confirm') {
+      confirmAttempts++;
+      if (confirmAttempts <= 2) return fail(config, 503, 'Database bận tạm thời.');
+      return ok(config, confirmedPhoto);
+    }
+    if (config.url === '/api/tickets') return ok(config, ticketFixture);
+    throw Error('Unexpected request ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } };
+  };
+
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  assert.equal(cloudCalls.length, 1);
+
+  const rawStored = memory.get('@apartment-management/pending-ticket-media');
+  assert.ok(rawStored);
+  assert.equal(rawStored.includes('user-a-secret-jwt-token'), false);
+  assert.equal(rawStored.includes('CLOUDINARY_API_SECRET'), false);
+
+  // Force-stop / unmount app while keeping same session token in storage.
+  await act(async () => renderer.unmount());
+  renderer = null;
+
+  // Switching to User B must never recover User A's pending attachment.
+  await setAuthToken('user-b-different-jwt');
+  assert.equal(await loadPendingMedia(), null);
+  assert.equal(memory.get('@apartment-management/pending-ticket-media'), undefined);
+
+  // Re-test valid restart recovery with same User A session token.
+  await setAuthToken('user-a-secret-jwt-token');
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  await act(async () => renderer.unmount());
+  renderer = null;
+
+  await mount(CreateTicketScreen);
+  await flush();
+  assert.match(text(), /Đã khôi phục tệp đính kèm chưa xác nhận/);
+  // Confirm directly without re-uploading!
+  await press('Xác nhận tệp đã tải');
+  assert.equal(cloudCalls.length, 2); // still 1 per prior upload, 0 new upload on recovery!
+  assert.equal(calls.filter(c => c.url === '/api/media/signature').length, 2);
+  assert.match(text(), /Đã xác nhận tệp đính kèm/);
+  assert.equal(memory.get('@apartment-management/pending-ticket-media'), undefined);
+
+  // Submit ticket reuses the confirmed URL immediately.
+  await fillTicket();
+  await press('Gửi báo hỏng');
+  assert.equal(cloudCalls.length, 2);
+  assert.equal(calls.filter(c => c.url === '/api/media/confirm').length, 3);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+});
+
+test('expired intent token on recovered pending media clears storage and requests fresh upload intent', async () => {
+  await setAuthToken('user-a-jwt');
+  let round = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') { round++; return ok(config, signature); }
+    if (config.url === '/api/media/confirm') {
+      if (round === 1) return fail(config, 503, 'Mạng chập chờn.');
+      return fail(config, 400, 'Intent Token đã hết hạn.');
+    }
+    throw Error('Unexpected ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } };
+  };
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  await act(async () => renderer.unmount());
+  renderer = null;
+
+  await mount(CreateTicketScreen);
+  await flush();
+  // Next confirm attempt returns 400 expired intent token
+  adapter(config => {
+    if (config.url === '/api/media/confirm') return fail(config, 400, 'Intent Token đã hết hạn.');
+    throw Error('Unexpected ' + config.url);
+  });
+  await press('Xác nhận tệp đã tải');
+  assert.match(text(), /Intent Token đã hết hạn/);
+  assert.equal(memory.get('@apartment-management/pending-ticket-media'), undefined);
+  await clearPendingMedia();
+});
+
+test('money() enforces strict Decimal string safety and rejects unsafe JS numbers', () => {
+  assert.equal(money('999999999999999999.99'), '999.999.999.999.999.999,99 ₫');
+  assert.equal(money('-1234.505'), '-1.234,51 ₫');
+  assert.equal(money('-0.004'), '0 ₫');
+  assert.equal(money(-0), '0 ₫');
+  assert.equal(money(0), '0 ₫');
+  assert.equal(money(Number.MAX_SAFE_INTEGER), '9.007.199.254.740.991 ₫');
+  // Unsafe JS numbers must be rejected rather than formatted with corrupted precision.
+  assert.equal(money(Number.MAX_SAFE_INTEGER + 2), '—');
+  assert.equal(money(-Number.MAX_SAFE_INTEGER - 2), '—');
+  assert.equal(money(Number.NaN), '—');
+  assert.equal(money(Number.POSITIVE_INFINITY), '—');
+  assert.equal(money(1e21), '—');
+  for (const malformed of ['', '   ', '1e5', '12.3.4', '1,000', null, undefined]) {
+    assert.equal(money(malformed), '—', String(malformed));
   }
 });

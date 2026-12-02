@@ -249,13 +249,13 @@ Lưu ý về đường dẫn thư mục có dấu tiếng Việt trên Windows, 
 | **Backend Unit Tests** | `cd backend && npm test` | Chạy unit tests cho các modules (`tickets`, `feedback`, `invoices`, `auth`, `users`, `rooms`, `notifications`, `media`), `error-handler` và `resource-tracker`. |
 | **Backend Integration Tests** | `cd backend && npm run test:integration` | Chạy integration tests trên PostgreSQL thật (`apartment_test` qua role `test_app_user`, xem [backend/README.md](backend/README.md)). |
 | **Backend Typecheck / Build** | `cd backend && npx tsc --noEmit` (hoặc `npm run build`) | Kiểm tra kiểu TypeScript và biên dịch mã nguồn Backend. |
-| **Web Tests & Build** | `cd web && npx tsc --noEmit && npm test && npm run build` | Kiểm tra TypeScript, chạy 5 file test theo script `test` trong `web/package.json` và build bundle Vite. |
+| **Web Tests & Build** | `cd web && npx tsc --noEmit && npm test && npm run build` | Kiểm tra TypeScript, chạy toàn bộ test theo script `test` (8 file kiểm thử trong `web/package.json`) và build bundle Vite. |
 | **Mobile Checks** | `cd mobile && npm run typecheck && npm test && npm run export:android` | Kiểm tra TypeScript, chạy `test/*.test.cjs` (với API/native giả lập) và xuất bundle Android. |
-| **Dataset Validation** | `cd backend && npx ts-node dataset/validation/validate.ts` | Kiểm định 8 nhóm tiêu chuẩn in-memory (hoặc thêm `--mode=database` kèm `ALLOW_DATASET_VALIDATION=true` và `DATASET_DB_ALLOWLIST`, xem [backend/dataset/README.md](backend/dataset/README.md)). |
+| **Dataset Validation** | `cd backend && npm run test:dataset && npm run validate:dataset` | Chạy các bộ test M3–M10 và kiểm định 8 nhóm tiêu chuẩn in-memory (hoặc thêm `--mode=database` kèm `ALLOW_DATASET_VALIDATION=true` và `DATASET_DB_ALLOWLIST`, xem [backend/dataset/README.md](backend/dataset/README.md)). |
 
 - **CI/CD (GitHub Actions):**
-  - [.github/workflows/ci.yml](.github/workflows/ci.yml): Tự động kiểm tra `git diff --check`, Backend typecheck/unit/PostgreSQL ACL/integration tests và Web typecheck/test/build.
-  - [.github/workflows/mobile.yml](.github/workflows/mobile.yml): Tự động kiểm tra Mobile typecheck, `npm test` và `npm run export:android` khi có thay đổi trong `mobile/`.
+  - [.github/workflows/ci.yml](.github/workflows/ci.yml): Tự động kiểm tra `git diff --check`, hygiene & rò rỉ secret mã nguồn/build, Backend `prisma validate`/build/unit tests, đối chiếu `migrations` vs `schema.prisma` (shadow DB), PostgreSQL least-privilege ACL/integration tests, Dataset in-memory tests/validation và Web typecheck/test/build.
+  - [.github/workflows/mobile.yml](.github/workflows/mobile.yml): Tự động kiểm tra Mobile typecheck, `npm test`, `npm run export:android` và quét rò rỉ secret trong bundle khi có thay đổi tại `mobile/` (hoặc chạy thủ công qua `workflow_dispatch`).
 - **Báo cáo kiểm thử Mobile:** Xem kết quả chạy kiểm thử Android Emulator / Expo Go ghi nhận trong đợt ngày **27–28/11/2026** và các hạng mục còn cần nghiệm thu ngoại vi tại [mobile/QA_REPORT_2026-11-27.md](mobile/QA_REPORT_2026-11-27.md).
 
 ---

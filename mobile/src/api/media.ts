@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system';
@@ -92,6 +93,121 @@ export interface UploadAttachmentOptions {
   onStage?: (stage: MediaTransferStage) => void;
   onPendingConfirm?: (pending: PendingMediaConfirm | null) => void;
 }
+export interface RecoveredPendingMedia {
+  attachment: Attachment;
+  pending: PendingMediaConfirm;
+  savedAt: number;
+}
+const PENDING_MEDIA_KEY = '@apartment-management/pending-ticket-media';
+const PENDING_MEDIA_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+let pendingStorageQueue: Promise<unknown> = Promise.resolve();
+function runPendingStorage<T>(job: () => Promise<T>): Promise<T> {
+  const next = pendingStorageQueue.then(job);
+  pendingStorageQueue = next.catch(() => undefined);
+  return next;
+}
+// Non-reversible fingerprint so persisted pending records never store raw JWTs yet remain bound to one session.
+function sessionDigestForToken(token: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < token.length; i++) {
+    const code = token.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code + ((i + 1) & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+}
+export async function clearPendingMedia(): Promise<void> {
+  await runPendingStorage(async () => {
+    try { await AsyncStorage.removeItem(PENDING_MEDIA_KEY); }
+    catch { /* ignore local storage clear errors */ }
+  });
+}
+export async function savePendingMedia(
+  pending: PendingMediaConfirm,
+  file: Attachment,
+  expectedSessionVersion: number
+): Promise<void> {
+  await runPendingStorage(async () => {
+    try {
+      const snapshot = await tokenStore.snapshot();
+      if (!snapshot.token || snapshot.version !== expectedSessionVersion) return;
+      const record = {
+        sessionDigest: sessionDigestForToken(snapshot.token),
+        attachment: {
+          uri: file.uri, name: file.name, format: file.format, mimeType: file.mimeType, kind: file.kind, bytes: file.bytes,
+        },
+        pending: {
+          uri: pending.uri,
+          publicId: pending.publicId,
+          intentToken: pending.intentToken,
+          resourceType: pending.resourceType,
+          cloudName: pending.cloudName,
+          allowedFormats: pending.allowedFormats,
+          maxFileSize: pending.maxFileSize,
+        },
+        savedAt: Date.now(),
+      };
+      await AsyncStorage.setItem(PENDING_MEDIA_KEY, JSON.stringify(record));
+    } catch { /* best-effort persistence; never fail upload flow due to cache storage */ }
+  });
+}
+export async function loadPendingMedia(): Promise<RecoveredPendingMedia | null> {
+  return runPendingStorage(async () => {
+    try {
+      const snapshot = await tokenStore.snapshot();
+      if (!snapshot.token) {
+        await AsyncStorage.removeItem(PENDING_MEDIA_KEY);
+        return null;
+      }
+      const raw = await AsyncStorage.getItem(PENDING_MEDIA_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as {
+        sessionDigest?: string;
+        attachment?: Attachment;
+        pending?: Omit<PendingMediaConfirm, 'sessionVersion'>;
+        savedAt?: number;
+      };
+      if (
+        !parsed ||
+        parsed.sessionDigest !== sessionDigestForToken(snapshot.token) ||
+        !parsed.attachment ||
+        !parsed.pending ||
+        typeof parsed.savedAt !== 'number' ||
+        !Number.isFinite(parsed.savedAt) ||
+        Date.now() - parsed.savedAt > PENDING_MEDIA_MAX_AGE_MS ||
+        Date.now() - parsed.savedAt < -60000
+      ) {
+        await AsyncStorage.removeItem(PENDING_MEDIA_KEY);
+        return null;
+      }
+      validateAttachment(parsed.attachment);
+      if (
+        parsed.pending.uri !== parsed.attachment.uri ||
+        !parsed.pending.publicId ||
+        !parsed.pending.intentToken ||
+        !parsed.pending.cloudName ||
+        !Array.isArray(parsed.pending.allowedFormats)
+      ) {
+        await AsyncStorage.removeItem(PENDING_MEDIA_KEY);
+        return null;
+      }
+      return {
+        attachment: parsed.attachment,
+        pending: { ...parsed.pending, sessionVersion: snapshot.version },
+        savedAt: parsed.savedAt,
+      };
+    } catch {
+      try { await AsyncStorage.removeItem(PENDING_MEDIA_KEY); } catch { /* ignore */ }
+      return null;
+    }
+  });
+}
+tokenStore.subscribe((event) => {
+  if (event !== 'set') void clearPendingMedia();
+});
 // Separate client: resident JWT and JSON defaults must never reach Cloudinary.
 export const uploadClient = axios.create({ timeout: 120000 });
 function extractHttpStatus(cause: unknown): number | undefined {
@@ -148,6 +264,7 @@ export async function confirmUploadedMedia(
     const current = await tokenStore.snapshot();
     if (signal.aborted) throw confirmAbortError(pending);
     if (!current.token || current.version !== pending.sessionVersion) {
+      await clearPendingMedia();
       throw new MediaTransferError('Phiên đăng nhập đã thay đổi. Vui lòng chọn lại tệp.', {
         stage: 'confirm', retryableConfirm: false,
       });
@@ -166,18 +283,27 @@ export async function confirmUploadedMedia(
     if (isAbortCause(cause, signal)) throw confirmAbortError(pending);
     const status = extractHttpStatus(cause);
     const retryable = !isNonRetryableConfirmStatus(status);
+    if (!retryable) await clearPendingMedia();
     throw new MediaTransferError(confirmErrorMessage(cause, status), {
       stage: 'confirm', retryableConfirm: retryable, ...(retryable ? { pendingConfirm: pending } : {}), status,
     });
   }
   await assertConfirmSession();
-  const confirmed = unwrap(responseData);
+  let confirmed: ConfirmedMedia;
+  try {
+    confirmed = unwrap(responseData);
+  } catch (cause) {
+    await clearPendingMedia();
+    throw cause;
+  }
   if (confirmed.publicId !== pending.publicId || confirmed.resourceType !== file.kind || confirmed.purpose !== 'tickets' ||
     !confirmed.secureUrl?.startsWith('https://res.cloudinary.com/' + pending.cloudName + '/') ||
     !Number.isSafeInteger(confirmed.bytes) || confirmed.bytes <= 0 || confirmed.bytes > Math.min(pending.maxFileSize, mediaLimits[file.kind]) ||
     !pending.allowedFormats.includes(confirmed.format)) {
+    await clearPendingMedia();
     throw new MediaTransferError('Máy chủ chưa xác nhận tệp hợp lệ.', { stage: 'confirm', retryableConfirm: false });
   }
+  await clearPendingMedia();
   return confirmed;
 }
 export async function uploadAttachment(
@@ -281,6 +407,7 @@ export async function uploadAttachment(
     allowedFormats: signed.allowedFormats,
     maxFileSize: signed.maxFileSize,
   };
+  await savePendingMedia(pending, file, session.version);
   options?.onPendingConfirm?.(pending);
   options?.onStage?.('confirm');
   const confirmed = await confirmUploadedMedia(pending, file, signal);

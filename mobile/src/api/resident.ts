@@ -74,17 +74,22 @@ export function money(value: string | number | null | undefined): string {
   if (value === null || value === undefined || value === '') return '—';
   let raw: string;
   if (typeof value === 'number') {
-    if (!Number.isFinite(value)) return '—';
-    raw = value.toFixed(2);
+    // Reject non-finite values and unsafe magnitudes where JS number loses integer precision.
+    if (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER) return '—';
+    if (value === 0 || Object.is(value, -0) || Math.abs(value) < 0.001) return '0 ₫';
+    raw = String(value);
+  } else if (typeof value === 'string') {
+    raw = value.trim();
+    if (!raw) return '—';
   } else {
-    raw = String(value).trim();
+    return '—';
   }
   const match = /^([+-])?(\d+)(?:\.(\d+))?$/.exec(raw);
   if (!match) return '—';
   const sign = match[1] === '-' ? '-' : '';
   const intDigits = match[2].replace(/^0+(?=\d)/, '');
   const fracRaw = match[3] || '';
-  let frac2 = fracRaw.slice(0, 2).padEnd(2, '0');
+  const frac2 = fracRaw.slice(0, 2).padEnd(2, '0');
   let combined = (intDigits + frac2).split('').map(Number);
   if (fracRaw.length > 2 && fracRaw[2] >= '5') {
     let carry = 1;

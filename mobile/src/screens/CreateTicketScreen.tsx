@@ -5,8 +5,8 @@ import { Image, Text, View } from 'react-native';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { tokenStore } from '../api/apiClient';
 import {
-  Attachment, ConfirmedMedia, MediaTransferError, MediaTransferStage, PendingMediaConfirm,
-  pickAttachment, uploadAttachment,
+  Attachment, clearPendingMedia, ConfirmedMedia, confirmUploadedMedia, loadPendingMedia,
+  MediaTransferError, MediaTransferStage, PendingMediaConfirm, pickAttachment, uploadAttachment,
 } from '../api/media';
 import { Ticket, validateTicket } from '../api/maintenance';
 import { errorMessage } from '../api/resident';
@@ -30,27 +30,89 @@ export function CreateTicketScreen() {
   const [working, setWorking] = useState(false);
   const [transferring, setTransferring] = useState(false);
   const [hasPendingConfirm, setHasPendingConfirm] = useState(false);
+  const [recoveredNotice, setRecoveredNotice] = useState(false);
+  const [mediaNotice, setMediaNotice] = useState('');
   const [phase, setPhase] = useState('');
   const locked = useRef(false);
   const mounted = useRef(true);
+  const touchedAttachment = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const confirmed = useRef<{ uri: string; version: number; media: ConfirmedMedia } | null>(null);
   const pendingConfirm = useRef<PendingMediaConfirm | null>(null);
   const request = useSubmit<Ticket>();
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; controller.current?.abort(); }; }, []);
+  useEffect(() => {
+    mounted.current = true;
+    void (async () => {
+      try {
+        const recovered = await loadPendingMedia();
+        if (!mounted.current || !recovered || touchedAttachment.current) return;
+        setAttachment(recovered.attachment);
+        confirmed.current = null;
+        pendingConfirm.current = recovered.pending;
+        setHasPendingConfirm(true);
+        setRecoveredNotice(true);
+      } catch {
+        // Ignore recovery errors so ticket form remains usable.
+      }
+    })();
+    return () => { mounted.current = false; controller.current?.abort(); };
+  }, []);
   async function choose(camera: boolean) {
     if (locked.current) return;
-    locked.current = true; setWorking(true); setError('');
+    locked.current = true; setWorking(true); setError(''); setMediaNotice('');
     try {
       const selected = await pickAttachment(camera);
       if (selected && mounted.current) {
+        touchedAttachment.current = true;
         setAttachment(selected);
         confirmed.current = null;
         pendingConfirm.current = null;
         setHasPendingConfirm(false);
+        setRecoveredNotice(false);
+        await clearPendingMedia();
       }
     } catch (cause) { if (mounted.current) setError(errorMessage(cause)); }
     finally { locked.current = false; if (mounted.current) setWorking(false); }
+  }
+  async function confirmRecoveredAttachment() {
+    if (locked.current || !attachment || !pendingConfirm.current) return;
+    locked.current = true; setWorking(true); setTransferring(true);
+    setError(''); setMediaNotice(''); setPhase(stageLabels.confirm);
+    const abort = new AbortController(); controller.current = abort;
+    try {
+      const session = await tokenStore.snapshot();
+      if (!session.token || pendingConfirm.current.sessionVersion !== session.version) {
+        await clearPendingMedia();
+        pendingConfirm.current = null;
+        if (mounted.current) {
+          setHasPendingConfirm(false);
+          setRecoveredNotice(false);
+          setError('Phiên đăng nhập đã thay đổi. Vui lòng chọn lại tệp.');
+        }
+        return;
+      }
+      const media = await confirmUploadedMedia(pendingConfirm.current, attachment, abort.signal);
+      confirmed.current = { uri: attachment.uri, version: session.version, media };
+      pendingConfirm.current = null;
+      if (mounted.current) {
+        setHasPendingConfirm(false);
+        setRecoveredNotice(false);
+        setMediaNotice('Đã xác nhận tệp đính kèm. Bạn có thể bấm Gửi báo hỏng để tạo phiếu.');
+      }
+    } catch (cause) {
+      if (cause instanceof MediaTransferError) {
+        pendingConfirm.current = cause.retryableConfirm && cause.pendingConfirm ? cause.pendingConfirm : null;
+        if (mounted.current) {
+          setHasPendingConfirm(Boolean(pendingConfirm.current));
+          if (!cause.retryableConfirm) setRecoveredNotice(false);
+        }
+      }
+      if (mounted.current) setError(errorMessage(cause));
+    } finally {
+      if (controller.current === abort) controller.current = null;
+      locked.current = false;
+      if (mounted.current) { setWorking(false); setTransferring(false); setPhase(''); }
+    }
   }
   function cancelTransfer() {
     controller.current?.abort();
@@ -87,7 +149,7 @@ export function CreateTicketScreen() {
           });
           confirmed.current = { uri: attachment.uri, version: session.version, media };
           pendingConfirm.current = null;
-          if (mounted.current) setHasPendingConfirm(false);
+          if (mounted.current) { setHasPendingConfirm(false); setRecoveredNotice(false); }
           mediaUrl = media.secureUrl;
         }
         if ((await tokenStore.snapshot()).version !== session.version) throw new Error('Phiên đăng nhập đã thay đổi.');
@@ -104,11 +166,17 @@ export function CreateTicketScreen() {
         confirmed.current = null;
         pendingConfirm.current = null;
         setHasPendingConfirm(false);
+        setRecoveredNotice(false);
+        setMediaNotice('');
+        void clearPendingMedia();
       }
     } catch (cause) {
       if (cause instanceof MediaTransferError) {
         pendingConfirm.current = cause.retryableConfirm && cause.pendingConfirm ? cause.pendingConfirm : null;
-        if (mounted.current) setHasPendingConfirm(Boolean(pendingConfirm.current));
+        if (mounted.current) {
+          setHasPendingConfirm(Boolean(pendingConfirm.current));
+          if (!cause.retryableConfirm) setRecoveredNotice(false);
+        }
       }
       if (mounted.current) setError(errorMessage(cause));
     } finally {
@@ -126,8 +194,10 @@ export function CreateTicketScreen() {
         ? 'Có sự cố tương tự trong 24 giờ. Phiếu vẫn được tiếp nhận và đã được đánh dấu để Ban quản lý kiểm tra.'
         : 'Bạn có thể theo dõi xử lý tại mục Theo dõi tiến độ.'}</Text>
       <Action title="Tạo phiếu khác" onPress={() => {
-        setReceipt(null); setTitle(''); setCategory(''); setDescription(''); setCommon(false); setError('');
-        setAttachment(null); confirmed.current = null; pendingConfirm.current = null; setHasPendingConfirm(false);
+        touchedAttachment.current = true;
+        setReceipt(null); setTitle(''); setCategory(''); setDescription(''); setCommon(false); setError(''); setMediaNotice('');
+        setAttachment(null); confirmed.current = null; pendingConfirm.current = null; setHasPendingConfirm(false); setRecoveredNotice(false);
+        void clearPendingMedia();
       }} />
     </View> : <>
       <Field label="Tiêu đề (không bắt buộc)" value={title} onChangeText={setTitle} maxLength={100} editable={!busy} />
@@ -145,10 +215,19 @@ export function CreateTicketScreen() {
           <Text style={s.muted}>{attachment.name} · {(attachment.bytes / 1024 / 1024).toFixed(2)} MB</Text>
           {attachment.kind === 'image' && <Image accessibilityLabel="Ảnh sự cố đã chọn" source={{ uri: attachment.uri }}
             style={{ width: '100%', height: 180 }} resizeMode="contain" />}
-          {hasPendingConfirm && !transferring && <Text style={s.muted}>Tệp đã lên lưu trữ; lần gửi lại tiếp theo sẽ chỉ xác nhận với máy chủ mà không tải lại tệp.</Text>}
+          {!!mediaNotice && <Text accessibilityLiveRegion="polite" style={s.muted}>{mediaNotice}</Text>}
+          {hasPendingConfirm && !transferring && <>
+            <Text style={s.muted}>{recoveredNotice
+              ? 'Đã khôi phục tệp đính kèm chưa xác nhận từ phiên trước. Bấm Xác nhận tệp đã tải hoặc gửi phiếu để hoàn tất mà không tải lại.'
+              : 'Tệp đã lên lưu trữ; lần gửi lại tiếp theo sẽ chỉ xác nhận với máy chủ mà không tải lại tệp.'}</Text>
+            <Action secondary title="Xác nhận tệp đã tải" disabled={busy} onPress={() => { void confirmRecoveredAttachment(); }} />
+          </>}
           {transferring && <Action secondary title="Hủy tải tệp" onPress={cancelTransfer} />}
           <Action secondary title="Bỏ tệp đính kèm" disabled={busy} onPress={() => {
-            setAttachment(null); confirmed.current = null; pendingConfirm.current = null; setHasPendingConfirm(false); setError('');
+            touchedAttachment.current = true;
+            setAttachment(null); confirmed.current = null; pendingConfirm.current = null;
+            setHasPendingConfirm(false); setRecoveredNotice(false); setMediaNotice(''); setError('');
+            void clearPendingMedia();
           }} />
         </>}
       </View>
