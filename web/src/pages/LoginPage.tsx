@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
@@ -7,9 +7,18 @@ import { setAuthSession, clearAuthSession, getRootRedirectPath, ApiEnvelope, Log
 export const LoginPage: React.FC = () => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,61 +91,80 @@ export const LoginPage: React.FC = () => {
       }
       navigate(targetPath);
     } catch (err: unknown) {
-      // 10. Xử lý đúng các mã lỗi 400 (validation), 401 (sai pass), 403 (chưa duyệt), 429 (rate-limit), 500 (máy chủ)
-      const errObj = err as { message?: string; data?: { message?: string }; raw?: { message?: string } };
+      if (!isMountedRef.current) return;
+      // 10. Xử lý đúng các mã lỗi 400 (validation), 401 (sai pass), 403 (chưa duyệt), 429 (rate-limit), 500/503 (máy chủ)
+      const errObj = err as { status?: number; message?: string; data?: { message?: string }; raw?: { message?: string } };
       const message =
-        errObj?.message ||
-        errObj?.data?.message ||
-        errObj?.raw?.message ||
-        (typeof err === 'string' ? err : 'Tài khoản hoặc mật khẩu không chính xác.');
+        errObj?.status === 503
+          ? 'Dịch vụ xác thực đang tạm gián đoạn (503). Vui lòng thử lại sau.'
+          : errObj?.message ||
+            errObj?.data?.message ||
+            errObj?.raw?.message ||
+            (typeof err === 'string' ? err : 'Tài khoản hoặc mật khẩu không chính xác.');
       setErrorMsg(message);
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
       <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 border">
-        <h2 className="text-2xl font-bold text-center text-slate-800 mb-6">
+        <h1 className="text-2xl font-bold text-center text-slate-800 mb-6">
           Đăng Nhập Cổng Quản Trị
-        </h2>
+        </h1>
         {errorMsg && (
-          <div className="mb-4 text-sm text-red-600 bg-red-50 p-3 rounded border border-red-200">
+          <div role="alert" className="mb-4 text-sm text-red-600 bg-red-50 p-3 rounded border border-red-200">
             {errorMsg}
           </div>
         )}
         <form onSubmit={handleLogin} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
+            <label htmlFor="login-username" className="block text-sm font-medium text-slate-700 mb-1">
               Tài khoản / Email / Số điện thoại
             </label>
             <input
+              id="login-username"
               type="text"
               required
-              className="w-full border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
+              autoComplete="username"
+              className="w-full min-h-[44px] border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Nhập tên đăng nhập, email hoặc SĐT"
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
+            <label htmlFor="login-password" className="block text-sm font-medium text-slate-700 mb-1">
               Mật khẩu
             </label>
-            <input
-              type="password"
-              required
-              className="w-full border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Nhập mật khẩu"
-            />
+            <div className="relative">
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                required
+                autoComplete="current-password"
+                className="w-full min-h-[44px] border rounded-lg pl-3 pr-20 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Nhập mật khẩu"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                className="absolute inset-y-0 right-0 px-3 text-xs font-semibold text-slate-600 hover:text-indigo-600"
+              >
+                {showPassword ? 'Ẩn' : 'Hiện'}
+              </button>
+            </div>
           </div>
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 rounded-lg transition disabled:bg-indigo-400"
+            className="w-full min-h-[44px] bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 rounded-lg transition disabled:bg-indigo-400"
           >
             {loading ? 'Đang xác thực...' : 'Đăng Nhập'}
           </button>

@@ -135,34 +135,57 @@ export function verifyIntentToken(token: string): UploadIntentPayload {
 }
 
 /**
- * 1. CẤP CHỮ KÝ TẢI LÊN TRỰC TIẾP (DIRECT SIGNED UPLOAD)
+ * Kiểm tra quyền hạn hiện tại theo Purpose, vai trò principal và trạng thái Ticket trong CSDL.
+ * Dùng chung cho cả createUploadSignature và confirmUploadedAsset để mọi thay đổi quyền sau
+ * thời điểm ký intent có hiệu lực ngay tại bước confirm.
  */
-export async function createUploadSignature(
+async function validateMediaPermission(
   currentUser: { id: number; role: Role; roomId?: number | null },
-  input: SignatureRequestInput
-): Promise<SignatureResponseData> {
-  const { purpose, resourceType, ticketId } = input;
+  params: { purpose: MediaPurpose; ticketId?: number },
+  options?: { revalidatingConfirm?: boolean }
+): Promise<void> {
+  const { purpose, ticketId } = params;
 
-  // 1. Kiểm tra quyền hạn theo Purpose (RBAC Whitelist)
+  // 1. Kiểm tra quyền hạn theo Purpose (RBAC Whitelist dựa trên vai trò hiện tại của principal)
   const allowedRoles = PURPOSE_ROLE_PERMISSIONS[purpose];
   if (!allowedRoles || !allowedRoles.includes(currentUser.role)) {
     throw new Error(
-      `FORBIDDEN_PURPOSE: Vai trò [${currentUser.role}] không có quyền yêu cầu tải lên cho mục đích [${purpose}]. Các vai trò được phép: [${allowedRoles.join(', ')}].`
+      `FORBIDDEN_PURPOSE: Vai trò [${currentUser.role}] không có quyền ${
+        options?.revalidatingConfirm ? 'xác nhận' : 'yêu cầu'
+      } tải lên cho mục đích [${purpose}]. Các vai trò được phép: [${(allowedRoles || []).join(', ')}].`
     );
   }
 
   // 2. Kiểm tra ràng buộc nghiệp vụ khi gắn với Ticket cụ thể
   if (ticketId) {
-    const ticket = await prisma.ticket.findUnique({
-      where: { id: ticketId },
-      select: {
-        id: true,
-        residentId: true,
-        roomId: true,
-        technicianId: true,
-        status: true,
-      },
-    });
+    let ticket: {
+      id: number;
+      residentId: number;
+      roomId: number | null;
+      technicianId: number | null;
+      status: TicketStatus;
+    } | null;
+
+    try {
+      ticket = await prisma.ticket.findUnique({
+        where: { id: ticketId },
+        select: {
+          id: true,
+          residentId: true,
+          roomId: true,
+          technicianId: true,
+          status: true,
+        },
+      });
+    } catch (dbErr: any) {
+      console.error(
+        '[Media Permission DB Verification Error]:',
+        sanitizeForLog(String(dbErr?.message || 'Database verification failed'))
+      );
+      throw new Error(
+        'MEDIA_PERMISSION_DB_ERROR: Không thể xác minh quyền truy cập phiếu sự cố với cơ sở dữ liệu.'
+      );
+    }
 
     if (!ticket) {
       throw new Error(`NOT_FOUND_TICKET: Không tìm thấy phiếu sự cố #${ticketId} trong hệ thống.`);
@@ -170,20 +193,45 @@ export async function createUploadSignature(
 
     if (purpose === 'tickets') {
       if (currentUser.role === Role.RESIDENT) {
-        // Cư dân chỉ được tải ảnh cho phiếu của chính mình hoặc cùng căn hộ
-        const isOwner = ticket.residentId === currentUser.id;
-        const isRoomResident = !!(ticket.roomId && currentUser.roomId && ticket.roomId === currentUser.roomId);
-        if (!isOwner && !isRoomResident) {
-          throw new Error('FORBIDDEN_TICKET_ACCESS: Bạn không có quyền tải ảnh sự cố cho phiếu của căn hộ khác.');
+        // Cư dân chỉ được tải/xác nhận ảnh cho phiếu của chính mình hoặc cùng căn hộ hiện tại
+        const isCreator = ticket.residentId === currentUser.id;
+        const isSameRoom = !!(
+          ticket.roomId &&
+          currentUser.roomId &&
+          ticket.roomId === currentUser.roomId
+        );
+        const roomStillValid =
+          ticket.roomId === null
+            ? isCreator
+            : isSameRoom || (isCreator && currentUser.roomId === undefined);
+
+        if ((!isCreator && !isSameRoom) || !roomStillValid) {
+          throw new Error(
+            'FORBIDDEN_TICKET_ACCESS: Bạn không có quyền tải ảnh sự cố cho phiếu của căn hộ khác.'
+          );
+        }
+
+        if (ticket.status === TicketStatus.CLOSED) {
+          throw new Error(
+            `INVALID_TICKET_STATUS: Không thể tải hoặc xác nhận ảnh sự cố cho phiếu đã đóng (${ticket.status}).`
+          );
         }
       } else if (currentUser.role === Role.TECHNICIAN) {
-        throw new Error('FORBIDDEN_TECH_PURPOSE: Thợ kỹ thuật không được tải ảnh báo hỏng sự cố. Vui lòng sử dụng mục đích materials.');
+        throw new Error(
+          'FORBIDDEN_TECH_PURPOSE: Thợ kỹ thuật không được tải ảnh báo hỏng sự cố. Vui lòng sử dụng mục đích materials.'
+        );
+      } else if (ticket.status === TicketStatus.CLOSED) {
+        throw new Error(
+          `INVALID_TICKET_STATUS: Không thể tải hoặc xác nhận ảnh sự cố cho phiếu đã đóng (${ticket.status}).`
+        );
       }
     } else if (purpose === 'materials') {
       if (currentUser.role === Role.TECHNICIAN) {
-        // Thợ kỹ thuật bắt buộc phải là người được phân công phụ trách phiếu này
+        // Thợ kỹ thuật bắt buộc phải là người được phân công phụ trách phiếu này hiện tại
         if (ticket.technicianId !== currentUser.id) {
-          throw new Error('FORBIDDEN_TECH_TICKET: Bạn không được chỉ định phụ trách phiếu sự cố này nên không thể tải ảnh vật tư/nghiệm thu.');
+          throw new Error(
+            'FORBIDDEN_TECH_TICKET: Bạn không được chỉ định phụ trách phiếu sự cố này nên không thể tải ảnh vật tư/nghiệm thu.'
+          );
         }
         // Phiếu phải đang sửa hoặc vừa sửa xong
         if (ticket.status !== TicketStatus.IN_PROGRESS && ticket.status !== TicketStatus.COMPLETED) {
@@ -192,15 +240,36 @@ export async function createUploadSignature(
           );
         }
       } else if (currentUser.role === Role.RESIDENT) {
-        throw new Error('FORBIDDEN_RESIDENT_MATERIALS: Cư dân không có quyền tải ảnh kê khai vật tư kỹ thuật.');
+        throw new Error(
+          'FORBIDDEN_RESIDENT_MATERIALS: Cư dân không có quyền tải ảnh kê khai vật tư kỹ thuật.'
+        );
+      } else if (ticket.status === TicketStatus.CLOSED) {
+        throw new Error(
+          `INVALID_TICKET_STATUS: Không thể tải ảnh vật tư/nghiệm thu cho phiếu đã đóng (${ticket.status}).`
+        );
       }
     }
   } else {
     // Nếu purpose là materials mà không có ticketId thì từ chối vì vật tư bắt buộc phải gắn với phiếu
     if (purpose === 'materials') {
-      throw new Error('MISSING_TICKET_ID: Ảnh vật tư kỹ thuật (materials) bắt buộc phải chỉ định mã phiếu sự cố (ticketId).');
+      throw new Error(
+        'MISSING_TICKET_ID: Ảnh vật tư kỹ thuật (materials) bắt buộc phải chỉ định mã phiếu sự cố (ticketId).'
+      );
     }
   }
+}
+
+/**
+ * 1. CẤP CHỮ KÝ TẢI LÊN TRỰC TIẾP (DIRECT SIGNED UPLOAD)
+ */
+export async function createUploadSignature(
+  currentUser: { id: number; role: Role; roomId?: number | null },
+  input: SignatureRequestInput
+): Promise<SignatureResponseData> {
+  const { purpose, resourceType, ticketId } = input;
+
+  // 1-2. Kiểm tra quyền hạn RBAC theo purpose & Ticket từ CSDL
+  await validateMediaPermission(currentUser, { purpose, ticketId });
 
   // 3. Chuẩn bị cấu hình Cloudinary (Yêu cầu biến môi trường khi chạy thực tế)
   const config = requireCloudinaryConfig();
@@ -281,7 +350,7 @@ export async function createUploadSignature(
  * 2. XÁC NHẬN VÀ KIỂM DUYỆT TÀI SẢN ĐÃ TẢI LÊN (CONFIRM UPLOADED ASSET)
  */
 export async function confirmUploadedAsset(
-  currentUser: { id: number; role: Role },
+  currentUser: { id: number; role: Role; roomId?: number | null },
   input: ConfirmRequestInput
 ): Promise<ConfirmedAssetData> {
   const { publicId, intentToken, resourceType } = input;
@@ -293,13 +362,26 @@ export async function confirmUploadedAsset(
     throw new Error('FORBIDDEN_OWNERSHIP: Bạn không có quyền xác nhận tài sản do người dùng khác yêu cầu tải lên.');
   }
 
-  if (intent.publicId !== publicId) {
+  const expectedFullPublicId =
+    intent.folder && !intent.publicId.startsWith(`${intent.folder}/`)
+      ? `${intent.folder}/${intent.publicId}`
+      : intent.publicId;
+
+  if (publicId !== intent.publicId && publicId !== expectedFullPublicId) {
     throw new Error('MISMATCHED_PUBLIC_ID: publicId được yêu cầu xác nhận không khớp với thông tin cấp phép của Intent Token.');
   }
 
   if (intent.resourceType !== resourceType) {
     throw new Error('MISMATCHED_RESOURCE_TYPE: resourceType không khớp với thông tin đã đăng ký trong phiên tải lên.');
   }
+
+  // 1B. Revalidate quyền hạn hiện tại đối với purpose và Ticket từ principal + CSDL
+  // Mọi thay đổi về role, gán thợ, đổi phòng hoặc trạng thái phiếu sau thời điểm ký intent phải có hiệu lực ngay
+  await validateMediaPermission(
+    currentUser,
+    { purpose: intent.purpose, ticketId: intent.ticketId },
+    { revalidatingConfirm: true }
+  );
 
   // 2. Khởi tạo Cloudinary Client để truy vấn Admin API
   const cloudinary = initCloudinaryClient();

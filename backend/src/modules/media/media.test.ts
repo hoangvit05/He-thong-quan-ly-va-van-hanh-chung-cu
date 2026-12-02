@@ -340,10 +340,24 @@ async function runMediaUnitTests() {
       exp: now + 900,
     });
 
-    // Mock cloudinary.api.resource & cloudinary.uploader.destroy & prisma.mediaAsset
+    // Mock cloudinary.api.resource & cloudinary.uploader.destroy & prisma.mediaAsset & prisma.ticket
     let destroyedPublicId: string | null = null;
     const origApiResource = cloudinary.api.resource;
     const origUploaderDestroy = cloudinary.uploader.destroy;
+    const origSection6TicketFind = prisma.ticket.findUnique;
+
+    (prisma.ticket as any).findUnique = async ({ where }: any) => {
+      if (where.id === 1) {
+        return {
+          id: 1,
+          residentId: 101,
+          roomId: 1,
+          technicianId: 801,
+          status: TicketStatus.IN_PROGRESS,
+        };
+      }
+      return null;
+    };
 
     (prisma as any).mediaAsset = {
       findUnique: async () => null,
@@ -499,9 +513,300 @@ async function runMediaUnitTests() {
     check(!confirmedAssetsStore.has('tickets_u101_sample_asset'), 'FAIL-CLOSED: Không ghi confirmedAssetsStore khi lưu CSDL thất bại');
     if (prevFallbackFlag) process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK = prevFallbackFlag;
 
-    // Khôi phục Cloudinary API gốc
+    // Khôi phục Cloudinary API & Ticket mock gốc
     cloudinary.api.resource = origApiResource;
     cloudinary.uploader.destroy = origUploaderDestroy;
+    (prisma.ticket as any).findUnique = origSection6TicketFind;
+  }
+
+  // -------------------------------------------------------------------
+  // NHÓM 6B: REVALIDATE UPLOAD INTENT & QUYỀN TẠI BƯỚC /confirm
+  // -------------------------------------------------------------------
+  console.log('\n6B. Kiểm thử Revalidation Quyền & Trạng thái Khi Confirm Upload Intent:');
+  {
+    const origApiResource = cloudinary.api.resource;
+    const origTicketFind = prisma.ticket.findUnique;
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevFallbackFlag = process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
+
+    let liveTicketState: {
+      id: number;
+      residentId: number;
+      roomId: number | null;
+      technicianId: number | null;
+      status: TicketStatus;
+    } | null = {
+      id: 10,
+      residentId: 101,
+      roomId: 1,
+      technicianId: 801,
+      status: TicketStatus.IN_PROGRESS,
+    };
+
+    let upsertCalledCount = 0;
+    (prisma.ticket as any).findUnique = async ({ where }: any) =>
+      where?.id === 10 ? liveTicketState : null;
+
+    (prisma as any).mediaAsset = {
+      findUnique: async () => null,
+      upsert: async (args: any) => {
+        upsertCalledCount++;
+        return { id: upsertCalledCount, ...args.create };
+      },
+      findFirst: async () => null,
+    };
+
+    (cloudinary.api as any).resource = async (publicId: string) => ({
+      public_id: publicId,
+      secure_url: `https://res.cloudinary.com/apartment_cloud_test/image/authenticated/${publicId}.png`,
+      bytes: 2048,
+      format: 'png',
+    });
+
+    try {
+      const now = Math.floor(Date.now() / 1000);
+
+      // 6B.1: BQL lấy intent announcements, sau đó bị đổi role thành RESIDENT -> confirm bị từ chối
+      const bqlAnnSig = await createUploadSignature(
+        { id: 900, role: Role.BQL },
+        { purpose: 'announcements', resourceType: 'image' }
+      );
+      const bqlFullPublicId = `${bqlAnnSig.folder}/${bqlAnnSig.publicId}`;
+      confirmedAssetsStore.delete(bqlFullPublicId);
+      upsertCalledCount = 0;
+      let roleDemotedRejected = false;
+      try {
+        await confirmUploadedAsset(
+          { id: 900, role: Role.RESIDENT },
+          { publicId: bqlFullPublicId, intentToken: bqlAnnSig.intentToken, resourceType: 'image' }
+        );
+      } catch (err: any) {
+        roleDemotedRejected = err.message.includes('FORBIDDEN_PURPOSE');
+      }
+      check(
+        roleDemotedRejected === true && upsertCalledCount === 0 && !confirmedAssetsStore.has(bqlFullPublicId),
+        'REVALIDATION: BQL mất quyền announcements sau khi đổi sang RESIDENT -> /confirm từ chối và không lưu DB/store'
+      );
+
+      // Chặn trường hợp tráo folder dù cùng suffix publicId
+      let fakeFolderRejected = false;
+      try {
+        await confirmUploadedAsset(
+          { id: 900, role: Role.BQL },
+          {
+            publicId: `apartment/wrong_folder/${bqlAnnSig.publicId}`,
+            intentToken: bqlAnnSig.intentToken,
+            resourceType: 'image',
+          }
+        );
+      } catch (err: any) {
+        fakeFolderRejected = err.message.includes('MISMATCHED_PUBLIC_ID');
+      }
+      check(fakeFolderRejected === true, 'Chặn xác nhận sai folder dù giữ nguyên suffix publicId');
+
+      // 6B.2: TECHNICIAN lấy intent materials khi đang được assign, sau đó bị gỡ phân công -> từ chối
+      const techMatSig = await createUploadSignature(
+        { id: 801, role: Role.TECHNICIAN },
+        { purpose: 'materials', resourceType: 'image', ticketId: 10 }
+      );
+      const techFullPublicId = `${techMatSig.folder}/${techMatSig.publicId}`;
+      confirmedAssetsStore.delete(techFullPublicId);
+      upsertCalledCount = 0;
+      liveTicketState = {
+        id: 10,
+        residentId: 101,
+        roomId: 1,
+        technicianId: 802, // Đã điều chuyển sang thợ khác
+        status: TicketStatus.IN_PROGRESS,
+      };
+      let unassignedTechRejected = false;
+      try {
+        await confirmUploadedAsset(
+          { id: 801, role: Role.TECHNICIAN },
+          { publicId: techFullPublicId, intentToken: techMatSig.intentToken, resourceType: 'image' }
+        );
+      } catch (err: any) {
+        unassignedTechRejected = err.message.includes('FORBIDDEN_TECH_TICKET');
+      }
+      check(
+        unassignedTechRejected === true && upsertCalledCount === 0 && !confirmedAssetsStore.has(techFullPublicId),
+        'REVALIDATION: Thợ bị gỡ phân công trước khi confirm -> /confirm từ chối và không lưu MediaAsset'
+      );
+
+      // 6B.3: Ticket chuyển sang trạng thái CLOSED (không còn cho phép upload) -> confirm bị từ chối
+      liveTicketState = {
+        id: 10,
+        residentId: 101,
+        roomId: 1,
+        technicianId: 801,
+        status: TicketStatus.CLOSED,
+      };
+      let closedStatusRejected = false;
+      try {
+        await confirmUploadedAsset(
+          { id: 801, role: Role.TECHNICIAN },
+          { publicId: techFullPublicId, intentToken: techMatSig.intentToken, resourceType: 'image' }
+        );
+      } catch (err: any) {
+        closedStatusRejected = err.message.includes('INVALID_TICKET_STATUS');
+      }
+      check(
+        closedStatusRejected === true && upsertCalledCount === 0 && !confirmedAssetsStore.has(techFullPublicId),
+        'REVALIDATION: Ticket chuyển sang CLOSED -> /confirm materials bị từ chối và không lưu MediaAsset'
+      );
+
+      // Khôi phục ticket đang mở cho kiểm thử resident + luồng hợp lệ
+      liveTicketState = {
+        id: 10,
+        residentId: 101,
+        roomId: 1,
+        technicianId: 801,
+        status: TicketStatus.IN_PROGRESS,
+      };
+
+      // 6B.4: Resident chuyển phòng khiến quan hệ ticket không còn hợp lệ -> confirm bị từ chối
+      const residentSig = await createUploadSignature(
+        { id: 102, role: Role.RESIDENT, roomId: 1 }, // Đồng cư dân phòng 1
+        { purpose: 'tickets', resourceType: 'image', ticketId: 10 }
+      );
+      const residentFullPublicId = `${residentSig.folder}/${residentSig.publicId}`;
+      let movedCoResidentRejected = false;
+      try {
+        await confirmUploadedAsset(
+          { id: 102, role: Role.RESIDENT, roomId: 2 }, // Đã chuyển sang phòng 2
+          { publicId: residentFullPublicId, intentToken: residentSig.intentToken, resourceType: 'image' }
+        );
+      } catch (err: any) {
+        movedCoResidentRejected = err.message.includes('FORBIDDEN_TICKET_ACCESS');
+      }
+      check(
+        movedCoResidentRejected === true && upsertCalledCount === 0,
+        'REVALIDATION: Đồng cư dân chuyển sang phòng khác -> /confirm tickets bị từ chối'
+      );
+
+      // Cũng chặn nếu chính người tạo ticket ban đầu đã chuyển sang phòng khác (khác ticket.roomId)
+      const creatorIntentToken = generateIntentToken({
+        userId: 101,
+        userRole: Role.RESIDENT,
+        purpose: 'tickets',
+        ticketId: 10,
+        publicId: 'tickets_u101_room_moved',
+        folder: 'apartment/tickets/ticket_10',
+        resourceType: 'image',
+        deliveryType: 'authenticated',
+        allowedFormats: ['jpg', 'png'],
+        maxBytes: 5 * 1024 * 1024,
+        timestamp: now,
+        exp: now + 900,
+      });
+      let movedCreatorRejected = false;
+      try {
+        await confirmUploadedAsset(
+          { id: 101, role: Role.RESIDENT, roomId: 2 },
+          {
+            publicId: 'apartment/tickets/ticket_10/tickets_u101_room_moved',
+            intentToken: creatorIntentToken,
+            resourceType: 'image',
+          }
+        );
+      } catch (err: any) {
+        movedCreatorRejected = err.message.includes('FORBIDDEN_TICKET_ACCESS');
+      }
+      check(
+        movedCreatorRejected === true && upsertCalledCount === 0,
+        'REVALIDATION: Chủ phiếu đã chuyển phòng khác với căn hộ trên phiếu -> /confirm tickets bị từ chối'
+      );
+
+      // 6B.5: User vẫn có quyền hợp lệ (TECHNICIAN, BQL, ADMIN) -> confirm tiếp tục hoạt động với cả folder/publicId
+      const techOkConfirmed = await confirmUploadedAsset(
+        { id: 801, role: Role.TECHNICIAN },
+        { publicId: techFullPublicId, intentToken: techMatSig.intentToken, resourceType: 'image' }
+      );
+      check(
+        techOkConfirmed.publicId === techFullPublicId && upsertCalledCount === 1,
+        'REVALIDATION: Thợ vẫn được gán và phiếu đang IN_PROGRESS -> confirm folder/publicId thành công'
+      );
+
+      const bqlTicketSig = await createUploadSignature(
+        { id: 900, role: Role.BQL },
+        { purpose: 'tickets', resourceType: 'image', ticketId: 10 }
+      );
+      const bqlTicketConfirmed = await confirmUploadedAsset(
+        { id: 900, role: Role.BQL },
+        {
+          publicId: `${bqlTicketSig.folder}/${bqlTicketSig.publicId}`,
+          intentToken: bqlTicketSig.intentToken,
+          resourceType: 'image',
+        }
+      );
+      check(
+        bqlTicketConfirmed.purpose === 'tickets' && upsertCalledCount === 2,
+        'REVALIDATION: Luồng BQL tải và xác nhận ảnh tickets vẫn hoạt động bình thường'
+      );
+
+      const adminMatSig = await createUploadSignature(
+        { id: 901, role: Role.ADMIN },
+        { purpose: 'materials', resourceType: 'image', ticketId: 10 }
+      );
+      const adminMatConfirmed = await confirmUploadedAsset(
+        { id: 901, role: Role.ADMIN },
+        {
+          publicId: `${adminMatSig.folder}/${adminMatSig.publicId}`,
+          intentToken: adminMatSig.intentToken,
+          resourceType: 'image',
+        }
+      );
+      check(
+        adminMatConfirmed.purpose === 'materials' && upsertCalledCount === 3,
+        'REVALIDATION: Luồng ADMIN tải và xác nhận ảnh materials vẫn hoạt động bình thường'
+      );
+
+      // 6B.6: DB lỗi khi revalidate -> Production Fail-Closed, không persist MediaAsset
+      process.env.NODE_ENV = 'production';
+      delete process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
+      (prisma.ticket as any).findUnique = async () => {
+        throw new Error('ECONNREFUSED postgresql://secret:pass@db:5432/prod');
+      };
+      const prodDbOutagePublicId = 'apartment/materials/ticket_10/materials_u801_db_outage';
+      confirmedAssetsStore.delete(prodDbOutagePublicId);
+      const prodDbOutageToken = generateIntentToken({
+        userId: 801,
+        userRole: Role.TECHNICIAN,
+        purpose: 'materials',
+        ticketId: 10,
+        publicId: 'materials_u801_db_outage',
+        folder: 'apartment/materials/ticket_10',
+        resourceType: 'image',
+        deliveryType: 'authenticated',
+        allowedFormats: ['png'],
+        maxBytes: 5 * 1024 * 1024,
+        timestamp: now,
+        exp: now + 900,
+      });
+      const prevUpsertCount = upsertCalledCount;
+      let dbErrorCaught = false;
+      try {
+        await confirmUploadedAsset(
+          { id: 801, role: Role.TECHNICIAN },
+          { publicId: prodDbOutagePublicId, intentToken: prodDbOutageToken, resourceType: 'image' }
+        );
+      } catch (err: any) {
+        dbErrorCaught = err.message.includes('MEDIA_PERMISSION_DB_ERROR');
+      }
+      check(
+        dbErrorCaught === true &&
+          upsertCalledCount === prevUpsertCount &&
+          !confirmedAssetsStore.has(prodDbOutagePublicId),
+        'FAIL-CLOSED: Lỗi CSDL khi revalidate quyền ở Production -> từ chối ngay và không persist MediaAsset'
+      );
+    } finally {
+      cloudinary.api.resource = origApiResource;
+      (prisma.ticket as any).findUnique = origTicketFind;
+      if (prevNodeEnv !== undefined) process.env.NODE_ENV = prevNodeEnv;
+      else delete process.env.NODE_ENV;
+      if (prevFallbackFlag !== undefined) process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK = prevFallbackFlag;
+      else delete process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
+    }
   }
 
   // -------------------------------------------------------------------

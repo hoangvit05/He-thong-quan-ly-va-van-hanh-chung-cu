@@ -50,6 +50,7 @@ interface RecentAnnouncement {
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const user = getStoredUser();
+  const isBql = user?.role === 'BQL';
   const isMountedRef = useRef<boolean>(true);
   const fetchSeqRef = useRef<number>(0);
 
@@ -137,6 +138,31 @@ export const DashboardPage: React.FC = () => {
         return [];
       };
 
+      const allSettledResults = [
+        roomsTotalRes,
+        roomsOccupiedRes,
+        roomsVacantRes,
+        residentsApprovedRes,
+        residentsPendingRes,
+        ticketsTotalRes,
+        ticketsPendingRes,
+        ticketsInProgressRes,
+        invoicesTotalRes,
+        invoicesUnpaidRes,
+        feedbackPendingRes,
+        urgentTicketsRes,
+        urgentFeedbackRes,
+        recentNoticesRes,
+      ];
+      const rejectedResults = allSettledResults.filter((r) => r.status === 'rejected');
+      if (rejectedResults.length === allSettledResults.length) {
+        setErrorMsg('Không thể tải dữ liệu bảng điều khiển từ máy chủ. Vui lòng thử lại.');
+      } else if (rejectedResults.length > 0) {
+        setErrorMsg(
+          `Một phần dữ liệu thống kê không thể tải về (${rejectedResults.length}/${allSettledResults.length} truy vấn thất bại).`
+        );
+      }
+
       const totalRooms = getTotal(roomsTotalRes);
       const occupiedRooms = getTotal(roomsOccupiedRes);
 
@@ -215,12 +241,12 @@ export const DashboardPage: React.FC = () => {
 
       {/* 2. Thẻ KPI Tổng Quan 4 Khối Trọng Tâm */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
+          <StatCard
           title="Tỷ lệ lấp đầy căn hộ"
           value={`${occupancyRate}%`}
           subtitle={`${stats.roomsOccupied} / ${stats.roomsTotal} căn đang ở`}
           colorScheme="indigo"
-          onClick={() => navigate('/residents')}
+          onClick={isBql ? () => navigate('/residents') : undefined}
           badge={
             <Badge variant="primary" dot>
               {stats.roomsVacant} phòng trống
@@ -243,7 +269,7 @@ export const DashboardPage: React.FC = () => {
           value={stats.residentsPending}
           subtitle={`Đã duyệt: ${stats.residentsApproved} cư dân`}
           colorScheme={stats.residentsPending > 0 ? 'amber' : 'emerald'}
-          onClick={() => navigate('/residents')}
+          onClick={isBql ? () => navigate('/residents') : undefined}
           badge={
             stats.residentsPending > 0 ? (
               <Badge variant="warning" dot>
@@ -270,7 +296,7 @@ export const DashboardPage: React.FC = () => {
           value={stats.ticketsPending}
           subtitle={`Đang xử lý: ${stats.ticketsInProgress} phiếu`}
           colorScheme={stats.ticketsPending > 0 ? 'rose' : 'emerald'}
-          onClick={() => navigate('/tickets/dispatch')}
+          onClick={isBql ? () => navigate('/tickets/dispatch') : undefined}
           badge={
             stats.ticketsPending > 0 ? (
               <Badge variant="danger" dot>
@@ -297,7 +323,7 @@ export const DashboardPage: React.FC = () => {
           value={stats.invoicesUnpaid}
           subtitle={`Tổng số hóa đơn: ${stats.invoicesTotal}`}
           colorScheme={stats.invoicesUnpaid > 0 ? 'amber' : 'slate'}
-          onClick={() => navigate('/billing')}
+          onClick={isBql ? () => navigate('/billing') : undefined}
           badge={
             stats.invoicesUnpaid > 0 ? (
               <Badge variant="warning">Chưa nộp</Badge>
@@ -322,30 +348,41 @@ export const DashboardPage: React.FC = () => {
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-sm uppercase tracking-wider text-slate-500 font-bold">
-            Thao tác nhanh cho Ban Quản Lý
+            {isBql ? 'Thao tác nhanh cho Ban Quản Lý' : 'Lối tắt điều hướng theo vai trò'}
           </CardTitle>
         </CardHeader>
         <CardContent className="pt-0">
-          <div className="flex flex-wrap items-center gap-3">
-            <Button variant="secondary" size="md" onClick={() => navigate('/residents')}>
-              🏢 Quản lý Căn hộ
-            </Button>
-            <Button variant="secondary" size="md" onClick={() => navigate('/residents')}>
-              👤 Duyệt Cư dân mới
-            </Button>
-            <Button variant="secondary" size="md" onClick={() => navigate('/tickets/dispatch')}>
-              🔧 Bảng điều phối sự cố
-            </Button>
-            <Button variant="secondary" size="md" onClick={() => navigate('/billing')}>
-              💳 Lập hóa đơn & Biểu phí
-            </Button>
-            <Button variant="secondary" size="md" onClick={() => navigate('/announcements')}>
-              📢 Phát thông báo tòa nhà
-            </Button>
-            <Button variant="secondary" size="md" onClick={() => navigate('/feedback')}>
-              📬 Hòm thư góp ý ({stats.feedbackPending} chờ xử lý)
-            </Button>
-          </div>
+          {isBql ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="secondary" size="md" onClick={() => navigate('/residents')}>
+                🏢 Quản lý Căn hộ
+              </Button>
+              <Button variant="secondary" size="md" onClick={() => navigate('/residents')}>
+                👤 Duyệt Cư dân mới
+              </Button>
+              <Button variant="secondary" size="md" onClick={() => navigate('/tickets/dispatch')}>
+                🔧 Bảng điều phối sự cố
+              </Button>
+              <Button variant="secondary" size="md" onClick={() => navigate('/billing')}>
+                💳 Lập hóa đơn & Biểu phí
+              </Button>
+              <Button variant="secondary" size="md" onClick={() => navigate('/announcements')}>
+                📢 Phát thông báo tòa nhà
+              </Button>
+              <Button variant="secondary" size="md" onClick={() => navigate('/feedback')}>
+                📬 Hòm thư góp ý ({stats.feedbackPending} chờ xử lý)
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-slate-600 m-0">
+                Tài khoản Quản trị viên (ADMIN) có thể xem tổng quan số liệu tại đây và thao tác quản trị nhân sự tại phân hệ Tài khoản.
+              </p>
+              <Button variant="primary" size="md" onClick={() => navigate('/admin/accounts')}>
+                👤 Quản lý tài khoản nhân sự
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -358,14 +395,16 @@ export const DashboardPage: React.FC = () => {
               <CardTitle>Sự cố cần gán Thợ gấp</CardTitle>
               <p className="text-xs text-slate-500">Các phiếu báo hỏng mới gửi đang ở trạng thái PENDING</p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate('/tickets/dispatch')}
-              className="shrink-0"
-            >
-              Xem tất cả
-            </Button>
+            {isBql && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate('/tickets/dispatch')}
+                className="shrink-0"
+              >
+                Xem tất cả
+              </Button>
+            )}
           </CardHeader>
           <CardContent className="p-0">
             {loading ? (
@@ -390,14 +429,16 @@ export const DashboardPage: React.FC = () => {
                         Gửi lúc: {new Date(t.createdAt).toLocaleString('vi-VN')}
                       </span>
                     </div>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => navigate('/tickets/dispatch')}
-                      className="shrink-0"
-                    >
-                      Gán việc
-                    </Button>
+                    {isBql && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => navigate('/tickets/dispatch')}
+                        className="shrink-0"
+                      >
+                        Gán việc
+                      </Button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -412,9 +453,11 @@ export const DashboardPage: React.FC = () => {
               <CardTitle>Ý kiến cư dân chờ phản hồi</CardTitle>
               <p className="text-xs text-slate-500">Các góp ý, phản ánh chưa được BQL đánh dấu giải quyết</p>
             </div>
-            <Button variant="outline" size="sm" onClick={() => navigate('/feedback')} className="shrink-0">
-              Xem hòm thư
-            </Button>
+            {isBql && (
+              <Button variant="outline" size="sm" onClick={() => navigate('/feedback')} className="shrink-0">
+                Xem hòm thư
+              </Button>
+            )}
           </CardHeader>
           <CardContent className="p-0">
             {loading ? (
@@ -439,14 +482,16 @@ export const DashboardPage: React.FC = () => {
                       <h4 className="text-sm font-bold text-slate-900 line-clamp-1">{f.title}</h4>
                       <p className="text-xs text-slate-600 line-clamp-1">{f.content}</p>
                     </div>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => navigate('/feedback')}
-                      className="shrink-0"
-                    >
-                      Trả lời
-                    </Button>
+                    {isBql && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => navigate('/feedback')}
+                        className="shrink-0"
+                      >
+                        Trả lời
+                      </Button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -462,9 +507,11 @@ export const DashboardPage: React.FC = () => {
             <CardTitle>Thông báo tòa nhà gần đây</CardTitle>
             <p className="text-xs text-slate-500">Các thông báo mới phát hành tới cư dân</p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => navigate('/announcements')}>
-            Tạo thông báo mới
-          </Button>
+          {isBql && (
+            <Button variant="outline" size="sm" onClick={() => navigate('/announcements')}>
+              Tạo thông báo mới
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="p-0">
           {recentNotices.length === 0 ? (
@@ -487,9 +534,11 @@ export const DashboardPage: React.FC = () => {
                     <h4 className="text-sm font-bold text-slate-900">{n.title}</h4>
                     <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">{n.content}</p>
                   </div>
-                  <Button variant="ghost" size="sm" onClick={() => navigate('/announcements')}>
-                    Chi tiết
-                  </Button>
+                  {isBql && (
+                    <Button variant="ghost" size="sm" onClick={() => navigate('/announcements')}>
+                      Chi tiết
+                    </Button>
+                  )}
                 </div>
               ))}
             </div>

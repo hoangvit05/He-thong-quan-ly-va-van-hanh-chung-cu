@@ -15,6 +15,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { ApiEnvelope } from '../utils/auth';
+import { fetchAllPaginatedItems } from '../utils/apiPagination';
 import {
   Button,
   Card,
@@ -27,6 +28,7 @@ import {
   LoadingSpinner,
   EmptyState,
   AlertBanner,
+  SecureMediaViewer,
 } from '../components/common';
 
 // -------------------------------------------------------------------------
@@ -62,6 +64,7 @@ export interface TicketItem {
   category: string;
   description: string;
   mediaUrl?: string | null;
+  completedMediaUrl?: string | null;
   status: TicketStatusType;
   roomId?: number | null;
   residentId: number;
@@ -221,22 +224,18 @@ export const TicketDispatchPage: React.FC = () => {
   };
 
   // -----------------------------------------------------------------------
-  // API: NẠP DANH SÁCH CĂN HỘ PHỤC VỤ DROPDOWN BỘ LỌC
+  // API: NẠP DANH SÁCH CĂN HỘ PHỤC VỤ DROPDOWN BỘ LỌC (limit <= 100)
   // -----------------------------------------------------------------------
   const fetchRoomsForFilter = useCallback(async () => {
     const seq = ++roomsOptionsSeqRef.current;
     try {
-      const res = (await axiosClient.get(
-        `${API_ENDPOINTS.ROOMS.LIST}?page=1&limit=200`
-      )) as unknown as ApiEnvelope<RoomOption[]>;
+      const rooms = await fetchAllPaginatedItems<RoomOption>(API_ENDPOINTS.ROOMS.LIST);
 
       if (seq !== roomsOptionsSeqRef.current || !isMountedRef.current) {
         return;
       }
 
-      if (res && Array.isArray(res.data)) {
-        setAvailableRooms(res.data);
-      }
+      setAvailableRooms(rooms);
     } catch {
       // Bỏ qua lỗi ngầm định, người dùng vẫn lọc được theo các tiêu chí khác
     }
@@ -249,17 +248,16 @@ export const TicketDispatchPage: React.FC = () => {
     const seq = ++techniciansSeqRef.current;
     setLoadingTechnicians(true);
     try {
-      const res = (await axiosClient.get(
-        `${API_ENDPOINTS.AUTH.ADMIN_USERS}?role=TECHNICIAN&page=1&limit=100`
-      )) as unknown as ApiEnvelope<TechnicianUser[]>;
+      const techList = await fetchAllPaginatedItems<TechnicianUser>(
+        API_ENDPOINTS.AUTH.ADMIN_USERS,
+        { role: 'TECHNICIAN' }
+      );
 
       if (seq !== techniciansSeqRef.current || !isMountedRef.current) {
         return;
       }
 
-      if (res && Array.isArray(res.data)) {
-        setTechnicians(res.data);
-      }
+      setTechnicians(techList);
     } catch {
       // Giữ nguyên mảng thợ cũ
     } finally {
@@ -912,7 +910,12 @@ export const TicketDispatchPage: React.FC = () => {
                           </p>
                           {isSafeMediaUrl(t.mediaUrl) && (
                             <span style={{ fontSize: '0.75rem', color: 'var(--primary-color, #2563eb)' }}>
-                              📷 Có ảnh đính kèm
+                              📷 Có đính kèm sự cố
+                            </span>
+                          )}
+                          {isSafeMediaUrl(t.completedMediaUrl) && (
+                            <span style={{ fontSize: '0.75rem', color: '#047857' }}>
+                              ✅ Có tệp nghiệm thu
                             </span>
                           )}
                         </div>
@@ -1273,33 +1276,28 @@ export const TicketDispatchPage: React.FC = () => {
               )}
             </div>
 
-            {/* HÌNH ẢNH HIỆN TRƯỜNG ĐÍNH KÈM (AN TOÀN) */}
+            {/* HÌNH ẢNH / VIDEO HIỆN TRƯỜNG & NGHIỆM THU (SIGNED ACCESS URL) */}
             {isSafeMediaUrl(detailTicket.mediaUrl) && (
               <div>
                 <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem', marginBottom: '0.375rem' }}>
-                  Hình ảnh hiện trường sự cố:
+                  Tệp hiện trường sự cố do cư dân gửi:
                 </span>
-                <div
-                  style={{
-                    borderRadius: '0.5rem',
-                    overflow: 'hidden',
-                    border: '1px solid var(--border-color)',
-                    maxHeight: '280px',
-                    backgroundColor: '#000',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <img
-                    src={detailTicket.mediaUrl!}
-                    alt="Hiện trường sự cố"
-                    style={{ maxWidth: '100%', maxHeight: '280px', objectFit: 'contain' }}
-                    onError={(e) => {
-                      (e.target as HTMLElement).style.display = 'none';
-                    }}
-                  />
-                </div>
+                <SecureMediaViewer
+                  mediaUrl={detailTicket.mediaUrl!}
+                  alt={`Hiện trường sự cố #${detailTicket.id}`}
+                />
+              </div>
+            )}
+
+            {isSafeMediaUrl(detailTicket.completedMediaUrl) && (
+              <div>
+                <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem', marginBottom: '0.375rem' }}>
+                  Tệp nghiệm thu sau sửa chữa:
+                </span>
+                <SecureMediaViewer
+                  mediaUrl={detailTicket.completedMediaUrl!}
+                  alt={`Nghiệm thu sự cố #${detailTicket.id}`}
+                />
               </div>
             )}
 

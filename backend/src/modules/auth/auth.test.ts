@@ -484,12 +484,54 @@ async function runAllTests() {
   const revokedPrincipal = await callExtractAndAuth({ id: 55, role: Role.RESIDENT, roomId: 202 });
   assert(!revokedPrincipal.nextOk && revokedPrincipal.statusCode === 403, 'Từ chối ngay lập tức cư dân chưa/bị thu hồi duyệt (403)');
 
-  // 6.4 Lỗi kết nối CSDL khi đồng bộ danh tính -> 503 Fail-Closed
-  (prisma.user as any).findUnique = async () => {
-    throw new Error('ECONNREFUSED postgresql://secret:pass@localhost:5432/db');
+  // 6.4 Lỗi kết nối CSDL khi đồng bộ danh tính -> 503 Fail-Closed & Sanitize Log
+  const capturedAuthErrorLogs: string[] = [];
+  const origConsoleError = console.error;
+  console.error = (...args: any[]) => {
+    capturedAuthErrorLogs.push(args.map((a) => String(a)).join(' '));
   };
-  const dbDownPrincipal = await callExtractAndAuth({ id: 1, role: Role.ADMIN });
+  let dbDownPrincipal: any;
+  let extraSecretPrincipal: any;
+  try {
+    (prisma.user as any).findUnique = async () => {
+      throw new Error('ECONNREFUSED postgresql://secret:pass@localhost:5432/db');
+    };
+    dbDownPrincipal = await callExtractAndAuth({ id: 1, role: Role.ADMIN });
+
+    (prisma.user as any).findUnique = async () => {
+      throw new Error(
+        'Connection error Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig password=myDbPassword api_key=cloud_secret_123'
+      );
+    };
+    extraSecretPrincipal = await callExtractAndAuth({ id: 1, role: Role.ADMIN });
+  } finally {
+    console.error = origConsoleError;
+  }
   assert(!dbDownPrincipal.nextOk && dbDownPrincipal.statusCode === 503, 'Fail-Closed 503 khi CSDL gián đoạn trong lúc xác thực token');
+  assert(
+    !extraSecretPrincipal.nextOk && extraSecretPrincipal.statusCode === 503,
+    'Giữ nguyên Fail-Closed 503 cho mọi biến thể lỗi DB chứa thông tin nhạy cảm'
+  );
+  const firstLogLine = capturedAuthErrorLogs[0] || '';
+  assert(
+    firstLogLine.includes('[Auth Middleware DB Sync Error]:') &&
+      firstLogLine.includes('ECONNREFUSED') &&
+      firstLogLine.includes('postgresql://[REDACTED]@localhost:5432/db') &&
+      !firstLogLine.includes('secret:pass') &&
+      !firstLogLine.includes(':pass@'),
+    'Log lỗi DB sync phải che credentials trong PostgreSQL URI nhưng giữ mã phân loại lỗi (ECONNREFUSED)'
+  );
+  const secondLogLine = capturedAuthErrorLogs[1] || '';
+  assert(
+    secondLogLine.includes('Connection error') &&
+      secondLogLine.includes('Bearer [REDACTED]') &&
+      secondLogLine.includes('password=[REDACTED]') &&
+      secondLogLine.includes('api_key=[REDACTED]') &&
+      !secondLogLine.includes('eyJhbGciOiJIUzI1NiJ9') &&
+      !secondLogLine.includes('myDbPassword') &&
+      !secondLogLine.includes('cloud_secret_123'),
+    'Log lỗi DB sync phải che Bearer token, password và API key'
+  );
 
   // 6.5 Chặn payload dạng mảng JSON [] khi login và đổi mật khẩu
   const arrLogin = await invokeAuthRouter({ method: 'POST', url: '/login', body: [] });

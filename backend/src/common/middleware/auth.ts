@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { Role } from '@prisma/client';
 import prisma from '../../database/prisma';
+import { sanitizeForLog } from './error-handler';
 import '../types/auth';
 
 const INSECURE_DEFAULT_SECRETS = ['super-secret-jwt-key', 'secret', '123456', 'jwt-secret', 'default', 'password'];
@@ -82,7 +83,18 @@ export async function syncAuthenticatedPrincipalFromDb(userId: number): Promise<
       },
     };
   } catch (err: any) {
-    console.error('[Auth Middleware DB Sync Error]:', err?.message || 'Database verification failed');
+    const rawMsg =
+      typeof err?.message === 'string' && err.message.trim()
+        ? err.message
+        : typeof err === 'string' && err.trim()
+          ? err
+          : 'Database verification failed';
+    const sanitized =
+      sanitizeForLog(rawMsg).replace(
+        /(api[_-]?key|secret[_-]?key|x-api-key)[=:\s]+[^\s&"'}]+/gi,
+        '$1=[REDACTED]'
+      ) || 'Database verification failed';
+    console.error('[Auth Middleware DB Sync Error]:', sanitized);
     return { ok: false, errorCode: 'AUTH_DB_UNAVAILABLE' };
   }
 }

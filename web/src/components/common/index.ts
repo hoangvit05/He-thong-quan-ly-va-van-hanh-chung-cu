@@ -10,3 +10,4 @@ export * from './SearchFilterBar';
 export * from './LoadingSpinner';
 export * from './EmptyState';
 export * from './AlertBanner';
+export * from './SecureMediaViewer';

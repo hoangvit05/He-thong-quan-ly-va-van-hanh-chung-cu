@@ -9,6 +9,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { getStoredUser, StoredUser, ApiEnvelope } from '../utils/auth';
+import { fetchAllPaginatedItems } from '../utils/apiPagination';
 import {
   validateAnnouncementPayload,
   AnnouncementStatsSummary,
@@ -128,6 +129,20 @@ export const AnnouncementsPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  // Đóng modal bằng phím Escape
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (isCreateModalOpen && !createSubmitting) {
+        setIsCreateModalOpen(false);
+      } else if (viewingItem) {
+        setViewingItem(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isCreateModalOpen, createSubmitting, viewingItem]);
+
   // Debounce tìm kiếm 350ms
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -170,11 +185,9 @@ export const AnnouncementsPage: React.FC = () => {
   // -------------------------------------------------------------------------
   const fetchAvailableRooms = useCallback(async () => {
     try {
-      const res = (await axiosClient.get(
-        `${API_ENDPOINTS.ROOMS.LIST}?page=1&limit=100`
-      )) as unknown as ApiEnvelope<RoomOption[]>;
-      if (isMountedRef.current && res && Array.isArray(res.data)) {
-        setAvailableRooms(res.data);
+      const rooms = await fetchAllPaginatedItems<RoomOption>(API_ENDPOINTS.ROOMS.LIST);
+      if (isMountedRef.current) {
+        setAvailableRooms(rooms);
       }
     } catch {
       // Giữ danh sách rỗng nếu có lỗi cục bộ
@@ -193,29 +206,25 @@ export const AnnouncementsPage: React.FC = () => {
     setStatsLoading(true);
 
     try {
-      // Nạp danh sách rộng (limit=100) để tính toán phân bổ chính xác
-      const res = (await axiosClient.get(
-        `${API_ENDPOINTS.NOTIFICATIONS.LIST}?page=1&limit=100`
-      )) as unknown as ApiEnvelope<NotificationItem[]>;
+      const allItems = await fetchAllPaginatedItems<NotificationItem>(
+        API_ENDPOINTS.NOTIFICATIONS.LIST
+      );
 
       if (seq === statsSeqRef.current && isMountedRef.current) {
-        if (res && Array.isArray(res.data)) {
-          let general = 0;
-          let targeted = 0;
-          for (const item of res.data) {
-            if (item.targetRoom && item.targetRoom.trim()) {
-              targeted++;
-            } else {
-              general++;
-            }
+        let general = 0;
+        let targeted = 0;
+        for (const item of allItems) {
+          if (item.targetRoom && item.targetRoom.trim()) {
+            targeted++;
+          } else {
+            general++;
           }
-          const totalFromPagination = res.pagination?.total ?? res.data.length;
-          setStats({
-            total: totalFromPagination,
-            allBuilding: general,
-            targetedRoom: targeted,
-          });
         }
+        setStats({
+          total: allItems.length,
+          allBuilding: general,
+          targetedRoom: targeted,
+        });
       }
     } catch {
       // Không chặn giao diện chính nếu lỗi thống kê
@@ -236,54 +245,68 @@ export const AnnouncementsPage: React.FC = () => {
       setErrorMsg('');
 
       try {
-        const params = new URLSearchParams();
-        params.append('page', String(pageToLoad));
-        params.append('limit', String(pagination.limit));
+        const hasLocalFilter = scopeFilter !== 'ALL' || Boolean(debouncedSearch.trim());
 
-        if (scopeFilter === 'GENERAL') {
-          // Backend NotificationService lọc targetRoom = null khi không truyền targetRoom
-        } else if (scopeFilter === 'TARGETED' && debouncedSearch) {
-          params.append('targetRoom', debouncedSearch.trim());
-        }
+        if (!hasLocalFilter) {
+          const params = new URLSearchParams();
+          params.append('page', String(pageToLoad));
+          params.append('limit', String(pagination.limit));
 
-        const url = `${API_ENDPOINTS.NOTIFICATIONS.LIST}?${params.toString()}`;
-        const res = (await axiosClient.get(url)) as unknown as ApiEnvelope<NotificationItem[]>;
+          const url = `${API_ENDPOINTS.NOTIFICATIONS.LIST}?${params.toString()}`;
+          const res = (await axiosClient.get(url)) as unknown as ApiEnvelope<NotificationItem[]>;
 
-        if (seq === fetchSeqRef.current && isMountedRef.current) {
-          if (res && res.success && Array.isArray(res.data)) {
-            let list = res.data;
-
-            // Lọc cục bộ theo phạm vi đã chọn
-            if (scopeFilter === 'GENERAL') {
-              list = list.filter((item) => !item.targetRoom || !item.targetRoom.trim());
-            } else if (scopeFilter === 'TARGETED') {
-              list = list.filter((item) => item.targetRoom && item.targetRoom.trim());
+          if (seq === fetchSeqRef.current && isMountedRef.current) {
+            if (res && res.success && Array.isArray(res.data)) {
+              setAnnouncements(res.data);
+              if (res.pagination) {
+                setPagination({
+                  page: res.pagination.page,
+                  limit: res.pagination.limit,
+                  total: res.pagination.total,
+                  totalPages: Math.max(1, res.pagination.totalPages),
+                });
+              }
+            } else {
+              setAnnouncements([]);
+              setErrorMsg(res?.message || 'Không thể tải danh sách thông báo.');
             }
-
-            // Lọc từ khóa tìm kiếm (tiêu đề, nội dung hoặc phòng)
-            if (debouncedSearch.trim()) {
-              const q = debouncedSearch.trim().toLowerCase();
-              list = list.filter(
-                (item) =>
-                  item.title.toLowerCase().includes(q) ||
-                  item.content.toLowerCase().includes(q) ||
-                  (item.targetRoom && item.targetRoom.toLowerCase().includes(q))
-              );
-            }
-
-            setAnnouncements(list);
-            if (res.pagination) {
-              setPagination({
-                page: res.pagination.page,
-                limit: res.pagination.limit,
-                total: res.pagination.total,
-                totalPages: Math.max(1, res.pagination.totalPages),
-              });
-            }
-          } else {
-            setAnnouncements([]);
-            setErrorMsg(res?.message || 'Không thể tải danh sách thông báo.');
           }
+        } else {
+          // Backend /api/notifications không có search toàn văn nên nạp phân trang đầy đủ rồi lọc & phân trang nhất quán
+          let list = await fetchAllPaginatedItems<NotificationItem>(
+            API_ENDPOINTS.NOTIFICATIONS.LIST
+          );
+
+          if (seq !== fetchSeqRef.current || !isMountedRef.current) return;
+
+          if (scopeFilter === 'GENERAL') {
+            list = list.filter((item) => !item.targetRoom || !item.targetRoom.trim());
+          } else if (scopeFilter === 'TARGETED') {
+            list = list.filter((item) => item.targetRoom && item.targetRoom.trim());
+          }
+
+          if (debouncedSearch.trim()) {
+            const q = debouncedSearch.trim().toLowerCase();
+            list = list.filter(
+              (item) =>
+                item.title.toLowerCase().includes(q) ||
+                item.content.toLowerCase().includes(q) ||
+                (item.targetRoom && item.targetRoom.toLowerCase().includes(q))
+            );
+          }
+
+          const totalFiltered = list.length;
+          const totalPagesFiltered = Math.max(1, Math.ceil(totalFiltered / pagination.limit));
+          const safePage = Math.min(Math.max(1, pageToLoad), totalPagesFiltered);
+          const startIdx = (safePage - 1) * pagination.limit;
+
+          setAnnouncements(list.slice(startIdx, startIdx + pagination.limit));
+          setPagination({
+            page: safePage,
+            limit: pagination.limit,
+            total: totalFiltered,
+            totalPages: totalPagesFiltered,
+          });
         }
       } catch (err: unknown) {
         if (seq === fetchSeqRef.current && isMountedRef.current) {

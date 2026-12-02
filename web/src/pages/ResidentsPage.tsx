@@ -9,6 +9,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { ApiEnvelope, getStoredUser } from '../utils/auth';
+import { fetchAllPaginatedItems } from '../utils/apiPagination';
 import { validateResidentForApproval, validateRoomForAssignment } from '../utils/roomValidation';
 import {
   Button,
@@ -575,16 +576,14 @@ export const ResidentsPage: React.FC = () => {
     setAssignLoadingRooms(true);
 
     try {
-      const res = (await axiosClient.get(
-        `${API_ENDPOINTS.ROOMS.LIST}?limit=100`
-      )) as ApiEnvelope<RoomItem[]>;
-      if (res && Array.isArray(res.data)) {
-        setAssignRoomsList(res.data);
-      } else {
-        setAssignRoomsList(rooms);
+      const fetchedRooms = await fetchAllPaginatedItems<RoomItem>(API_ENDPOINTS.ROOMS.LIST);
+      if (isMountedRef.current) {
+        setAssignRoomsList(fetchedRooms.length > 0 ? fetchedRooms : rooms);
       }
     } catch {
-      setAssignRoomsList(rooms);
+      if (isMountedRef.current) {
+        setAssignRoomsList(rooms);
+      }
     } finally {
       if (isMountedRef.current) {
         setAssignLoadingRooms(false);
@@ -1232,7 +1231,7 @@ export const ResidentsPage: React.FC = () => {
               className="w-full px-3 py-2.5 h-11 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
             >
               <option value="VACANT">Phòng trống (VACANT)</option>
-              <option value="OCCUPIED">Đang có người ở (OCCUPIED)</option>
+              {editingRoom && <option value="OCCUPIED">Đang có người ở (OCCUPIED)</option>}
               <option value="MAINTENANCE">Đang bảo trì (MAINTENANCE)</option>
             </select>
           </div>

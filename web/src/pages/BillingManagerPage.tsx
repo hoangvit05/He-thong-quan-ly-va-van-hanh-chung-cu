@@ -15,6 +15,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { ApiEnvelope } from '../utils/auth';
+import { fetchAllPaginatedItems } from '../utils/apiPagination';
 import {
   Button,
   Card,
@@ -349,20 +350,16 @@ export const BillingManagerPage: React.FC = () => {
     return fallback;
   };
 
-  // Nạp danh sách căn hộ phục vụ dropdown
+  // Nạp danh sách căn hộ phục vụ dropdown (tuân thủ giới hạn Backend limit <= 100)
   const fetchRoomsForFilter = useCallback(async () => {
     const seq = ++roomsOptionsSeqRef.current;
     try {
-      const res = (await axiosClient.get(
-        `${API_ENDPOINTS.ROOMS.LIST}?page=1&limit=200`
-      )) as unknown as ApiEnvelope<RoomOption[]>;
+      const rooms = await fetchAllPaginatedItems<RoomOption>(API_ENDPOINTS.ROOMS.LIST);
 
       if (seq !== roomsOptionsSeqRef.current || !isMountedRef.current) return;
-      if (res && Array.isArray(res.data)) {
-        setAvailableRooms(res.data);
-      }
+      setAvailableRooms(rooms);
     } catch {
-      // Giữ danh sách cũ
+      // Giữ danh sách cũ nếu lỗi cục bộ
     }
   }, []);
 
@@ -714,11 +711,14 @@ export const BillingManagerPage: React.FC = () => {
       });
       return;
     }
-    const remainingAmount = remainingCents / 100;
+    const remainingAmountStr =
+      remainingCents % 100 === 0
+        ? String(remainingCents / 100)
+        : (remainingCents / 100).toFixed(2);
 
     setPayInvoice(invoice);
     setPayFormData({
-      paidAmount: String(remainingAmount),
+      paidAmount: remainingAmountStr,
       paymentMethod: 'VIETQR',
       transactionCode: '',
       note: '',

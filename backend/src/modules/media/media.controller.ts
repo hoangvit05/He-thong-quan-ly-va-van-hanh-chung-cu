@@ -50,6 +50,14 @@ router.post('/signature', async (req: Request, res: Response) => {
       });
     }
 
+    if (errorMsg.startsWith('MEDIA_PERMISSION_DB_ERROR')) {
+      return res.status(503).json({
+        success: false,
+        data: null,
+        message: 'Không thể xác minh quyền truy cập phiếu sự cố với cơ sở dữ liệu.',
+      });
+    }
+
     if (errorMsg.startsWith('FORBIDDEN_')) {
       return res.status(403).json({
         success: false,
@@ -120,7 +128,7 @@ router.post('/confirm', async (req: Request, res: Response) => {
       });
     }
 
-    if (errorMsg.startsWith('ASSET_NOT_FOUND')) {
+    if (errorMsg.startsWith('ASSET_NOT_FOUND') || errorMsg.startsWith('NOT_FOUND_')) {
       return res.status(404).json({
         success: false,
         data: null,
@@ -134,7 +142,9 @@ router.post('/confirm', async (req: Request, res: Response) => {
       errorMsg.startsWith('MISMATCHED_') ||
       errorMsg.startsWith('INVALID_INTENT_') ||
       errorMsg.startsWith('EXPIRED_INTENT_') ||
-      errorMsg.startsWith('MALFORMED_INTENT_')
+      errorMsg.startsWith('MALFORMED_INTENT_') ||
+      errorMsg.startsWith('INVALID_TICKET_STATUS') ||
+      errorMsg.startsWith('MISSING_TICKET_ID')
     ) {
       return res.status(400).json({
         success: false,
@@ -148,6 +158,14 @@ router.post('/confirm', async (req: Request, res: Response) => {
         success: false,
         data: null,
         message: 'Dịch vụ lưu trữ tệp Cloudinary chưa được cấu hình trên máy chủ.',
+      });
+    }
+
+    if (errorMsg.startsWith('MEDIA_PERMISSION_DB_ERROR')) {
+      return res.status(503).json({
+        success: false,
+        data: null,
+        message: 'Không thể xác minh quyền truy cập phiếu sự cố với cơ sở dữ liệu.',
       });
     }
 

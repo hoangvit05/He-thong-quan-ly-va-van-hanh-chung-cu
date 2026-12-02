@@ -47,11 +47,23 @@ export const API_ENDPOINTS = {
     LIST: '/api/feedback',
     MY_FEEDBACK: '/api/feedback/my-feedback',
     REPLY: (id: string | number) => `/api/feedback/${id}/reply`,
+    UPDATE_STATUS: (id: string | number) => `/api/feedback/${id}/status`,
   },
 
   // 5. Phân hệ Thông báo & Push Notification (Phụ trách: Đăng Hoàng)
   NOTIFICATIONS: {
     CREATE: '/api/notifications',
     LIST: '/api/notifications',
+  },
+
+  // 6. Phân hệ Tải lên & Truy cập Media Cloudinary có chữ ký
+  MEDIA: {
+    SIGNATURE: '/api/media/signature',
+    CONFIRM: '/api/media/confirm',
+    ACCESS: (publicId: string) =>
+      `/api/media/access/${publicId
+        .split('/')
+        .map((segment) => encodeURIComponent(segment))
+        .join('/')}`,
   },
 };
