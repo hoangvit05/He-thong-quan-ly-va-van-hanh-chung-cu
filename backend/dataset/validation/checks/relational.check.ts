@@ -4,7 +4,7 @@
 // Đặc tả: Milestone 10.1 — Red Team Fix: Kiểm toán khóa ngoại, unique constraint & ID 8 models
 // =========================================================================
 
-import { Role } from '@prisma/client';
+import { Role, RoomStatus } from '@prisma/client';
 import { CheckResult, DatasetSnapshot } from './types';
 
 export { CheckResult };
@@ -196,10 +196,15 @@ export function validateRelationalIntegrity(snapshot: DatasetSnapshot): CheckRes
         );
       }
     } else if (u.roomId !== null) {
-      if (!roomMap.has(u.roomId)) {
+      const assignedRoom = roomMap.get(u.roomId);
+      if (!assignedRoom) {
         invalidRoomRefs++;
         errors.push(
           `Cư dân #${u.id} (${u.username}) tham chiếu roomId ${u.roomId} không tồn tại trong danh sách Room.`
+        );
+      } else if (assignedRoom.status !== RoomStatus.OCCUPIED) {
+        errors.push(
+          `Cư dân #${u.id} (${u.username}) được gán vào phòng #${u.roomId} (${assignedRoom.roomNumber}) có trạng thái ${assignedRoom.status} (chính sách dataset yêu cầu OCCUPIED).`
         );
       }
     }

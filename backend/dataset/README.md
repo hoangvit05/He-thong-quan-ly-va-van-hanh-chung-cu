@@ -2,8 +2,8 @@
 ## Phân hệ Dữ liệu Giả lập Độc lập (Independent Dataset Foundation)
 
 **Vị trí:** `backend/dataset/`
-**Công nghệ:** TypeScript, Prisma Client 5, Node.js (>= 20), PostgreSQL 16, Bcryptjs
-**Trạng thái:** Hoàn tất nghiệm thu (Milestone 9 & 10 PostgreSQL Integration Verified)
+**Công nghệ:** TypeScript, Prisma Client 5, Node.js 22.x / 24.x LTS (CI: Node 24), PostgreSQL 16, Bcryptjs
+**Trạng thái:** Đã triển khai & kiểm định (báo cáo In-Memory gần nhất lưu tại `reports/validation-report.json`, ngày `2026-11-16`)
 
 ---
 
@@ -73,9 +73,10 @@ backend/dataset/
 
 ## 3. CÔNG NGHỆ & ĐẶC TÍNH KỸ THUẬT
 - **TypeScript thuần**: Toàn bộ generator, cấu hình và validator được viết bằng TypeScript với strict typechecking.
-- **Deterministic (Đơn định)**: Sử dụng bộ sinh số ngẫu nhiên giả lập (PRNG) với seed cố định (`RANDOM_SEED: 20261111`), đảm bảo kết quả sinh dữ liệu giữa các lần chạy luôn giống hệt nhau.
-- **Prisma Client**: Tương thích hoàn toàn với `@prisma/client` hiện có của backend, sử dụng `Prisma.Decimal` cho toàn bộ các trường tài chính tiền tệ.
+- **Deterministic Business Data (Đơn định dữ liệu nghiệp vụ)**: Sử dụng bộ sinh số ngẫu nhiên giả lập (PRNG Mulberry32) với seed cố định (`RANDOM_SEED: 20261111`), đảm bảo toàn bộ dữ liệu nghiệp vụ và quan hệ giống hệt nhau giữa các lần chạy. Riêng chuỗi băm `User.password` dùng `bcryptjs` với salt ngẫu nhiên (`salt rounds = 10`) nên mỗi lần chạy mặc định sẽ tạo chuỗi băm Bcrypt khác nhau; để kiểm định đối chiếu toàn bộ kể cả trường `password`, `verifyDatasetDeterminism()` truyền cùng một `fixedPasswordHash` đầu vào (hoặc dùng `excludeFields: { users: ['password'] }`).
+- **Prisma Client**: Tương thích hoàn toàn với `@prisma/client` hiện có của backend, sử dụng `Prisma.Decimal` cho toàn bộ các trường tài chính tiền tệ (kiểm tra bình đẳng chính xác không dùng dung sai floating-point).
 - **Bcryptjs Hash**: Mật khẩu của mọi tài khoản được băm chuẩn định dạng Bcrypt ($2a$/$2b$, salt rounds = 10) tương thích với `auth.controller.ts`. Mật khẩu demo mặc định cho tài khoản sinh sẵn là `Password123!` (`DEFAULT_DEMO_PASSWORD` trong `seed/utils/password.ts`, chỉ dùng cho dev/demo/test).
+- **Chính sách Riêng tư (Synthetic Privacy)**: Toàn bộ user sinh bởi dataset có `phone = null` (bắt buộc bởi `privacy.check.ts`) và chỉ dùng email synthetic `@chungcu.internal` (nhân sự) hoặc `@example.invalid` (cư dân).
 - **Quy mô mục tiêu (`DATASET_CONFIG.TARGET_COUNTS`)**: `Room` (100), `User` (108–158: `1 ADMIN`, `2 BQL`, `5 TECHNICIAN`, `100–150 RESIDENT`), `Ticket` (150–200), `Invoice` (400–600), `Payment` (300–500), `Feedback` (30–50), `Notification` (20–30), `MediaAsset` (`0` theo chính sách Zero-Asset).
 - **Thứ tự nạp khóa ngoại (`seed/index.ts`)**: `Room` → `User` → `Invoice` → `Payment` → `Ticket` → `Feedback` → `Notification` (và kiểm tra `MediaAsset = 0`). Xem chi tiết từng trường và ràng buộc của cả 8 models tại [DATA_DICTIONARY.md](DATA_DICTIONARY.md) và [schema.prisma](../src/database/schema.prisma).
 
@@ -264,7 +265,7 @@ Hệ thống kiểm định áp dụng nguyên tắc **Fail-Closed**, đối chi
      - Tổng tiền hóa đơn bằng chính xác tổng 4 thành phần phí: `totalAmount == managementFee + parkingFee + waterFee + otherFee`.
      - Tổng số tiền đã thanh toán bằng chính xác tổng các phiếu thanh toán: `paidAmount == sum(Payment.amount)`.
      - Không cho phép thanh toán vượt (`paidAmount <= totalAmount`).
-     - Trạng thái hóa đơn nhất quán: `UNPAID` (paidAmount = 0), `PARTIAL` (0 < paidAmount < totalAmount), `PAID` (paidAmount = totalAmount).
+     - Trạng thái hóa đơn nhất quán: `UNPAID` (`paidAmount = 0`), `PARTIALLY_PAID` (`0 < paidAmount < totalAmount`), `PAID` (`paidAmount = totalAmount`).
 
 3. **Bộ lọc Quyền Riêng Tư, Quét PII & Bảo Vệ Báo Cáo (Nhóm B — Privacy Guard)**:
    - **Số điện thoại**: Quét và phát hiện số điện thoại Việt Nam với các định dạng phân tách (khoảng trắng, dấu chấm, gạch ngang). Che giấu `098***456`.
@@ -343,43 +344,18 @@ Hệ thống kiểm định áp dụng nguyên tắc **Fail-Closed**, đối chi
 
 ---
 
-## 6. KẾT QUẢ KIỂM CHỨNG & NGHIỆM THU THỰC TẾ (REAL INTEGRATION VERIFICATION)
+## 6. LỊCH SỬ KIỂM CHỨNG & NGHIỆM THU (HISTORICAL VERIFICATION RECORD)
 
-Hệ thống phân định rạch ròi 3 tầng kiểm chứng độc lập với đầy đủ bằng chứng thực nghiệm:
+Hệ thống phân định rạch ròi 3 tầng kiểm chứng độc lập:
 
-### 6.1. In-Memory Validation (CI/CD Quality Gate)
-- **Phương thức**: Kiểm định trên đối tượng snapshot trong bộ nhớ sinh bởi bộ sinh giả lập (seed cố định `20261111`), không kết nối cơ sở dữ liệu.
-- **Báo cáo**: Lưu tại `backend/dataset/reports/validation-report.json` với `mode: "IN_MEMORY"`.
-- **Kết quả**: **8/8 nhóm tiêu chuẩn PASS** (Counts, Relational, Financial, Ticket, Feedback, Notification, Media Zero-Asset, Privacy/PII).
-- **Quy mô xác minh**: Đạt chuẩn 100% trên toàn bộ 1.440 bản ghi.
+### 6.1. In-Memory Validation (Báo cáo lưu tại `reports/validation-report.json`, ngày `2026-11-16`)
+- **Phương thức**: Kiểm định trên snapshot bộ nhớ sinh bởi bộ sinh giả lập (`RANDOM_SEED = 20261111`), không kết nối cơ sở dữ liệu.
+- **Báo cáo tham chiếu**: `backend/dataset/reports/validation-report.json` (`mode: "IN_MEMORY"`, `timestamp: "2026-11-16T12:40:06.404Z"`).
+- **Kết quả ghi nhận**: **8/8 nhóm tiêu chuẩn PASS** trên **1.440 bản ghi** (Room: 100, User: 128, Ticket: 175, Invoice: 500, Payment: 472, Feedback: 40, Notification: 25, MediaAsset: 0).
 
-### 6.2. PostgreSQL Sandbox Database Integration (Milestone 9 Verified)
-- **Môi trường thực thi**: PostgreSQL 16 (Debian 16.16-1.pgdg13+1) triển khai trong Docker Sandbox độc lập (`apartment-dataset-db`, cổng `55432`, database `apartment_dataset_sandbox`).
-- **Nạp dữ liệu lần đầu**:
-  - Giao dịch `SERIALIZABLE` hoàn thành nạp toàn bộ **1.440 bản ghi** vào đúng 8 models theo Prisma schema.
-  - Phân bổ thực tế: Room (100), User (128), Ticket (175), Invoice (500), Payment (472), Feedback (40), Notification (25), MediaAsset (0 - tuân thủ nghiêm ngặt Zero-Asset Policy).
-- **Kiểm định Database Validation**:
-  - Chạy chế độ `--mode=database` với snapshot giao dịch `RepeatableRead` chỉ đọc (`findMany`).
-  - Toàn bộ **8/8 nhóm kiểm định đạt PASS**.
-  - **Foreign-Key Audit**: 0 orphan foreign key violations trên toàn bộ các quan hệ (User -> Room, Ticket -> Room/User, Invoice -> Room, Payment -> Invoice, Feedback -> Room/User, Notification -> User).
-
-### 6.3. Second-Seed Safety & Fail-Closed Verification (Milestone 9 Verified)
-- **Kịch bản kiểm thử**: Thực thi tiến trình seed lần 2 trên cùng database sandbox đã có 1.440 bản ghi nhằm kiểm tra chính sách Create-Only và cơ chế Fail-Closed.
-- **Kết quả kiểm soát**:
-  - **Tiền kiểm an toàn**: Atomic Empty Check bên trong giao dịch `SERIALIZABLE` đếm đồng thời cả 8 bảng và phát hiện 1.440 bản ghi hiện hữu.
-  - **Từ chối an toàn**: Tiến trình lập tức ném ngoại lệ an toàn và phát lệnh `ROLLBACK`.
-  - **Không thay đổi dữ liệu**: Tuyệt đối không có lệnh `INSERT`, `UPDATE` hoặc `DELETE` nào được thực thi (Exit code 1 xuất phát từ expected safety rejection).
-  - **Số lượng bản ghi sau kiểm thử**: Giữ nguyên tuyệt đối 1.440 bản ghi (delta = 0 trên cả 8 models).
-  - **Tính bất biến Byte-for-Byte**: Canonical snapshot trước và sau kiểm thử có độ dài ký tự `607,812`, kích thước `640,374` bytes và mã băm SHA-256 trùng khớp 100%:
-    ```text
-    00929babe561208e0699cbb8e1b42500bc24b30c70c306b6dcbd6a9eb7e1ee0c
-    ```
-
----
+### 6.2. Kiểm thử tích hợp PostgreSQL Sandbox (Lịch sử Milestone 9 — tháng 11/2026)
+- **Môi trường lịch sử**: Docker PostgreSQL 16 sandbox cô lập (`apartment-dataset-db`, cổng `55432`, database `apartment_dataset_sandbox`), chạy `SERIALIZABLE` seed (1.440 bản ghi), kiểm định `--mode=database` (`RepeatableRead`) đạt **8/8 nhóm PASS**, và thử seed lần 2 bị từ chối bằng `ROLLBACK` (delta = 0 trên cả 8 models).
+- **Lưu ý về tính đơn định khi chạy lại**: Hai lần seed mặc định trên môi trường thực tế sẽ có dữ liệu nghiệp vụ giống nhau nhưng chuỗi băm `User.password` khác nhau do salt ngẫu nhiên của Bcrypt; đối chiếu snapshot byte-for-byte trên toàn bộ trường chỉ áp dụng khi cố định đầu vào hash hoặc loại trừ `users.password`.
 
 > [!NOTE]
-> **Tóm tắt Trạng thái Nghiệm thu Toàn diện**:
-> 1. **In-Memory Validation**: PASS 100% (8/8 nhóm kiểm toán, lưu tại `reports/validation-report.json`).
-> 2. **PostgreSQL Sandbox Integration**: PASS 100% (1.440 bản ghi được tạo và thẩm định trên PostgreSQL 16 sandbox).
-> 3. **Database Safety & Rollback**: PASS 100% (Từ chối seed lần 2, rollback nguyên vẹn, SHA-256 bất biến).
-> 4. **Bảo vệ Production**: Hệ thống fail-closed chặn đứng mọi nỗ lực seed hoặc thay đổi dữ liệu trên production.
+> **Nguyên tắc đối chiếu kết quả:** Các số liệu lịch sử trên phản ánh đợt nghiệm thu Milestone 9/10 (tháng 11/2026). Khi đánh giá trạng thái hiện tại trên nhánh làm việc, hãy chạy lại bộ kiểm thử đơn vị/validation hoặc thực thi lại trên container PostgreSQL test cô lập theo mục 5.

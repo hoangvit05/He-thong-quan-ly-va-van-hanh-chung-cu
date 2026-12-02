@@ -160,6 +160,11 @@ export function validateTicketIntegrity(snapshot: DatasetSnapshot): CheckResult 
           `Ticket #${t.id} có điểm rating (${t.rating}) nhưng trạng thái là ${t.status} (chỉ được phép chấm điểm khi đã CLOSED).`
         );
       }
+    } else if (t.ratingComment !== null && t.ratingComment !== undefined) {
+      invalidRatings++;
+      errors.push(
+        `Ticket #${t.id} có ratingComment nhưng không có điểm rating.`
+      );
     }
   }
 

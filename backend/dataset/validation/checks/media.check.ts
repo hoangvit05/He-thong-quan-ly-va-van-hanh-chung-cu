@@ -80,6 +80,11 @@ export function validateMediaIntegrity(snapshot: DatasetSnapshot): CheckResult {
         errors.push(
           `Bản ghi MediaAsset #${ma.id ?? ma.publicId} có isConfirmed = true bất hợp pháp (chống tự xác thực tài sản giả).`
         );
+      } else {
+        unconfirmedAssets++;
+        errors.push(
+          `Bản ghi MediaAsset #${ma.id ?? ma.publicId} chưa được xác thực (isConfirmed = false) không được tồn tại trong dataset.`
+        );
       }
       if (ma.url && (ma.url.includes('res.cloudinary.com') || ma.url.includes('fake'))) {
         errors.push(

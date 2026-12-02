@@ -1003,6 +1003,40 @@ async function runAllTests() {
     assert.strictEqual(mockClient.mediaAssets.length, 0);
   });
 
+  await runTest('5.4 Pre-write validation từ chối sai lệch tài chính nhỏ (0.01) và ticket sai căn hộ', () => {
+    const validDataset = generateEntireDataset({ seed: 20261111 });
+
+    // 1. Sai lệch 0.01 giữa paidAmount và tổng Payment (kiểm chứng không dùng dung sai floating-point)
+    const paidInv = validDataset.invoices.find((i) => i.status === 'PAID')!;
+    const badPaidDataset: EntireDataset = {
+      ...validDataset,
+      invoices: validDataset.invoices.map((i) =>
+        i.id === paidInv.id ? { ...i, paidAmount: i.paidAmount.minus(new Prisma.Decimal('0.01')) } : i
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(badPaidDataset), /paidAmount.*không khớp tổng Payment/);
+
+    // 2. Sai lệch totalAmount so với tổng 4 khoản phí
+    const badTotalDataset: EntireDataset = {
+      ...validDataset,
+      invoices: validDataset.invoices.map((i) =>
+        i.id === paidInv.id ? { ...i, totalAmount: i.totalAmount.plus(new Prisma.Decimal('0.01')) } : i
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(badTotalDataset), /totalAmount.*không khớp tổng 4 khoản phí/);
+
+    // 3. Resident tạo ticket cho phòng khác
+    const roomTicket = validDataset.tickets.find((t) => t.roomId !== null)!;
+    const otherRoom = validDataset.rooms.find((r) => r.id !== roomTicket.roomId)!;
+    const badTicketRoomDataset: EntireDataset = {
+      ...validDataset,
+      tickets: validDataset.tickets.map((t) =>
+        t.id === roomTicket.id ? { ...t, roomId: otherRoom.id } : t
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(badTicketRoomDataset), /không khớp với roomId/);
+  });
+
   restoreEnv();
 
   console.log('======================================================');

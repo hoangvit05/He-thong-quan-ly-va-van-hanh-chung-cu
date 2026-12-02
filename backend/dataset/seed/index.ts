@@ -477,34 +477,78 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
     paymentsByInvoice.set(p.invoiceId, list);
   }
 
-  // Financial consistency check
+  // Financial consistency check (exact Prisma.Decimal arithmetic, zero floating-point tolerance)
+  const MAX_DEC = new Prisma.Decimal('9999999999.99');
   for (const inv of dataset.invoices) {
     const invPayments = paymentsByInvoice.get(inv.id) ?? [];
-    let sumPaid = 0;
-    for (const p of invPayments) {
-      sumPaid += Number(p.amount.toString());
+    const feeFields = [
+      inv.managementFee,
+      inv.parkingFee,
+      inv.waterFee,
+      inv.otherFee,
+      inv.totalAmount,
+      inv.paidAmount,
+    ];
+    for (const f of feeFields) {
+      if (f.isNaN() || !f.isFinite() || f.decimalPlaces() > 2 || f.isNegative() || f.greaterThan(MAX_DEC)) {
+        throw new Error(`[Pre-write Validation Failed] Hóa đơn #${inv.id} có giá trị Decimal(12,2) không hợp lệ.`);
+      }
     }
-    const total = Number(inv.totalAmount.toString());
-    const paid = Number(inv.paidAmount.toString());
 
-    if (Math.abs(sumPaid - paid) > 0.01) {
+    const expectedTotal = inv.managementFee
+      .plus(inv.parkingFee)
+      .plus(inv.waterFee)
+      .plus(inv.otherFee);
+    if (!inv.totalAmount.equals(expectedTotal)) {
       throw new Error(
-        `[Pre-write Validation Failed] Hóa đơn #${inv.id} có paidAmount (${paid}) không khớp tổng Payment (${sumPaid}).`
+        `[Pre-write Validation Failed] Hóa đơn #${inv.id} có totalAmount (${inv.totalAmount.toString()}) không khớp tổng 4 khoản phí (${expectedTotal.toString()}).`
       );
     }
 
-    if (paid > total + 0.01) {
-      throw new Error(`[Pre-write Validation Failed] Hóa đơn #${inv.id} bị overpayment (${paid} > ${total}).`);
+    let sumPaid = new Prisma.Decimal(0);
+    for (const p of invPayments) {
+      if (
+        p.amount.isNaN() ||
+        !p.amount.isFinite() ||
+        p.amount.decimalPlaces() > 2 ||
+        p.amount.lessThanOrEqualTo(0) ||
+        p.amount.greaterThan(MAX_DEC)
+      ) {
+        throw new Error(
+          `[Pre-write Validation Failed] Giao dịch #${p.id} có amount (${p.amount.toString()}) không hợp lệ.`
+        );
+      }
+      sumPaid = sumPaid.plus(p.amount);
     }
 
-    if (Math.abs(paid - total) <= 0.01 && inv.status !== 'PAID') {
-      throw new Error(`[Pre-write Validation Failed] Hóa đơn #${inv.id} đã trả đủ nhưng status = ${inv.status} (phải là PAID).`);
-    } else if (paid > 0 && paid < total - 0.01 && inv.status !== 'PARTIALLY_PAID') {
+    if (!sumPaid.equals(inv.paidAmount)) {
+      throw new Error(
+        `[Pre-write Validation Failed] Hóa đơn #${inv.id} có paidAmount (${inv.paidAmount.toString()}) không khớp tổng Payment (${sumPaid.toString()}).`
+      );
+    }
+
+    if (inv.paidAmount.greaterThan(inv.totalAmount)) {
+      throw new Error(
+        `[Pre-write Validation Failed] Hóa đơn #${inv.id} bị overpayment (${inv.paidAmount.toString()} > ${inv.totalAmount.toString()}).`
+      );
+    }
+
+    if (inv.paidAmount.equals(inv.totalAmount) && inv.status !== 'PAID') {
+      throw new Error(
+        `[Pre-write Validation Failed] Hóa đơn #${inv.id} đã trả đủ nhưng status = ${inv.status} (phải là PAID).`
+      );
+    } else if (
+      inv.paidAmount.greaterThan(0) &&
+      inv.paidAmount.lessThan(inv.totalAmount) &&
+      inv.status !== 'PARTIALLY_PAID'
+    ) {
       throw new Error(
         `[Pre-write Validation Failed] Hóa đơn #${inv.id} trả một phần nhưng status = ${inv.status} (phải là PARTIALLY_PAID).`
       );
-    } else if (paid === 0 && inv.status !== 'UNPAID') {
-      throw new Error(`[Pre-write Validation Failed] Hóa đơn #${inv.id} chưa trả nhưng status = ${inv.status} (phải là UNPAID).`);
+    } else if (inv.paidAmount.isZero() && inv.status !== 'UNPAID') {
+      throw new Error(
+        `[Pre-write Validation Failed] Hóa đơn #${inv.id} chưa trả nhưng status = ${inv.status} (phải là UNPAID).`
+      );
     }
   }
 
@@ -535,6 +579,11 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
     }
     if (t.roomId !== null && !roomMap.has(t.roomId)) {
       throw new Error(`[Pre-write Validation Failed] Ticket #${t.id} tham chiếu roomId ${t.roomId} không tồn tại.`);
+    }
+    if (t.roomId !== null && creator.role === Role.RESIDENT && creator.roomId !== t.roomId) {
+      throw new Error(
+        `[Pre-write Validation Failed] Ticket #${t.id} của cư dân #${creator.id} (roomId=${creator.roomId}) không khớp với roomId=${t.roomId}.`
+      );
     }
   }
 
