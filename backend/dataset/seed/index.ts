@@ -6,7 +6,7 @@
 
 import path from 'path';
 import dotenv from 'dotenv';
-import { Role, Prisma } from '@prisma/client';
+import { Role, RoomStatus, Prisma } from '@prisma/client';
 import defaultPrisma from '../../src/database/prisma';
 import { DATASET_CONFIG } from '../config/dataset.config';
 import { PRNG } from './utils/random';
@@ -408,9 +408,15 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
     );
   }
 
-  // 3. Kiểm tra tính duy nhất của các trường unique
+  // 3. Kiểm tra enum RoomStatus và tính duy nhất của các trường unique
+  const validRoomStatuses = new Set<RoomStatus>(Object.values(RoomStatus));
   const roomNumbers = new Set<string>();
   for (const r of dataset.rooms) {
+    if (!validRoomStatuses.has(r.status)) {
+      throw new Error(
+        `[Pre-write Validation Failed] Room #${r.id} (${r.roomNumber}) có status không hợp lệ: ${String(r.status)}.`
+      );
+    }
     if (roomNumbers.has(r.roomNumber)) {
       throw new Error(`[Pre-write Validation Failed] roomNumber bị trùng lặp: ${r.roomNumber}`);
     }
@@ -453,8 +459,14 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
         throw new Error(`[Pre-write Validation Failed] Nhân sự ${u.username} (${u.role}) không được phép có roomId.`);
       }
     } else if (u.roomId !== null) {
-      if (!roomMap.has(u.roomId)) {
+      const assignedRoom = roomMap.get(u.roomId);
+      if (!assignedRoom) {
         throw new Error(`[Pre-write Validation Failed] Cư dân ${u.username} tham chiếu roomId ${u.roomId} không tồn tại.`);
+      }
+      if (assignedRoom.status !== RoomStatus.OCCUPIED) {
+        throw new Error(
+          `[Pre-write Validation Failed] Cư dân ${u.username} được gán vào phòng #${u.roomId} (${assignedRoom.roomNumber}) có trạng thái ${assignedRoom.status} (yêu cầu ${RoomStatus.OCCUPIED}).`
+        );
       }
     }
   }
@@ -577,13 +589,20 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
         throw new Error(`[Pre-write Validation Failed] Ticket #${t.id} technicianId ${t.technicianId} không phải TECHNICIAN.`);
       }
     }
-    if (t.roomId !== null && !roomMap.has(t.roomId)) {
-      throw new Error(`[Pre-write Validation Failed] Ticket #${t.id} tham chiếu roomId ${t.roomId} không tồn tại.`);
-    }
-    if (t.roomId !== null && creator.role === Role.RESIDENT && creator.roomId !== t.roomId) {
-      throw new Error(
-        `[Pre-write Validation Failed] Ticket #${t.id} của cư dân #${creator.id} (roomId=${creator.roomId}) không khớp với roomId=${t.roomId}.`
-      );
+    if (t.roomId !== null) {
+      if (!roomMap.has(t.roomId)) {
+        throw new Error(`[Pre-write Validation Failed] Ticket #${t.id} tham chiếu roomId ${t.roomId} không tồn tại.`);
+      }
+      if (creator.role !== Role.RESIDENT) {
+        throw new Error(
+          `[Pre-write Validation Failed] Ticket #${t.id} của căn hộ #${t.roomId} có người tạo mang vai trò ${creator.role} (chỉ RESIDENT mới được báo sự cố căn hộ).`
+        );
+      }
+      if (creator.roomId !== t.roomId) {
+        throw new Error(
+          `[Pre-write Validation Failed] Ticket #${t.id} của cư dân #${creator.id} (roomId=${creator.roomId}) không khớp với roomId=${t.roomId}.`
+        );
+      }
     }
   }
 

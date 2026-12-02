@@ -27,6 +27,8 @@ export interface GeneratedInvoice {
   updatedAt: Date;
 }
 
+const MAX_DECIMAL_12_2 = new Prisma.Decimal('9999999999.99');
+
 export interface InvoiceGeneratorOptions {
   count?: number;
   seed?: number;
@@ -239,8 +241,8 @@ export function generateInvoicesAndPayments(
       // 5. Tổng tiền = 4 khoản phí
       const totalAmount = managementFee.plus(parkingFee).plus(waterFee).plus(otherFee).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
-      // Edge Case: Kiểm tra giới hạn Decimal(12,2)
-      if (totalAmount.greaterThan('999999999.99')) {
+      // Edge Case: Kiểm tra giới hạn PostgreSQL DECIMAL(12,2) bằng Prisma.Decimal chính xác
+      if (totalAmount.greaterThan(MAX_DECIMAL_12_2)) {
         throw new Error(`[InvoiceGenerator] totalAmount ${totalAmount.toString()} vượt quá giới hạn Decimal(12,2).`);
       }
 

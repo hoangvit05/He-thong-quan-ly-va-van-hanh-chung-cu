@@ -34,7 +34,7 @@ Quản lý toàn bộ người dùng trong hệ thống (Quản trị viên, Ban
 | `role` | `Role` | Không | `RESIDENT` | `@@index([role, isApproved])` | Vai trò người dùng | 1 `ADMIN`, 2 `BQL`, 5 `TECHNICIAN`, 100–150 `RESIDENT` (mặc định 120). |
 | `roomId` | `Int` | Có | `null` | `@@index([roomId])`, FK $\rightarrow$ `Room.id` | Căn hộ cư dân đang cư trú | `null` cho Admin, BQL, Thợ. Với Cư dân: liên kết với các phòng có `status = OCCUPIED`. |
 | `isApproved` | `Boolean` | Không | `false` | `@@index([role, isApproved])` | Đã phê duyệt tài khoản | Admin, BQL, Thợ: luôn `true`. Cư dân: ~95% `true`, ~5% `false` (chờ duyệt). |
-| `createdAt` | `DateTime` | Không | `now()` | Không | Thời điểm tạo tài khoản | $\ge Room.createdAt$. |
+| `createdAt` | `DateTime` | Không | `now()` | Không | Thời điểm tạo tài khoản | Nhân sự (`ADMIN`, `BQL`, `TECHNICIAN`): mốc cố định `2026-05-01T00:00:00.000Z`; Cư dân (`RESIDENT`): sau `Room.createdAt` từ 1 đến 15 ngày. |
 | `updatedAt` | `DateTime` | Không | `@updatedAt` | Không | Thời điểm cập nhật cuối | $\ge createdAt$. |
 
 ---
