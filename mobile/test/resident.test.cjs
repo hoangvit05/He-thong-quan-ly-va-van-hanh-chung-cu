@@ -1318,14 +1318,116 @@ test('pending media persists across simulated app restart and recovers via confi
   assert.equal(cloudCalls.length, 2); // still 1 per prior upload, 0 new upload on recovery!
   assert.equal(calls.filter(c => c.url === '/api/media/signature').length, 2);
   assert.match(text(), /Đã xác nhận tệp đính kèm/);
-  assert.equal(memory.get('@apartment-management/pending-ticket-media'), undefined);
+  const waitingRaw = memory.get('@apartment-management/pending-ticket-media');
+  assert.ok(waitingRaw);
+  const waitingRecord = JSON.parse(waitingRaw);
+  assert.equal(waitingRecord.stage, 'confirmed_waiting_ticket');
+  assert.equal(waitingRecord.confirmed.secureUrl, confirmedPhoto.secureUrl);
+  assert.equal(waitingRaw.includes('test-intent'), false);
 
-  // Submit ticket reuses the confirmed URL immediately.
+  // Submit ticket reuses the confirmed URL immediately and clears recovery record on 200.
   await fillTicket();
   await press('Gửi báo hỏng');
   assert.equal(cloudCalls.length, 2);
   assert.equal(calls.filter(c => c.url === '/api/media/confirm').length, 3);
   assert.match(text(), /Đã tiếp nhận phiếu #42/);
+  assert.equal(memory.get('@apartment-management/pending-ticket-media'), undefined);
+});
+
+test('confirmed_waiting_ticket persists across Ticket API failure, app force-stop, restart, and user removal', async () => {
+  await setAuthToken('resident-confirmed-jwt');
+  let ticketAttempts = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, signature);
+    if (config.url === '/api/media/confirm') return ok(config, confirmedPhoto);
+    if (config.url === '/api/tickets') {
+      ticketAttempts++;
+      if (ticketAttempts === 1) return fail(config, 503, 'Lỗi tạo phiếu tạm thời.');
+      return ok(config, ticketFixture);
+    }
+    throw Error('Unexpected ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } };
+  };
+
+  await mount(CreateTicketScreen);
+  await fillTicket();
+  await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  // Ticket failed with 503 -> recovery record MUST remain confirmed_waiting_ticket
+  assert.match(text(), /Lỗi tạo phiếu tạm thời/);
+  const savedAfterFail = JSON.parse(memory.get('@apartment-management/pending-ticket-media'));
+  assert.equal(savedAfterFail.stage, 'confirmed_waiting_ticket');
+  assert.equal(savedAfterFail.confirmed.secureUrl, confirmedPhoto.secureUrl);
+
+  // Simulate force-stop before Ticket creation succeeds, with stale Intent Token expired
+  await act(async () => renderer.unmount());
+  renderer = null;
+
+  // Cold restart: even if /signature or /confirm are disabled (intent expired), ticket submission must work using recovered confirmed asset
+  adapter(config => {
+    if (config.url === '/api/tickets') return ok(config, ticketFixture);
+    throw Error('Should not re-upload or re-confirm after confirmed_waiting_ticket recovery: ' + config.url);
+  });
+  await mount(CreateTicketScreen);
+  await flush();
+  assert.match(text(), /Đã khôi phục tệp đính kèm đã xác nhận từ phiên trước/);
+  assert.doesNotMatch(text(), /Xác nhận tệp đã tải/);
+  await fillTicket();
+  await press('Gửi báo hỏng');
+  assert.equal(cloudCalls.length, 1);
+  assert.equal(calls.filter(c => c.url === '/api/media/signature').length, 1);
+  assert.equal(calls.filter(c => c.url === '/api/media/confirm').length, 1);
+  const ticketPosts = calls.filter(c => c.url === '/api/tickets');
+  assert.equal(ticketPosts.length, 2);
+  assert.equal(JSON.parse(ticketPosts[1].data).mediaUrl, confirmedPhoto.secureUrl);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+  assert.equal(memory.get('@apartment-management/pending-ticket-media'), undefined);
+
+  // Explicit user removal deletes confirmed_waiting_ticket recovery state safely
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, signature);
+    if (config.url === '/api/media/confirm') return ok(config, confirmedPhoto);
+    if (config.url === '/api/tickets') return fail(config, 503, 'Lỗi mạng');
+    throw Error('Unexpected ' + config.url);
+  });
+  await press('Tạo phiếu khác');
+  await fillTicket();
+  await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  assert.ok(memory.get('@apartment-management/pending-ticket-media'));
+  await press('Bỏ tệp đính kèm');
+  await flush();
+  assert.equal(memory.get('@apartment-management/pending-ticket-media'), undefined);
+});
+
+test('corrupted recovery storage and storage I/O failures fail safely without blocking CreateTicketScreen', async () => {
+  await setAuthToken('resident-safe-jwt');
+  memory.set('@apartment-management/pending-ticket-media', '{invalid-json');
+  assert.equal(await loadPendingMedia(), null);
+  assert.equal(memory.get('@apartment-management/pending-ticket-media'), undefined);
+
+  const origGet = storage.getItem;
+  const origSet = storage.setItem;
+  storage.getItem = async () => { throw new Error('Disk read error'); };
+  storage.setItem = async () => { throw new Error('Disk write error'); };
+  try {
+    adapter(config => {
+      if (config.url === '/api/tickets') return ok(config, ticketFixture);
+      throw Error('Unexpected ' + config.url);
+    });
+    await mount(CreateTicketScreen);
+    await flush();
+    await fillTicket();
+    await press('Gửi báo hỏng');
+    assert.match(text(), /Đã tiếp nhận phiếu #42/);
+  } finally {
+    storage.getItem = origGet;
+    storage.setItem = origSet;
+  }
 });
 
 test('expired intent token on recovered pending media clears storage and requests fresh upload intent', async () => {

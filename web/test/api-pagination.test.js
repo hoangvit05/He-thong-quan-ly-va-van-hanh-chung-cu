@@ -249,4 +249,146 @@ describe('1. WEB PAGINATION COMPLETENESS & BOUNDARY PROTECTION (PHASE E)', () =>
       );
     }
   });
+
+  it('PG-09: total không khớp với totalPages hoặc items thiếu ở trang cuối -> không bao giờ đánh dấu isComplete=true', async () => {
+    // Trường hợp thực tế Prompt 10 nêu: page=1, limit=100, total=5500, totalPages=50
+    let mismatchCalls = 0;
+    const mismatchRes = await fetchAllPaginatedItems('/api/notifications', undefined, {
+      client: {
+        get: async () => {
+          mismatchCalls++;
+          return {
+            success: true,
+            data: makeItems(100),
+            pagination: { page: 1, limit: 100, total: 5500, totalPages: 50 },
+          };
+        },
+      },
+    });
+    assert.strictEqual(mismatchCalls, 1);
+    assert.strictEqual(mismatchRes.isComplete, false);
+    assert.strictEqual(mismatchRes.truncated, true);
+    assert.strictEqual(mismatchRes.truncationReason, 'INVALID_PAGINATION');
+
+    // Server nói total=150, totalPages=2 nhưng tổng số items thu được chỉ là 120
+    let shortTotalCalls = 0;
+    const shortRes = await fetchAllPaginatedItems('/api/rooms', undefined, {
+      client: {
+        get: async (url) => {
+          shortTotalCalls++;
+          const page = Number(new URLSearchParams(url.split('?')[1]).get('page'));
+          return {
+            success: true,
+            data: page === 1 ? makeItems(100, 1) : makeItems(20, 101),
+            pagination: { page, limit: 100, total: 150, totalPages: 2 },
+          };
+        },
+      },
+    });
+    assert.strictEqual(shortTotalCalls, 2);
+    assert.strictEqual(shortRes.isComplete, false);
+    assert.strictEqual(shortRes.truncationReason, 'INVALID_PAGINATION');
+  });
+
+  it('PG-10: pagination.page không khớp với page đang request -> dừng ngay, tránh lặp vô hạn', async () => {
+    let calls = 0;
+    const res = await fetchAllPaginatedItems('/api/rooms', undefined, {
+      client: {
+        get: async () => {
+          calls++;
+          return {
+            success: true,
+            data: makeItems(100),
+            pagination: { page: 1, limit: 100, total: 200, totalPages: 2 },
+          };
+        },
+      },
+    });
+    assert.strictEqual(calls, 2);
+    assert.strictEqual(res.isComplete, false);
+    assert.strictEqual(res.truncated, true);
+    assert.strictEqual(res.truncationReason, 'INVALID_PAGINATION');
+  });
+
+  it('PG-11: totalPages hoặc total hoặc limit thay đổi bất thường giữa các trang -> dừng ngay và báo INVALID_PAGINATION', async () => {
+    // totalPages drift: trang 1 báo totalPages=3, trang 2 báo totalPages=2
+    let driftPagesCalls = 0;
+    const driftPages = await fetchAllPaginatedItems('/api/rooms', undefined, {
+      client: {
+        get: async () => {
+          driftPagesCalls++;
+          return {
+            success: true,
+            data: makeItems(100),
+            pagination:
+              driftPagesCalls === 1
+                ? { page: 1, limit: 100, total: 250, totalPages: 3 }
+                : { page: 2, limit: 100, total: 150, totalPages: 2 },
+          };
+        },
+      },
+    });
+    assert.strictEqual(driftPagesCalls, 2);
+    assert.strictEqual(driftPages.isComplete, false);
+    assert.strictEqual(driftPages.truncationReason, 'INVALID_PAGINATION');
+
+    // limit drift
+    let driftLimitCalls = 0;
+    const driftLimit = await fetchAllPaginatedItems('/api/rooms', undefined, {
+      client: {
+        get: async () => {
+          driftLimitCalls++;
+          return {
+            success: true,
+            data: makeItems(50),
+            pagination:
+              driftLimitCalls === 1
+                ? { page: 1, limit: 50, total: 100, totalPages: 2 }
+                : { page: 2, limit: 25, total: 100, totalPages: 4 },
+          };
+        },
+      },
+    });
+    assert.strictEqual(driftLimitCalls, 2);
+    assert.strictEqual(driftLimit.isComplete, false);
+    assert.strictEqual(driftLimit.truncationReason, 'INVALID_PAGINATION');
+  });
+
+  it('PG-12: Metadata hợp lệ, ổn định (server trả limit riêng nhỏ hơn 100) -> isComplete=true, đủ toàn bộ items', async () => {
+    const res = await fetchAllPaginatedItems('/api/rooms', undefined, {
+      client: {
+        get: async (url) => {
+          const page = Number(new URLSearchParams(url.split('?')[1]).get('page'));
+          return {
+            success: true,
+            data: page === 3 ? makeItems(20, 101) : makeItems(50, (page - 1) * 50 + 1),
+            pagination: { page, limit: 50, total: 120, totalPages: 3 },
+          };
+        },
+      },
+    });
+    assert.strictEqual(res.isComplete, true);
+    assert.strictEqual(res.truncated, false);
+    assert.strictEqual(res.items.length, 120);
+    assert.strictEqual(res.pagesFetched, 3);
+  });
+
+  it('PG-13: Metadata thiếu các trường tùy chọn (page/limit/total vắng) nhưng tổng quan hợp lệ -> xử lý an toàn', async () => {
+    let calls = 0;
+    const res = await fetchAllPaginatedItems('/api/rooms', undefined, {
+      client: {
+        get: async () => {
+          calls++;
+          return {
+            success: true,
+            data: calls === 2 ? makeItems(15, 101) : makeItems(100, 1),
+            pagination: { totalPages: 2 },
+          };
+        },
+      },
+    });
+    assert.strictEqual(res.isComplete, true);
+    assert.strictEqual(res.truncated, false);
+    assert.strictEqual(res.items.length, 115);
+  });
 });

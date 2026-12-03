@@ -152,6 +152,9 @@ jobs:
 
       - name: 4. Validate Prisma Schema & Generate Client
         working-directory: backend
+        env:
+          # Placeholder URL phục vụ Prisma CLI validate schema mà không cần kết nối database thật.
+          DATABASE_URL: "postgresql://ci_schema_check:ci_schema_check@127.0.0.1:5432/ci_schema_check?schema=public"
         run: |
           set -euo pipefail
           npx prisma validate --schema=src/database/schema.prisma

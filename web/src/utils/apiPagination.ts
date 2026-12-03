@@ -82,6 +82,8 @@ export async function fetchAllPaginatedItems<T>(
   let pagesFetched = 0;
   let expectedTotalPages: number | null = null;
   let expectedTotalItems: number | null = null;
+  let baselineLimit: number | null = null;
+  let hasBaseline = false;
   let isComplete = true;
   let aborted = false;
   let truncationReason: PaginationTruncationReason | undefined;
@@ -140,26 +142,55 @@ export async function fetchAllPaginatedItems<T>(
     pagesFetched += 1;
     items.push(...res.data);
 
-    const pagination = res.pagination;
-    if (pagination !== undefined) {
-      const rawTotal = pagination.total;
-      const rawTotalPages = pagination.totalPages;
+    const pagination = res.pagination as
+      | { page?: unknown; limit?: unknown; total?: unknown; totalPages?: unknown }
+      | undefined;
 
-      if (typeof rawTotal === 'number') {
-        if (!Number.isInteger(rawTotal) || rawTotal < 0) {
-          markIncomplete('INVALID_PAGINATION');
-          break;
-        }
-        expectedTotalItems = rawTotal;
-      } else if (rawTotal !== undefined && rawTotal !== null) {
+    if (pagination !== undefined) {
+      if (pagination === null || typeof pagination !== 'object') {
         markIncomplete('INVALID_PAGINATION');
         break;
       }
 
-      const validEmptyTotalPages =
-        rawTotalPages === 0 && res.data.length === 0 && (rawTotal === 0 || rawTotal === undefined);
-      if (validEmptyTotalPages) {
-        expectedTotalPages = 0;
+      if (pagination.page !== undefined && pagination.page !== null) {
+        if (typeof pagination.page !== 'number' || !Number.isInteger(pagination.page) || pagination.page !== page) {
+          markIncomplete('INVALID_PAGINATION');
+          break;
+        }
+      }
+
+      let resolvedLimit: number | null = null;
+      if (pagination.limit !== undefined && pagination.limit !== null) {
+        if (
+          typeof pagination.limit !== 'number' ||
+          !Number.isInteger(pagination.limit) ||
+          pagination.limit < 1 ||
+          pagination.limit > PAGINATION_PAGE_LIMIT
+        ) {
+          markIncomplete('INVALID_PAGINATION');
+          break;
+        }
+        resolvedLimit = pagination.limit;
+      }
+
+      let resolvedTotal: number | null = null;
+      if (pagination.total !== undefined && pagination.total !== null) {
+        if (typeof pagination.total !== 'number' || !Number.isInteger(pagination.total) || pagination.total < 0) {
+          markIncomplete('INVALID_PAGINATION');
+          break;
+        }
+        resolvedTotal = pagination.total;
+      }
+
+      const rawTotalPages = pagination.totalPages;
+      const validEmpty =
+        res.data.length === 0 &&
+        (resolvedTotal === 0 || resolvedTotal === null) &&
+        (rawTotalPages === 0 || rawTotalPages === 1);
+
+      if (validEmpty && page === 1 && !hasBaseline) {
+        expectedTotalPages = rawTotalPages as number;
+        expectedTotalItems = resolvedTotal ?? 0;
         break;
       }
 
@@ -168,9 +199,54 @@ export async function fetchAllPaginatedItems<T>(
         break;
       }
 
-      expectedTotalPages = rawTotalPages;
+      const effectiveLimit = resolvedLimit ?? baselineLimit ?? pageLimit;
+      if (res.data.length > effectiveLimit) {
+        markIncomplete('INVALID_PAGINATION');
+        break;
+      }
 
-      if (page >= expectedTotalPages) {
+      if (resolvedTotal !== null) {
+        if (resolvedTotal === 0 && (res.data.length > 0 || rawTotalPages > 1)) {
+          markIncomplete('INVALID_PAGINATION');
+          break;
+        }
+        if (resolvedTotal > 0) {
+          const expectedPagesFromTotal = Math.ceil(resolvedTotal / effectiveLimit);
+          if (rawTotalPages !== expectedPagesFromTotal) {
+            markIncomplete('INVALID_PAGINATION');
+            break;
+          }
+          if (res.data.length === 0) {
+            markIncomplete('INVALID_PAGINATION');
+            break;
+          }
+        }
+      }
+
+      if (!hasBaseline) {
+        hasBaseline = true;
+        expectedTotalPages = rawTotalPages;
+        expectedTotalItems = resolvedTotal;
+        baselineLimit = resolvedLimit;
+      } else {
+        if (rawTotalPages !== expectedTotalPages) {
+          markIncomplete('INVALID_PAGINATION');
+          break;
+        }
+        if (expectedTotalItems !== resolvedTotal) {
+          markIncomplete('INVALID_PAGINATION');
+          break;
+        }
+        if (baselineLimit !== resolvedLimit) {
+          markIncomplete('INVALID_PAGINATION');
+          break;
+        }
+      }
+
+      if (page >= rawTotalPages) {
+        if (expectedTotalItems !== null && items.length !== expectedTotalItems) {
+          markIncomplete('INVALID_PAGINATION');
+        }
         break;
       }
 

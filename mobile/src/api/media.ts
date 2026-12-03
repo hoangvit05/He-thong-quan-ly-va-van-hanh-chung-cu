@@ -93,11 +93,21 @@ export interface UploadAttachmentOptions {
   onStage?: (stage: MediaTransferStage) => void;
   onPendingConfirm?: (pending: PendingMediaConfirm | null) => void;
 }
-export interface RecoveredPendingMedia {
-  attachment: Attachment;
-  pending: PendingMediaConfirm;
-  savedAt: number;
-}
+export type MediaRecoveryStage = 'pending_confirm' | 'confirmed_waiting_ticket';
+export type RecoveredPendingMedia =
+  | {
+      stage: 'pending_confirm';
+      attachment: Attachment;
+      pending: PendingMediaConfirm;
+      savedAt: number;
+    }
+  | {
+      stage: 'confirmed_waiting_ticket';
+      attachment: Attachment;
+      confirmed: ConfirmedMedia;
+      sessionVersion: number;
+      savedAt: number;
+    };
 const PENDING_MEDIA_KEY = '@apartment-management/pending-ticket-media';
 const PENDING_MEDIA_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 let pendingStorageQueue: Promise<unknown> = Promise.resolve();
@@ -135,6 +145,7 @@ export async function savePendingMedia(
       const snapshot = await tokenStore.snapshot();
       if (!snapshot.token || snapshot.version !== expectedSessionVersion) return;
       const record = {
+        stage: 'pending_confirm' as const,
         sessionDigest: sessionDigestForToken(snapshot.token),
         attachment: {
           uri: file.uri, name: file.name, format: file.format, mimeType: file.mimeType, kind: file.kind, bytes: file.bytes,
@@ -154,6 +165,36 @@ export async function savePendingMedia(
     } catch { /* best-effort persistence; never fail upload flow due to cache storage */ }
   });
 }
+export async function saveConfirmedMedia(
+  confirmed: ConfirmedMedia,
+  file: Attachment,
+  expectedSessionVersion: number
+): Promise<void> {
+  await runPendingStorage(async () => {
+    try {
+      const snapshot = await tokenStore.snapshot();
+      if (!snapshot.token || snapshot.version !== expectedSessionVersion) return;
+      // Only persist non-secret confirmed MediaAsset metadata; never store JWT, intentToken or API secrets.
+      const record = {
+        stage: 'confirmed_waiting_ticket' as const,
+        sessionDigest: sessionDigestForToken(snapshot.token),
+        attachment: {
+          uri: file.uri, name: file.name, format: file.format, mimeType: file.mimeType, kind: file.kind, bytes: file.bytes,
+        },
+        confirmed: {
+          publicId: confirmed.publicId,
+          secureUrl: confirmed.secureUrl,
+          resourceType: confirmed.resourceType,
+          format: confirmed.format,
+          bytes: confirmed.bytes,
+          purpose: confirmed.purpose,
+        },
+        savedAt: Date.now(),
+      };
+      await AsyncStorage.setItem(PENDING_MEDIA_KEY, JSON.stringify(record));
+    } catch { /* best-effort persistence */ }
+  });
+}
 export async function loadPendingMedia(): Promise<RecoveredPendingMedia | null> {
   return runPendingStorage(async () => {
     try {
@@ -165,16 +206,17 @@ export async function loadPendingMedia(): Promise<RecoveredPendingMedia | null> 
       const raw = await AsyncStorage.getItem(PENDING_MEDIA_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as {
+        stage?: MediaRecoveryStage;
         sessionDigest?: string;
         attachment?: Attachment;
         pending?: Omit<PendingMediaConfirm, 'sessionVersion'>;
+        confirmed?: ConfirmedMedia;
         savedAt?: number;
       };
       if (
         !parsed ||
         parsed.sessionDigest !== sessionDigestForToken(snapshot.token) ||
         !parsed.attachment ||
-        !parsed.pending ||
         typeof parsed.savedAt !== 'number' ||
         !Number.isFinite(parsed.savedAt) ||
         Date.now() - parsed.savedAt > PENDING_MEDIA_MAX_AGE_MS ||
@@ -184,21 +226,49 @@ export async function loadPendingMedia(): Promise<RecoveredPendingMedia | null> 
         return null;
       }
       validateAttachment(parsed.attachment);
-      if (
-        parsed.pending.uri !== parsed.attachment.uri ||
-        !parsed.pending.publicId ||
-        !parsed.pending.intentToken ||
-        !parsed.pending.cloudName ||
-        !Array.isArray(parsed.pending.allowedFormats)
-      ) {
-        await AsyncStorage.removeItem(PENDING_MEDIA_KEY);
-        return null;
+
+      if (parsed.stage === 'confirmed_waiting_ticket') {
+        const c = parsed.confirmed;
+        if (
+          !c ||
+          typeof c.publicId !== 'string' || !c.publicId ||
+          typeof c.secureUrl !== 'string' || !/^https:\/\/res\.cloudinary\.com\//.test(c.secureUrl) ||
+          c.resourceType !== parsed.attachment.kind ||
+          c.purpose !== 'tickets' ||
+          typeof c.format !== 'string' || !c.format ||
+          !Number.isSafeInteger(c.bytes) || c.bytes <= 0 || c.bytes > mediaLimits[parsed.attachment.kind]
+        ) {
+          await AsyncStorage.removeItem(PENDING_MEDIA_KEY);
+          return null;
+        }
+        return {
+          stage: 'confirmed_waiting_ticket',
+          attachment: parsed.attachment,
+          confirmed: c,
+          sessionVersion: snapshot.version,
+          savedAt: parsed.savedAt,
+        };
       }
-      return {
-        attachment: parsed.attachment,
-        pending: { ...parsed.pending, sessionVersion: snapshot.version },
-        savedAt: parsed.savedAt,
-      };
+
+      if (
+        (parsed.stage === undefined || parsed.stage === 'pending_confirm') &&
+        parsed.pending &&
+        parsed.pending.uri === parsed.attachment.uri &&
+        typeof parsed.pending.publicId === 'string' && parsed.pending.publicId &&
+        typeof parsed.pending.intentToken === 'string' && parsed.pending.intentToken &&
+        typeof parsed.pending.cloudName === 'string' && parsed.pending.cloudName &&
+        Array.isArray(parsed.pending.allowedFormats)
+      ) {
+        return {
+          stage: 'pending_confirm',
+          attachment: parsed.attachment,
+          pending: { ...parsed.pending, sessionVersion: snapshot.version },
+          savedAt: parsed.savedAt,
+        };
+      }
+
+      await AsyncStorage.removeItem(PENDING_MEDIA_KEY);
+      return null;
     } catch {
       try { await AsyncStorage.removeItem(PENDING_MEDIA_KEY); } catch { /* ignore */ }
       return null;
@@ -303,7 +373,8 @@ export async function confirmUploadedMedia(
     await clearPendingMedia();
     throw new MediaTransferError('Máy chủ chưa xác nhận tệp hợp lệ.', { stage: 'confirm', retryableConfirm: false });
   }
-  await clearPendingMedia();
+  // Persist confirmed state until Ticket creation succeeds or attachment is explicitly removed.
+  await saveConfirmedMedia(confirmed, file, pending.sessionVersion);
   return confirmed;
 }
 export async function uploadAttachment(

@@ -47,10 +47,22 @@ export function CreateTicketScreen() {
         const recovered = await loadPendingMedia();
         if (!mounted.current || !recovered || touchedAttachment.current) return;
         setAttachment(recovered.attachment);
-        confirmed.current = null;
-        pendingConfirm.current = recovered.pending;
-        setHasPendingConfirm(true);
-        setRecoveredNotice(true);
+        if (recovered.stage === 'confirmed_waiting_ticket') {
+          confirmed.current = {
+            uri: recovered.attachment.uri,
+            version: recovered.sessionVersion,
+            media: recovered.confirmed,
+          };
+          pendingConfirm.current = null;
+          setHasPendingConfirm(false);
+          setRecoveredNotice(false);
+          setMediaNotice('Đã khôi phục tệp đính kèm đã xác nhận từ phiên trước. Bấm Gửi báo hỏng để hoàn tất phiếu mà không tải lại.');
+        } else {
+          confirmed.current = null;
+          pendingConfirm.current = recovered.pending;
+          setHasPendingConfirm(true);
+          setRecoveredNotice(true);
+        }
       } catch {
         // Ignore recovery errors so ticket form remains usable.
       }
@@ -161,14 +173,16 @@ export function CreateTicketScreen() {
         ...(title.trim() ? { title: title.trim() } : {}), category: category.trim(), description: description.trim(),
         ...(common ? { roomId: null } : {}), ...(mediaUrl ? { mediaUrl } : {}),
       });
-      if (ticket && mounted.current) {
-        setReceipt(ticket);
-        confirmed.current = null;
-        pendingConfirm.current = null;
-        setHasPendingConfirm(false);
-        setRecoveredNotice(false);
-        setMediaNotice('');
-        void clearPendingMedia();
+      if (ticket) {
+        await clearPendingMedia();
+        if (mounted.current) {
+          setReceipt(ticket);
+          confirmed.current = null;
+          pendingConfirm.current = null;
+          setHasPendingConfirm(false);
+          setRecoveredNotice(false);
+          setMediaNotice('');
+        }
       }
     } catch (cause) {
       if (cause instanceof MediaTransferError) {
