@@ -28,6 +28,7 @@ import {
   confirmedAssetsStore,
 } from './media.service';
 import prisma from '../../database/prisma';
+import { getJwtSecret } from '../../common/middleware/auth';
 
 let totalAssertions = 0;
 
@@ -37,10 +38,8 @@ function check(condition: boolean, message: string) {
   console.log(`  ✅ [PASS] ${message}`);
 }
 
-const JWT_SECRET = process.env.JWT_SECRET || 'super-secret-jwt-key';
-
 function generateTestToken(payload: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: '1h' });
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: '1h' });
 }
 
 async function runMediaUnitTests() {
@@ -1100,6 +1099,133 @@ async function runMediaUnitTests() {
       (prisma as any).mediaAsset = origMediaAsset;
       (cloudinary.utils as any).private_download_url = origPrivateDownloadUrl;
       void origMediaFindUnique;
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // NHÓM 8: HARDENING PROMPT 02 (F-08 PRODUCTION MEMORY LEAK, F-20 NO UPLOAD DOWNGRADE & ORPHAN CLEANUP)
+  // -------------------------------------------------------------------
+  console.log('\n8. Kiểm thử Hardening Prompt 02 (No Heap Leak, No Authenticated Downgrade, Orphan Cleanup):');
+  {
+    const { reconcileOrphanedMediaAssets } = await import('./media-cleanup.service');
+    const origAllowInMemory = process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
+    const origTicketFindUnique = prisma.ticket.findUnique;
+    const origCloudinaryResource = cloudinary.api.resource;
+
+    try {
+      confirmedAssetsStore.clear();
+      delete process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
+
+      (prisma.ticket as any).findUnique = async () => null;
+      (prisma as any).mediaAsset = {
+        findUnique: async () => null,
+        upsert: async (args: any) => ({ id: 901, ...args.create }),
+      };
+
+      const sig = await createUploadSignature(
+        { id: 303, role: Role.RESIDENT, roomId: 3 },
+        { purpose: 'tickets', resourceType: 'image' }
+      );
+
+      // F-08: Khi PostgreSQL persistence thành công, KHÔNG ghi thêm vào confirmedAssetsStore
+      (cloudinary.api as any).resource = async (pid: string, opts: any) => {
+        if (opts?.type !== 'authenticated') {
+          throw new Error('Unexpected downgrade check');
+        }
+        return {
+          public_id: `${sig.folder}/${pid}`,
+          secure_url: `https://res.cloudinary.com/apartment_cloud_test/image/authenticated/${sig.folder}/${pid}.jpg`,
+          bytes: 50000,
+          format: 'jpg',
+          width: 800,
+          height: 600,
+        };
+      };
+
+      await confirmUploadedAsset(
+        { id: 303, role: Role.RESIDENT, roomId: 3 },
+        { publicId: sig.publicId, intentToken: sig.intentToken, resourceType: 'image' }
+      );
+      check(
+        confirmedAssetsStore.size === 0,
+        'F-08: Khi DB lưu thành công, confirmedAssetsStore không tích lũy gây rò rỉ bộ nhớ'
+      );
+
+      // F-20: Khi deliveryType là 'authenticated' và Cloudinary báo 404, KHÔNG fallback sang 'upload'
+      let queriedUploadFallback = false;
+      (cloudinary.api as any).resource = async (_pid: string, opts: any) => {
+        if (opts?.type === 'upload') {
+          queriedUploadFallback = true;
+          return { public_id: 'downgraded', secure_url: 'https://example.com/a.jpg', bytes: 100, format: 'jpg' };
+        }
+        const err: any = new Error('Resource not found');
+        err.http_code = 404;
+        throw err;
+      };
+
+      let rejectedDowngrade = false;
+      try {
+        await confirmUploadedAsset(
+          { id: 303, role: Role.RESIDENT, roomId: 3 },
+          { publicId: sig.publicId, intentToken: sig.intentToken, resourceType: 'image' }
+        );
+      } catch (e: any) {
+        rejectedDowngrade = String(e?.message || '').startsWith('ASSET_NOT_FOUND:');
+      }
+      check(
+        rejectedDowngrade && !queriedUploadFallback,
+        'F-20: Fail-Closed: không hạ cấp authenticated xuống public upload khi xác nhận tài sản riêng tư'
+      );
+
+      // F-08: Orphan reconciliation dryRun & bảo vệ asset đã gắn ticketId
+      let destroyedCount = 0;
+      const mockPrismaCleanup = {
+        mediaAsset: {
+          findMany: async () => [
+            {
+              id: 1,
+              publicId: 'apartment/tickets/orphan_1',
+              purpose: 'tickets',
+              resourceType: 'image',
+              deliveryType: 'authenticated',
+              ticketId: null,
+              createdAt: new Date(Date.now() - 48 * 3600 * 1000),
+            },
+            {
+              id: 2,
+              publicId: 'apartment/tickets/attached_2',
+              purpose: 'tickets',
+              resourceType: 'image',
+              deliveryType: 'authenticated',
+              ticketId: 55,
+              createdAt: new Date(Date.now() - 48 * 3600 * 1000),
+            },
+          ],
+          deleteMany: async () => ({ count: 1 }),
+        },
+      };
+
+      const dryRunRes = await reconcileOrphanedMediaAssets({
+        dryRun: true,
+        prismaClient: mockPrismaCleanup,
+        destroyFn: async () => {
+          destroyedCount++;
+        },
+        logger: () => {},
+      });
+      check(
+        dryRunRes.dryRun === true &&
+          dryRunRes.eligibleCount === 1 &&
+          dryRunRes.candidates[0].publicId === 'apartment/tickets/orphan_1' &&
+          destroyedCount === 0,
+        'F-08: Orphan reconcile dryRun chỉ liệt kê asset chưa gắn ticket và không xóa dữ liệu'
+      );
+    } finally {
+      if (origAllowInMemory !== undefined) process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK = origAllowInMemory;
+      else delete process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
+      (prisma.ticket as any).findUnique = origTicketFindUnique;
+      (prisma as any).mediaAsset = origMediaAsset;
+      cloudinary.api.resource = origCloudinaryResource;
     }
   }
 

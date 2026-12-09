@@ -7,6 +7,7 @@ import { Role } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireAuth } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
+import { mediaSignatureRateLimiter } from '../../common/middleware/rate-limit';
 import { validateSignatureRequest, validateConfirmRequest } from './media.validator';
 import { createUploadSignature, confirmUploadedAsset, generateSignedAccessUrl } from './media.service';
 
@@ -20,7 +21,7 @@ router.use(requireAuth);
  * 1. CẤP CHỮ KÝ TẢI LÊN CLOUDINARY TRỰC TIẾP (DIRECT SIGNED UPLOAD)
  * POST /api/media/signature
  */
-router.post('/signature', async (req: Request, res: Response) => {
+router.post('/signature', mediaSignatureRateLimiter, async (req: Request, res: Response) => {
   try {
     const validation = validateSignatureRequest(req.body);
     if (!validation.isValid || !validation.data) {

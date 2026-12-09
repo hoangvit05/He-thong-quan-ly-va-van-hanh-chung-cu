@@ -1,4 +1,6 @@
 import { Role } from '@prisma/client';
+import { normalizePhone, validatePasswordStrength } from '../../common/utils/security';
+import { parsePositiveInt } from '../../common/utils/validation';
 
 export interface ValidationResult<T> {
   isValid: boolean;
@@ -108,12 +110,9 @@ export function validateCreateStaffInput(body: any): ValidationResult<CreateStaf
   }
 
   // 2. Password
-  if (!body.password || typeof body.password !== 'string') {
-    errors.push('Mật khẩu là bắt buộc.');
-  } else if (body.password.length < 6) {
-    errors.push('Mật khẩu phải có độ dài tối thiểu 6 ký tự.');
-  } else if (body.password.length > 100) {
-    errors.push('Mật khẩu không được vượt quá 100 ký tự.');
+  const passwordCheck = validatePasswordStrength(body.password, 'Mật khẩu');
+  if (!passwordCheck.isValid && passwordCheck.error) {
+    errors.push(passwordCheck.error);
   }
 
   // 3. FullName
@@ -136,17 +135,17 @@ export function validateCreateStaffInput(body: any): ValidationResult<CreateStaf
     }
   }
 
-  // 5. Phone (optional)
+  // 5. Phone (optional, normalized)
   let phone: string | null = null;
   if (body.phone !== undefined && body.phone !== null && body.phone !== '') {
     if (typeof body.phone !== 'string') {
       errors.push('Số điện thoại phải là chuỗi ký tự.');
     } else {
-      const trimmedPhone = body.phone.trim();
-      if (!/^[0-9+\s\-]{8,20}$/.test(trimmedPhone)) {
-        errors.push('Số điện thoại không hợp lệ (yêu cầu từ 8 đến 20 ký tự số).');
+      const normalized = normalizePhone(body.phone);
+      if (!/^(0|\+)[0-9]{7,15}$/.test(normalized) && !/^[0-9]{8,15}$/.test(normalized)) {
+        errors.push('Số điện thoại không hợp lệ (yêu cầu từ 8 đến 15 chữ số).');
       } else {
-        phone = trimmedPhone;
+        phone = normalized;
       }
     }
   }
@@ -255,8 +254,8 @@ export function validateUserIdParam(paramId: any): { isValid: boolean; userId?: 
     return { isValid: false, error: 'Mã định danh người dùng (id) là bắt buộc.' };
   }
 
-  const id = Number(paramId);
-  if (!Number.isInteger(id) || id <= 0) {
+  const id = parsePositiveInt(paramId);
+  if (!id) {
     return { isValid: false, error: 'Mã định danh người dùng (id) phải là số nguyên dương.' };
   }
 
@@ -280,8 +279,8 @@ export function validateAssignRoomInput(body: any): {
     return { isValid: false, error: 'Mã căn hộ (roomId) là bắt buộc.' };
   }
 
-  const parsedRoomId = Number(roomId);
-  if (!Number.isInteger(parsedRoomId) || parsedRoomId <= 0) {
+  const parsedRoomId = parsePositiveInt(roomId);
+  if (!parsedRoomId) {
     return { isValid: false, error: 'Mã căn hộ (roomId) phải là số nguyên dương hợp lệ.' };
   }
 

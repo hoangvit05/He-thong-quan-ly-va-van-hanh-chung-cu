@@ -1,8 +1,8 @@
 // =========================================================================
 // TIỆN ÍCH KIỂM TRA HỢP LỆ VÀ XÁC THỰC DỮ LIỆU ĐẦU VÀO PHÂN HỆ AUTH
-// Phụ trách: Đặng Hoàng (Leader) & Hiếu
-// Chức năng: Kiểm tra dữ liệu đăng nhập, đổi mật khẩu, chính sách mật khẩu an toàn
 // =========================================================================
+
+import { MAX_BCRYPT_PASSWORD_BYTES, validatePasswordStrength } from '../../common/utils/security';
 
 export interface ValidationResult<T = any> {
   isValid: boolean;
@@ -42,8 +42,8 @@ export function validateLoginInput(data: any): ValidationResult<LoginParsedInput
   const rawPassword = data.password;
   if (!rawPassword || typeof rawPassword !== 'string') {
     errors.push('Vui lòng cung cấp mật khẩu.');
-  } else if (rawPassword.length > 100) {
-    errors.push('Mật khẩu không được vượt quá 100 ký tự.');
+  } else if (Buffer.byteLength(rawPassword, 'utf8') > MAX_BCRYPT_PASSWORD_BYTES) {
+    errors.push(`Mật khẩu không được vượt quá ${MAX_BCRYPT_PASSWORD_BYTES} byte UTF-8.`);
   }
 
   if (errors.length > 0) {
@@ -73,17 +73,17 @@ export function validateChangePasswordInput(data: any): ValidationResult<ChangeP
   const currentPassword = data.currentPassword;
   if (!currentPassword || typeof currentPassword !== 'string') {
     errors.push('Vui lòng cung cấp mật khẩu hiện tại.');
+  } else if (Buffer.byteLength(currentPassword, 'utf8') > MAX_BCRYPT_PASSWORD_BYTES) {
+    errors.push(`Mật khẩu hiện tại không được vượt quá ${MAX_BCRYPT_PASSWORD_BYTES} byte UTF-8.`);
   }
 
   const newPassword = data.newPassword;
   if (!newPassword || typeof newPassword !== 'string') {
     errors.push('Vui lòng cung cấp mật khẩu mới.');
   } else {
-    if (newPassword.length < 6) {
-      errors.push('Mật khẩu mới phải có độ dài tối thiểu 6 ký tự.');
-    }
-    if (newPassword.length > 100) {
-      errors.push('Mật khẩu mới không được vượt quá 100 ký tự.');
+    const strength = validatePasswordStrength(newPassword, 'Mật khẩu mới');
+    if (!strength.isValid && strength.error) {
+      errors.push(strength.error);
     }
   }
 

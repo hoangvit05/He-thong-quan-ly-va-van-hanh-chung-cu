@@ -13,6 +13,7 @@ declare global {
     interface Request {
       user?: AuthUser;
       authError?: string;
+      requestId?: string;
     }
   }
 }

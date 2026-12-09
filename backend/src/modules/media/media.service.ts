@@ -386,27 +386,27 @@ export async function confirmUploadedAsset(
   // 2. Khởi tạo Cloudinary Client để truy vấn Admin API
   const cloudinary = initCloudinaryClient();
 
-  // 3. Truy vấn trực tiếp Cloudinary Admin API để lấy thông tin kích thước và định dạng thực tế
-  const deliveryType = intent.deliveryType || 'upload';
+  // 3. Truy vấn trực tiếp Cloudinary Admin API theo đúng deliveryType đã ký (FAIL-CLOSED: không hạ cấp authenticated xuống upload)
+  const verifiedDeliveryType = intent.deliveryType || 'upload';
   let resource: any;
   try {
     resource = await cloudinary.api.resource(publicId, {
       resource_type: resourceType,
-      type: deliveryType,
+      type: verifiedDeliveryType,
     });
   } catch (apiError: any) {
-    // Fallback thử type 'upload' nếu môi trường chưa bật strict authenticated
-    try {
-      resource = await cloudinary.api.resource(publicId, {
-        resource_type: resourceType,
-        type: 'upload',
-      });
-    } catch {
-      if (apiError?.error?.http_code === 404 || apiError?.http_code === 404 || apiError?.message?.includes('not found')) {
-        throw new Error('ASSET_NOT_FOUND: Tệp chưa được tải lên máy chủ Cloudinary hoặc publicId không tồn tại.');
-      }
-      throw new Error(`CLOUDINARY_API_ERROR: Lỗi khi truy vấn thông tin tệp từ Cloudinary: ${apiError.message || 'Lỗi kết nối máy chủ Cloudinary'}`);
+    if (
+      apiError?.error?.http_code === 404 ||
+      apiError?.http_code === 404 ||
+      apiError?.message?.includes('not found')
+    ) {
+      throw new Error(
+        'ASSET_NOT_FOUND: Tệp chưa được tải lên máy chủ Cloudinary đúng chế độ bảo mật hoặc publicId không tồn tại.'
+      );
     }
+    throw new Error(
+      `CLOUDINARY_API_ERROR: Lỗi khi truy vấn thông tin tệp từ Cloudinary: ${apiError.message || 'Lỗi kết nối máy chủ Cloudinary'}`
+    );
   }
 
   if (!resource) {
@@ -418,11 +418,11 @@ export async function confirmUploadedAsset(
 
   // 4. Kiểm tra giới hạn dung lượng thực tế
   if (actualBytes > intent.maxBytes) {
-    // Thu hồi / Xóa ngay lập tức tài sản vi phạm để giải phóng dung lượng và chống lạm dụng
+    // Thu hồi / Xóa ngay lập tức tài sản vi phạm theo đúng verifiedDeliveryType
     try {
-      await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, type: deliveryType });
+      await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, type: verifiedDeliveryType });
     } catch (cleanupErr: any) {
-      console.error(`[Cloudinary Cleanup Warning] Không thể xóa tài sản vượt dung lượng (${publicId}):`, cleanupErr.message);
+      console.error(`[Cloudinary Cleanup Warning] Không thể xóa tài sản vượt dung lượng (${publicId}):`, sanitizeForLog(String(cleanupErr?.message || '')));
     }
 
     const actualMb = (actualBytes / (1024 * 1024)).toFixed(2);
@@ -432,11 +432,11 @@ export async function confirmUploadedAsset(
 
   // 5. Kiểm tra định dạng thực tế từ Cloudinary
   if (!intent.allowedFormats.includes(actualFormat)) {
-    // Thu hồi tệp sai định dạng
+    // Thu hồi tệp sai định dạng theo đúng verifiedDeliveryType
     try {
-      await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, type: deliveryType });
+      await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, type: verifiedDeliveryType });
     } catch (cleanupErr: any) {
-      console.error(`[Cloudinary Cleanup Warning] Không thể xóa tài sản sai định dạng (${publicId}):`, cleanupErr.message);
+      console.error(`[Cloudinary Cleanup Warning] Không thể xóa tài sản sai định dạng (${publicId}):`, sanitizeForLog(String(cleanupErr?.message || '')));
     }
     throw new Error(
       `INVALID_FORMAT: Định dạng tệp thực tế (.${actualFormat}) không nằm trong danh sách cho phép: [${intent.allowedFormats.join(', ')}]. Tệp đã bị hủy bỏ.`
@@ -488,7 +488,7 @@ export async function confirmUploadedAsset(
       update: {
         url: resource.secure_url,
         resourceType,
-        deliveryType,
+        deliveryType: verifiedDeliveryType,
         purpose: intent.purpose,
         bytes: actualBytes,
         format: actualFormat,
@@ -504,7 +504,7 @@ export async function confirmUploadedAsset(
         publicId: persistedPublicId,
         url: resource.secure_url,
         resourceType,
-        deliveryType,
+        deliveryType: verifiedDeliveryType,
         purpose: intent.purpose,
         bytes: actualBytes,
         format: actualFormat,
@@ -531,7 +531,8 @@ export async function confirmUploadedAsset(
     }
   }
 
-  if (persistedOk || isInMemoryMediaFallbackAllowed()) {
+  // Production KHÔNG lưu bộ nhớ đệm vô hạn; chỉ dùng confirmedAssetsStore khi fallback test được bật và DB không ghi
+  if (!persistedOk && isInMemoryMediaFallbackAllowed()) {
     confirmedAssetsStore.set(persistedPublicId, confirmedData);
   }
 

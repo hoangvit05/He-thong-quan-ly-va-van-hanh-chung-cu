@@ -1,8 +1,7 @@
 // =========================================================================
 // PHÂN HỆ XÁC THỰC & QUẢN LÝ PHIÊN ĐĂNG NHẬP (AUTHENTICATION MODULE)
-// Phụ trách: Đặng Hoàng (Leader) & Hiếu
-// Chức năng: Đăng nhập (username/email/phone), cấp JWT Token, đổi mật khẩu, xem hồ sơ cá nhân
-// An toàn bảo mật: Bcrypt hash, JWT HS256 (1 ngày), Resident isApproved check, Anti-Enumeration
+// Chức năng: Đăng nhập (username/email/phone), cấp JWT Token kèm tokenVersion,
+//             đăng xuất (/logout), đổi mật khẩu thu hồi token cũ, xem hồ sơ cá nhân.
 // =========================================================================
 
 import { Router, Request, Response } from 'express';
@@ -11,80 +10,31 @@ import { Role } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireAuth, getJwtSecret } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
-import { comparePassword, hashPassword } from '../../common/utils/security';
+import {
+  changePasswordRateLimiter,
+  checkAccountLoginLockout,
+  clearAccountLoginFailure,
+  getActiveLockoutStoreSize,
+  getClientIp,
+  getFailureCounterStoreSize,
+  loginIpRateLimiter,
+  recordAccountLoginFailure,
+  resetAllRateLimiters,
+} from '../../common/middleware/rate-limit';
+import { comparePassword, hashPassword, normalizePhone } from '../../common/utils/security';
+import { disconnectUserSockets } from '../notifications/notifications.socket';
 import { validateLoginInput, validateChangePasswordInput } from './auth.validator';
 
 // Precomputed dummy bcrypt hash để triệt tiêu chênh lệch thời gian xử lý (Anti-Timing Attack)
 const DUMMY_HASH = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
 
-// Bộ nhớ đệm giới hạn tần suất thử đăng nhập sai TRONG MỘT TIẾN TRÌNH (Per-Process In-Memory Limiter)
-// Lưu ý vận hành: Cơ chế này không đồng bộ phân tán (not distributed) khi scale nhiều instance/workers.
-interface LoginAttempt {
-  count: number;
-  firstAttemptAt: number;
-  blockedUntil?: number;
-}
-const loginAttempts = new Map<string, LoginAttempt>();
-const MAX_FAILED_ATTEMPTS = 5;
-const WINDOW_MS = 5 * 60 * 1000; // 5 phút
-const BLOCK_DURATION_MS = 5 * 60 * 1000; // Khóa 5 phút
-export const MAX_LOGIN_ATTEMPT_ENTRIES = 10000;
-
 export function resetLoginAttempts(): void {
-  loginAttempts.clear();
+  resetAllRateLimiters();
 }
 
 export function getLoginAttemptStoreSize(): number {
-  return loginAttempts.size;
+  return getFailureCounterStoreSize() + getActiveLockoutStoreSize();
 }
-
-function purgeExpiredLoginAttempts(now: number): void {
-  for (const [key, attempt] of loginAttempts.entries()) {
-    if (attempt.blockedUntil && attempt.blockedUntil < now) {
-      loginAttempts.delete(key);
-    } else if (now - attempt.firstAttemptAt > WINDOW_MS && !attempt.blockedUntil) {
-      loginAttempts.delete(key);
-    }
-  }
-}
-
-function recordFailedLoginAttempt(throttleKey: string, now: number): void {
-  const existing = loginAttempts.get(throttleKey);
-  let nextAttempt: LoginAttempt;
-
-  if (!existing || (existing.blockedUntil && existing.blockedUntil <= now) || (!existing.blockedUntil && now - existing.firstAttemptAt > WINDOW_MS)) {
-    nextAttempt = { count: 1, firstAttemptAt: now };
-  } else {
-    nextAttempt = {
-      count: existing.count + 1,
-      firstAttemptAt: existing.firstAttemptAt,
-      blockedUntil: existing.blockedUntil,
-    };
-  }
-
-  if (nextAttempt.count >= MAX_FAILED_ATTEMPTS) {
-    nextAttempt.blockedUntil = now + BLOCK_DURATION_MS;
-  }
-
-  // Giới hạn kích thước Map chống phình RAM DoS khi attacker gửi hàng loạt identifier khác nhau
-  if (!loginAttempts.has(throttleKey) && loginAttempts.size >= MAX_LOGIN_ATTEMPT_ENTRIES) {
-    purgeExpiredLoginAttempts(now);
-    while (loginAttempts.size >= MAX_LOGIN_ATTEMPT_ENTRIES) {
-      const oldestKey = loginAttempts.keys().next().value;
-      if (oldestKey === undefined) break;
-      loginAttempts.delete(oldestKey);
-    }
-  }
-
-  // Delete + Set để duy trì thứ tự LRU khi cần giải phóng bộ nhớ
-  loginAttempts.delete(throttleKey);
-  loginAttempts.set(throttleKey, nextAttempt);
-}
-
-// Định kỳ dọn dẹp các mục đã hết hạn (chống rò rỉ bộ nhớ)
-setInterval(() => {
-  purgeExpiredLoginAttempts(Date.now());
-}, 60000).unref();
 
 const router = Router();
 
@@ -95,7 +45,7 @@ router.use(extractUser);
 // 1. ĐĂNG NHẬP HỆ THỐNG & CẤP JWT TOKEN
 // POST /api/auth/login
 // =========================================================================
-router.post('/login', async (req: Request, res: Response) => {
+router.post('/login', loginIpRateLimiter, async (req: Request, res: Response) => {
   try {
     const validation = validateLoginInput(req.body);
     if (!validation.isValid || !validation.parsed) {
@@ -107,39 +57,54 @@ router.post('/login', async (req: Request, res: Response) => {
     }
 
     const { identifier, password } = validation.parsed;
+    const normalizedPhone = normalizePhone(identifier);
+    const clientIp = getClientIp(req);
+    const baseThrottleKeys = [
+      `id:${identifier.toLowerCase()}`,
+      `ip:${clientIp}:${identifier.toLowerCase()}`,
+      ...(normalizedPhone && normalizedPhone !== identifier
+        ? [`id:${normalizedPhone.toLowerCase()}`]
+        : []),
+    ];
 
-    // 0. Kiểm tra giới hạn tần suất thử sai (Chống tấn công Brute-force & Credential Stuffing)
-    const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
-    const throttleKey = `${clientIp}:${identifier.toLowerCase()}`;
-    const now = Date.now();
-
-    const attempt = loginAttempts.get(throttleKey);
-    if (attempt?.blockedUntil && attempt.blockedUntil > now) {
-      const remainingSeconds = Math.ceil((attempt.blockedUntil - now) / 1000);
+    const preLockCheck = checkAccountLoginLockout(baseThrottleKeys);
+    if (preLockCheck.locked) {
+      res.setHeader?.('Retry-After', String(preLockCheck.retryAfterSeconds));
       return res.status(429).json({
         success: false,
         data: null,
-        message: `Tài khoản tạm thời bị khóa do đăng nhập sai quá ${MAX_FAILED_ATTEMPTS} lần liên tiếp. Vui lòng thử lại sau ${remainingSeconds} giây.`,
+        message: `Tài khoản tạm thời bị khóa do đăng nhập sai quá 5 lần liên tiếp. Vui lòng thử lại sau ${preLockCheck.retryAfterSeconds} giây.`,
       });
     }
 
-    // 1. Tra cứu tài khoản an toàn qua Prisma Parameterization
-    // Hỗ trợ đăng nhập linh hoạt bằng username, email hoặc phone
+    // 1. Tra cứu tài khoản an toàn qua Prisma Parameterization (username, email hoặc phone chuẩn hóa)
+    const orConditions: any[] = [
+      { username: identifier },
+      { email: identifier.toLowerCase() },
+      { phone: identifier },
+    ];
+    if (normalizedPhone && normalizedPhone !== identifier) {
+      orConditions.push({ phone: normalizedPhone });
+    }
+
     const user = await prisma.user.findFirst({
-      where: {
-        OR: [
-          { username: identifier },
-          { email: identifier.toLowerCase() },
-          { phone: identifier },
-        ],
-      },
-      include: {
-        room: true,
-      },
+      where: { OR: orConditions },
+      include: { room: true },
     });
 
+    if (user) {
+      const accountLockCheck = checkAccountLoginLockout([`user:${user.id}`]);
+      if (accountLockCheck.locked) {
+        res.setHeader?.('Retry-After', String(accountLockCheck.retryAfterSeconds));
+        return res.status(429).json({
+          success: false,
+          data: null,
+          message: `Tài khoản tạm thời bị khóa do đăng nhập sai quá 5 lần liên tiếp. Vui lòng thử lại sau ${accountLockCheck.retryAfterSeconds} giây.`,
+        });
+      }
+    }
+
     // 2. Kiểm tra tài khoản tồn tại và so khớp mật khẩu bằng Bcrypt
-    // Chạy dummy compare nếu không tìm thấy user để triệt tiêu chênh lệch thời gian (Timing-Safe)
     let isPasswordValid = false;
     if (user) {
       isPasswordValid = await comparePassword(password, user.password);
@@ -147,9 +112,10 @@ router.post('/login', async (req: Request, res: Response) => {
       await comparePassword(password, DUMMY_HASH);
     }
 
+    const allThrottleKeys = user ? [...baseThrottleKeys, `user:${user.id}`] : baseThrottleKeys;
+
     if (!user || !isPasswordValid) {
-      // Ghi nhận lần thử thất bại với bộ đệm giới hạn bộ nhớ an toàn
-      recordFailedLoginAttempt(throttleKey, now);
+      recordAccountLoginFailure(allThrottleKeys);
 
       return res.status(401).json({
         success: false,
@@ -159,10 +125,17 @@ router.post('/login', async (req: Request, res: Response) => {
     }
 
     // Đăng nhập thành công -> Xóa bộ đếm thử sai
-    loginAttempts.delete(throttleKey);
+    clearAccountLoginFailure(allThrottleKeys);
 
-    // 3. Kiểm tra trạng thái phê duyệt tài khoản cư dân (isApproved check)
-    // Cư dân tự đăng ký hoặc chưa được BQL kích hoạt (isApproved = false) bị từ chối truy cập
+    // 3. Kiểm tra trạng thái hoạt động (isActive) và phê duyệt tài khoản cư dân (isApproved)
+    if (user.isActive === false) {
+      return res.status(403).json({
+        success: false,
+        data: null,
+        message: 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ Quản trị viên.',
+      });
+    }
+
     if (user.role === Role.RESIDENT && !user.isApproved) {
       return res.status(403).json({
         success: false,
@@ -171,8 +144,9 @@ router.post('/login', async (req: Request, res: Response) => {
       });
     }
 
-    // 4. Ký và cấp JWT Token thật với thời hạn 1 ngày
+    // 4. Ký và cấp JWT Token thật kèm tokenVersion (tv) để hỗ trợ thu hồi phiên
     const secret = getJwtSecret();
+    const tokenVersion = typeof user.tokenVersion === 'number' ? user.tokenVersion : 0;
     const token = jwt.sign(
       {
         id: user.id,
@@ -180,6 +154,7 @@ router.post('/login', async (req: Request, res: Response) => {
         username: user.username,
         fullName: user.fullName,
         roomId: user.roomId,
+        tv: tokenVersion,
       },
       secret,
       { expiresIn: '1d', algorithm: 'HS256' }
@@ -200,6 +175,7 @@ router.post('/login', async (req: Request, res: Response) => {
           roomId: user.roomId,
           roomNumber: user.room?.roomNumber || null,
           isApproved: user.isApproved,
+          isActive: user.isActive ?? true,
         },
       },
       message: 'Đăng nhập thành công.',
@@ -215,10 +191,40 @@ router.post('/login', async (req: Request, res: Response) => {
 });
 
 // =========================================================================
-// 2. ĐỔI MẬT KHẨU TÀI KHOẢN
+// 2. ĐĂNG XUẤT & THU HỒI TOÀN BỘ PHIÊN HIỆN TẠI CỦA TÀI KHOẢN
+// POST /api/auth/logout
+// =========================================================================
+router.post('/logout', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const currentUser = req.user!;
+
+    await prisma.user.update({
+      where: { id: currentUser.id },
+      data: { tokenVersion: { increment: 1 } },
+    });
+
+    await disconnectUserSockets(currentUser.id, 'SESSION_REVOKED');
+
+    res.json({
+      success: true,
+      data: null,
+      message: 'Đăng xuất và thu hồi phiên đăng nhập thành công.',
+    });
+  } catch (error: any) {
+    console.error('[Auth Controller Error - POST /logout]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({
+      success: false,
+      data: null,
+      message: 'Lỗi máy chủ khi đăng xuất.',
+    });
+  }
+});
+
+// =========================================================================
+// 3. ĐỔI MẬT KHẨU TÀI KHOẢN (Tăng tokenVersion & ngắt kết nối Socket cũ)
 // POST /api/auth/change-password
 // =========================================================================
-router.post('/change-password', requireAuth, async (req: Request, res: Response) => {
+router.post('/change-password', requireAuth, changePasswordRateLimiter, async (req: Request, res: Response) => {
   try {
     const currentUser = req.user!;
 
@@ -256,17 +262,22 @@ router.post('/change-password', requireAuth, async (req: Request, res: Response)
       });
     }
 
-    // 3. Băm mật khẩu mới bằng Bcrypt và cập nhật an toàn vào Database
+    // 3. Băm mật khẩu mới bằng Bcrypt, cập nhật DB và tăng tokenVersion để vô hiệu hóa toàn bộ JWT cũ
     const newHashedPassword = await hashPassword(newPassword);
     await prisma.user.update({
       where: { id: currentUser.id },
-      data: { password: newHashedPassword },
+      data: {
+        password: newHashedPassword,
+        tokenVersion: { increment: 1 },
+      },
     });
+
+    await disconnectUserSockets(currentUser.id, 'PASSWORD_CHANGED');
 
     res.json({
       success: true,
       data: null,
-      message: 'Đổi mật khẩu thành công. Mật khẩu mới đã được cập nhật.',
+      message: 'Đổi mật khẩu thành công. Mật khẩu mới đã được cập nhật và các phiên đăng nhập cũ đã bị thu hồi.',
     });
   } catch (error: any) {
     console.error('[Auth Controller Error - POST /change-password]:', sanitizeForLog(String(error?.message || error)));
@@ -279,7 +290,7 @@ router.post('/change-password', requireAuth, async (req: Request, res: Response)
 });
 
 // =========================================================================
-// 3. XEM THÔNG TIN TÀI KHOẢN & HỒ SƠ CÁ NHÂN
+// 4. XEM THÔNG TIN TÀI KHOẢN & HỒ SƠ CÁ NHÂN
 // GET /api/auth/me
 // =========================================================================
 router.get('/me', requireAuth, async (req: Request, res: Response) => {
@@ -323,6 +334,7 @@ router.get('/me', requireAuth, async (req: Request, res: Response) => {
             }
           : null,
         isApproved: user.isApproved,
+        isActive: user.isActive ?? true,
         createdAt: user.createdAt,
         updatedAt: user.updatedAt,
       },

@@ -35,7 +35,8 @@ export class NotificationService {
   ) {
     const { title, content, targetRoom, authorId } = params;
 
-    // 1. Nếu có chỉ định targetRoom, kiểm tra tính tồn tại của căn hộ trong CSDL
+    // 1. Nếu có chỉ định targetRoom, kiểm tra tính tồn tại của căn hộ trong CSDL để lấy targetRoomId bất biến
+    let resolvedRoomId: number | null = null;
     if (targetRoom) {
       const roomExists = await prisma.room.findUnique({
         where: { roomNumber: targetRoom },
@@ -47,6 +48,7 @@ export class NotificationService {
         error.statusCode = 400;
         throw error;
       }
+      resolvedRoomId = roomExists.id;
     }
 
     // 2. Ghi bản ghi vào CSDL qua Prisma
@@ -55,6 +57,7 @@ export class NotificationService {
         title,
         content,
         targetRoom: targetRoom || null,
+        targetRoomId: resolvedRoomId,
         authorId,
       },
       include: {
@@ -76,6 +79,7 @@ export class NotificationService {
         title: notification.title,
         content: notification.content,
         targetRoom: notification.targetRoom,
+        targetRoomId: notification.targetRoomId ?? resolvedRoomId,
         authorId: notification.authorId,
         author: notification.author,
         createdAt: notification.createdAt,
@@ -124,8 +128,22 @@ export class NotificationService {
 
       const userRoomNumber = dbUser.room?.roomNumber ?? null;
 
-      if (userRoomNumber) {
-        where.OR = [{ targetRoom: null }, { targetRoom: userRoomNumber }];
+      if (dbUser.roomId && userRoomNumber) {
+        where.OR = [
+          { targetRoom: null, targetRoomId: null },
+          { targetRoomId: dbUser.roomId },
+          { targetRoomId: null, targetRoom: userRoomNumber },
+        ];
+      } else if (dbUser.roomId) {
+        where.OR = [
+          { targetRoom: null, targetRoomId: null },
+          { targetRoomId: dbUser.roomId },
+        ];
+      } else if (userRoomNumber) {
+        where.OR = [
+          { targetRoom: null, targetRoomId: null },
+          { targetRoomId: null, targetRoom: userRoomNumber },
+        ];
       } else {
         // Cư dân chưa được gán phòng (hoặc đã bị gỡ khỏi phòng): Chỉ nhận thông báo chung
         where.targetRoom = null;

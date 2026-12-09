@@ -9,7 +9,8 @@ import { Role } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireAuth, requireRoles } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
-import { parsePositiveInt } from '../../common/utils/validation';
+import { sensitiveActionRateLimiter } from '../../common/middleware/rate-limit';
+import { parsePaginationParams, parsePositiveInt } from '../../common/utils/validation';
 import {
   validateFeedbackInput,
   validateReplyInput,
@@ -26,7 +27,7 @@ router.use(requireAuth);
 // 1. CƯ DÂN GỬI PHẢN ÁNH / GÓP Ý MỚI
 // POST /api/feedback
 // =========================================================================
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', sensitiveActionRateLimiter, async (req: Request, res: Response) => {
   try {
     const currentUser = req.user!;
 
@@ -52,9 +53,11 @@ router.post('/', async (req: Request, res: Response) => {
     // 3. Bảo mật danh tính: Bắt buộc lấy residentId từ token đã xác thực, không tin client
     const effectiveResidentId = currentUser.id;
 
-    // 4. Bảo mật phạm vi phòng: Cư dân chỉ có thể gửi cho phòng của mình hoặc khu vực chung (null)
+    // 4. Bảo mật phạm vi phòng: Cư dân có thể gửi cho phòng của mình hoặc chủ động gửi phản ánh chung (roomId: null)
     let effectiveRoomId: number | null = null;
-    if (req.body.roomId !== undefined && req.body.roomId !== null && req.body.roomId !== '') {
+    if (req.body.roomId === null || req.body.roomId === '') {
+      effectiveRoomId = null;
+    } else if (req.body.roomId !== undefined) {
       const requestedRoomId = parsePositiveInt(req.body.roomId);
       if (!requestedRoomId) {
         return res.status(400).json({
@@ -64,7 +67,6 @@ router.post('/', async (req: Request, res: Response) => {
         });
       }
 
-      // Nếu cư dân chưa được gán căn hộ (roomId = null), chỉ được gửi phản ánh chung cho tòa nhà
       if (!currentUser.roomId) {
         return res.status(403).json({
           success: false,
@@ -134,9 +136,11 @@ router.get('/my-feedback', async (req: Request, res: Response) => {
     }
 
     const { isResolved, page = '1', limit = '20' } = req.query;
-    const pageNum = Math.max(1, parseInt(String(page), 10) || 1);
-    const limitNum = Math.min(100, Math.max(1, parseInt(String(limit), 10) || 20));
-    const skip = (pageNum - 1) * limitNum;
+    const pag = parsePaginationParams(page, limit);
+    if (!pag.isValid) {
+      return res.status(400).json({ success: false, data: null, message: pag.error });
+    }
+    const { page: pageNum, limit: limitNum, skip } = pag;
 
     const where: any = { residentId: currentUser.id };
     if (isResolved !== undefined) {
@@ -189,8 +193,12 @@ router.get('/', async (req: Request, res: Response) => {
   try {
     const currentUser = req.user!;
 
-    // 1. Chặn Thợ kỹ thuật truy cập phân hệ phản ánh
-    if (currentUser.role === Role.TECHNICIAN) {
+    // 1. Chỉ cho phép RESIDENT, BQL hoặc ADMIN truy cập phân hệ phản ánh (Explicit Allowlist)
+    if (
+      currentUser.role !== Role.RESIDENT &&
+      currentUser.role !== Role.BQL &&
+      currentUser.role !== Role.ADMIN
+    ) {
       return res.status(403).json({
         success: false,
         data: null,
@@ -207,9 +215,11 @@ router.get('/', async (req: Request, res: Response) => {
       limit = '20',
     } = req.query;
 
-    const pageNum = Math.max(1, parseInt(String(page), 10) || 1);
-    const limitNum = Math.min(100, Math.max(1, parseInt(String(limit), 10) || 20));
-    const skip = (pageNum - 1) * limitNum;
+    const pag = parsePaginationParams(page, limit);
+    if (!pag.isValid) {
+      return res.status(400).json({ success: false, data: null, message: pag.error });
+    }
+    const { page: pageNum, limit: limitNum, skip } = pag;
 
     const where: any = {};
 
@@ -300,7 +310,11 @@ router.get('/:id', async (req: Request, res: Response) => {
   try {
     const currentUser = req.user!;
 
-    if (currentUser.role === Role.TECHNICIAN) {
+    if (
+      currentUser.role !== Role.RESIDENT &&
+      currentUser.role !== Role.BQL &&
+      currentUser.role !== Role.ADMIN
+    ) {
       return res.status(403).json({
         success: false,
         data: null,
@@ -393,12 +407,14 @@ const handleReply = async (req: Request, res: Response) => {
         where: { id: feedbackId },
         data: {
           reply: String(req.body.reply).trim(),
+          repliedById: req.user!.id,
           isResolved: resolvedValue,
           repliedAt: new Date(),
         },
         include: {
           room: true,
           resident: { select: { id: true, fullName: true, roomId: true } },
+          repliedBy: { select: { id: true, fullName: true, role: true } },
         },
       });
     });

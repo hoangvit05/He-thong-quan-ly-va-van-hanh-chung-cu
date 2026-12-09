@@ -544,6 +544,91 @@ async function runAllTests() {
   });
   assert(arrChangePass.statusCode === 400, 'Chặn body dạng mảng [] tại POST /api/auth/change-password');
 
+  // -------------------------------------------------------------------------
+  // 7. KIỂM THỬ HARDENING PROMPT 02 (F-03, F-04, F-05, F-22)
+  // -------------------------------------------------------------------------
+  console.log('\n7. Kiểm thử Hardening Prompt 02 (Revocation, Deactivation, Lockout Eviction, Bcrypt 72-byte):');
+  const { normalizePhone } = await import('../../common/utils/security');
+  const {
+    checkAccountLoginLockout,
+    recordAccountLoginFailure,
+    getActiveLockoutStoreSize,
+    resetAllRateLimiters,
+  } = await import('../../common/middleware/rate-limit');
+
+  // 7.1 Whitespace-only & >72 UTF-8 bytes password rejection (F-22)
+  assert(
+    !validateChangePasswordInput({ currentPassword: 'OldPass@1', newPassword: '      ' }).isValid,
+    'F-22: Từ chối mật khẩu mới chỉ gồm toàn khoảng trắng'
+  );
+  assert(
+    !validateChangePasswordInput({ currentPassword: 'OldPass@1', newPassword: 'à'.repeat(37) }).isValid,
+    'F-22: Từ chối mật khẩu > 72 byte UTF-8 (tránh bcrypt cắt ngầm)'
+  );
+  assert(
+    normalizePhone(' +84 90-123.4567 ') === '0901234567',
+    'F-22: Chuẩn hóa số điện thoại +84 và ký tự phân tách về dạng nội địa'
+  );
+
+  // 7.2 TokenVersion revocation & isActive deactivation (F-03)
+  (prisma.user as any).findUnique = async () => ({
+    id: 77,
+    role: Role.BQL,
+    username: 'bql77',
+    fullName: 'BQL Staff',
+    roomId: null,
+    isApproved: true,
+    isActive: true,
+    tokenVersion: 2,
+  });
+  const staleVersionRes = await callExtractAndAuth({ id: 77, role: Role.BQL, tv: 1 });
+  assert(!staleVersionRes.nextOk && staleVersionRes.statusCode === 401, 'F-03: Từ chối JWT có tokenVersion cũ sau logout/đổi mật khẩu (401)');
+
+  const activeVersionRes = await callExtractAndAuth({ id: 77, role: Role.BQL, tv: 2 });
+  assert(activeVersionRes.nextOk && activeVersionRes.user?.id === 77, 'F-03: Chấp nhận JWT khớp tokenVersion hiện tại');
+
+  (prisma.user as any).findUnique = async () => ({
+    id: 78,
+    role: Role.TECHNICIAN,
+    username: 'tech78',
+    fullName: 'Deactivated Tech',
+    roomId: null,
+    isApproved: true,
+    isActive: false,
+    tokenVersion: 0,
+  });
+  const deactivatedPrincipal = await callExtractAndAuth({ id: 78, role: Role.TECHNICIAN, tv: 0 });
+  assert(!deactivatedPrincipal.nextOk && deactivatedPrincipal.statusCode === 403, 'F-03: Từ chối JWT của nhân viên đã bị vô hiệu hóa isActive=false (403)');
+
+  // POST /logout tăng tokenVersion
+  let logoutIncremented = false;
+  (prisma.user as any).update = async (args: any) => {
+    if (args?.where?.id === 77 && args?.data?.tokenVersion?.increment === 1) {
+      logoutIncremented = true;
+    }
+    return { id: 77, tokenVersion: 3 };
+  };
+  const logoutRes = await invokeAuthRouter({
+    method: 'POST',
+    url: '/logout',
+    user: { id: 77, role: Role.BQL },
+  });
+  assert(logoutRes.statusCode === 200 && logoutIncremented, 'F-03: POST /logout tăng tokenVersion trong DB thành công');
+
+  // 7.3 Khóa tài khoản không bị xóa bởi attacker spam key rác (F-05)
+  resetAllRateLimiters();
+  for (let i = 0; i < 5; i++) {
+    recordAccountLoginFailure(['user:999', 'id:victim_user']);
+  }
+  assert(checkAccountLoginLockout(['id:victim_user']).locked, 'F-05: Khóa victim_user sau 5 lần sai');
+  for (let i = 0; i < 50; i++) {
+    recordAccountLoginFailure([`id:dummy_${i}`]);
+  }
+  assert(
+    checkAccountLoginLockout(['id:victim_user']).locked && getActiveLockoutStoreSize() >= 1,
+    'F-05: Active lockout tách biệt khỏi rolling counter, không bị đánh bật bởi username rác'
+  );
+
   // Khôi phục Prisma stubs
   (prisma.user as any).findFirst = originalFindFirst;
   (prisma.user as any).findUnique = originalFindUnique;

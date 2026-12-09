@@ -34,6 +34,7 @@ psql -v ON_ERROR_STOP=1 --username "$OWNER_USER" --dbname "$TARGET_DB" <<-'EOSQL
 \getenv app_pass POSTGRES_APP_PASSWORD
 \getenv target_db POSTGRES_DB
 \getenv owner_user POSTGRES_USER
+SELECT set_config('my.app_user', :'app_user', false) \gset
 
 -- 1. Kiểm tra sự tồn tại của role qua catalog query an toàn
 SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'app_user') AS should_create \gset
@@ -56,6 +57,17 @@ GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO :"app_user";
 -- 5. Thiết lập Default Privileges cho đối tượng tạo trong tương lai bởi owner
 ALTER DEFAULT PRIVILEGES FOR ROLE :"owner_user" IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"app_user";
 ALTER DEFAULT PRIVILEGES FOR ROLE :"owner_user" IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO :"app_user";
+
+-- 6. Thu hồi quyền DML trực tiếp trên _prisma_migrations nếu tồn tại (Principle of Least Privilege)
+DO $$
+DECLARE
+  target_role text;
+BEGIN
+  target_role := current_setting('my.app_user', true);
+  IF target_role IS NOT NULL AND to_regclass('public._prisma_migrations') IS NOT NULL THEN
+    EXECUTE format('REVOKE ALL ON TABLE public."_prisma_migrations" FROM %I', target_role);
+  END IF;
+END $$;
 EOSQL
 
 echo "Least privilege role '$APP_USER' successfully initialized."

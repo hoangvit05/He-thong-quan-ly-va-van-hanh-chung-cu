@@ -66,6 +66,26 @@ async function runAllTests() {
       !sanitizedDbUrl.includes('SuperSecretDbPass') && sanitizedDbUrl.includes('postgresql://[REDACTED]@localhost:5432'),
       'Khử nhạy cảm thông tin đăng nhập trong Database URL thành công'
     );
+
+    const sanitizedCrlf = sanitizeForLog("GET /api/tickets\r\nFAKE_LOG_LINE eyJhbGciOiJIUzI1NiJ9.abcdef123.sig456");
+    assert(
+      !sanitizedCrlf.includes('\r') &&
+        !sanitizedCrlf.includes('\n') &&
+        !sanitizedCrlf.includes('abcdef123') &&
+        sanitizedCrlf.includes('[JWT_REDACTED]'),
+      'F-23: Chặn CRLF log injection và ẩn bare JWT (eyJ...)'
+    );
+
+    const sanitizedJsonPass = sanitizeForLog('Payload error: {"username":"a","password":"MyJsonPassword1"}');
+    assert(
+      !sanitizedJsonPass.includes('MyJsonPassword1') && sanitizedJsonPass.includes('"[REDACTED]"'),
+      'F-23: Ẩn trường password trong chuỗi JSON log'
+    );
+
+    const { mapPrismaError } = await import('./error-handler');
+    assert(mapPrismaError({ code: 'P2002' })?.statusCode === 409, 'F-07: Map Prisma P2002 -> 409');
+    assert(mapPrismaError({ code: 'P2003' })?.statusCode === 400, 'F-07: Map Prisma P2003 -> 400');
+    assert(mapPrismaError({ code: 'P2025' })?.statusCode === 404, 'F-07: Map Prisma P2025 -> 404');
   }
 
   // -------------------------------------------------------------------------
@@ -353,13 +373,32 @@ async function runAllTests() {
     const prodPort = (prodServer.address() as any).port;
 
     try {
-      // 1. Kiểm tra GET /health trên instance sản xuất
+      // 1. Kiểm tra GET /health trên instance sản xuất (Helmet headers + no X-Powered-By + X-Request-Id)
       const healthRes = await sendRawRequest({
         port: prodPort,
         method: 'GET',
         path: '/health',
       });
       assert(healthRes.statusCode === 200, 'createExpressApp(): GET /health nhận HTTP 200');
+      assert(!healthRes.headers['x-powered-by'], 'F-04: Tắt header X-Powered-By trên Express app');
+      assert(
+        healthRes.headers['x-content-type-options'] === 'nosniff' &&
+          Boolean(healthRes.headers['x-request-id']),
+        'F-04/F-23: Helmet X-Content-Type-Options: nosniff và X-Request-Id được gắn đầy đủ'
+      );
+
+      // 1B. Kiểm tra 404 JSON fallback cho đường dẫn không tồn tại
+      const notFoundRes = await sendRawRequest({
+        port: prodPort,
+        method: 'GET',
+        path: '/non-existent-route-xyz',
+      });
+      assert(
+        notFoundRes.statusCode === 404 &&
+          (notFoundRes.headers['content-type'] || '').includes('application/json') &&
+          JSON.parse(notFoundRes.bodyText).success === false,
+        'F-30: Route không tồn tại trả về JSON 404 chuẩn API'
+      );
 
       // 2. Kiểm tra JSON sai cú pháp gửi tới route API thực tế (POST /api/auth/login)
       const prodMalformedRes = await sendRawRequest({

@@ -12,7 +12,7 @@ import {
   validatePaymentUpdateInput,
   MAX_SAFE_FEE_DECIMAL,
 } from './invoices.validator';
-import { generateVietQRUrl } from '../../common/utils/vietqr';
+import { generateVietQRUrl, generateVietQRDetails, VietQRConfigError } from '../../common/utils/vietqr';
 import invoicesRouter from './invoices.controller';
 import prisma from '../../database/prisma';
 
@@ -384,6 +384,16 @@ async function runAllTests() {
     'GET /:id/vietqr: Thông báo lỗi giữa hóa đơn không tồn tại và hóa đơn phòng khác hoàn toàn đồng nhất (chống enumeration)'
   );
 
+  const prevBankId = process.env.BQL_BANK_ID;
+  const prevAccountNo = process.env.BQL_ACCOUNT_NO;
+  const prevAccountName = process.env.BQL_ACCOUNT_NAME;
+  const prevAllowDemoQr = process.env.ALLOW_DEMO_VIETQR;
+
+  process.env.BQL_BANK_ID = 'VCB';
+  process.env.BQL_ACCOUNT_NO = '1020304050';
+  process.env.BQL_ACCOUNT_NAME = 'BAN QUAN LY CHUNG CU';
+  delete process.env.ALLOW_DEMO_VIETQR;
+
   const ownQrRes = await invokeInvoicesRouter({
     method: 'GET',
     url: '/100/vietqr',
@@ -391,8 +401,13 @@ async function runAllTests() {
     params: { id: '100' },
   });
   assert(
-    ownQrRes.statusCode === 200 && Boolean(ownQrRes.body?.data?.vietQrUrl),
-    'GET /:id/vietqr: Cư dân truy cập QR của đúng phòng mình thành công (200 OK)'
+    ownQrRes.statusCode === 200 &&
+      Boolean(ownQrRes.body?.data?.vietQrUrl) &&
+      ownQrRes.body?.data?.bankId === 'VCB' &&
+      ownQrRes.body?.data?.accountNo === '1020304050' &&
+      ownQrRes.body?.data?.accountName === 'BAN QUAN LY CHUNG CU' &&
+      ownQrRes.body?.data?.transferContent === 'HOA DON PHONG 101 T2026-10',
+    'GET /:id/vietqr: Cư dân truy cập QR của đúng phòng mình thành công kèm đầy đủ thông tin B01 (200 OK)'
   );
 
   // -------------------------------------------------------------------------
@@ -400,14 +415,67 @@ async function runAllTests() {
   // -------------------------------------------------------------------------
   console.log('\n7. Kiểm thử An toàn VietQR & Tính toàn vẹn Giao dịch Tài chính:');
 
+  // 7.0 Fail-closed VietQR khi thiếu hoặc sai cấu hình ngân hàng
+  const origNodeEnvQr = process.env.NODE_ENV;
+  delete process.env.BQL_BANK_ID;
+  delete process.env.BQL_ACCOUNT_NO;
+  delete process.env.BQL_ACCOUNT_NAME;
+
+  process.env.NODE_ENV = 'production';
+  process.env.ALLOW_DEMO_VIETQR = 'true'; // Production phải bỏ qua demo opt-in và fail-closed
+  const prodMissingQrRes = await invokeInvoicesRouter({
+    method: 'GET',
+    url: '/100/vietqr',
+    user: residentUser,
+    params: { id: '100' },
+  });
+  assert(
+    prodMissingQrRes.statusCode === 503,
+    'VietQR Fail-Closed: Production thiếu BQL_BANK_ID/BQL_ACCOUNT_NO trả HTTP 503 kể cả khi bật ALLOW_DEMO_VIETQR'
+  );
+
+  process.env.BQL_BANK_ID = '!!INVALID!!';
+  process.env.BQL_ACCOUNT_NO = '12';
+  let invalidQrCaught = false;
+  try {
+    generateVietQRDetails({ amount: 100000, description: 'TEST' });
+  } catch (err: any) {
+    invalidQrCaught = err instanceof VietQRConfigError && err.code === 'VIETQR_INVALID_CONFIG';
+  }
+  assert(invalidQrCaught, 'VietQR từ chối cấu hình ngân hàng sai định dạng');
+
+  // Khôi phục cấu hình test VietQR
+  process.env.NODE_ENV = origNodeEnvQr;
+  process.env.BQL_BANK_ID = 'VCB';
+  process.env.BQL_ACCOUNT_NO = '1020304050';
+  process.env.BQL_ACCOUNT_NAME = 'BAN QUAN LY CHUNG CU';
+  delete process.env.ALLOW_DEMO_VIETQR;
+
   // 7.1 Cấu trúc VietQR động chuẩn quốc gia NAPAS 24/7
   const vietQrUrl = generateVietQRUrl({
     amount: 500000,
     description: 'HOA DON PHONG 101 T2026-10',
   });
-  assert(vietQrUrl.startsWith('https://img.vietqr.io/image/'), 'Link sinh từ máy chủ VietQR chuẩn quốc gia');
+  assert(vietQrUrl.startsWith('https://img.vietqr.io/image/VCB-1020304050-'), 'Link sinh từ tài khoản BQL cấu hình thật, không fallback MB/9999999999');
   assert(vietQrUrl.includes('amount=500000'), 'Số tiền trong VietQR khớp chính xác số tiền cần nộp');
   assert(vietQrUrl.includes('addInfo=HOA%20DON%20PHONG%20101%20T2026-10'), 'Nội dung chuyển khoản được URL-encode an toàn');
+
+  // Từ chối hóa đơn 0 đồng và hỗ trợ trần DECIMAL(12,2) cho thanh toán
+  assert(
+    !validateCreateInvoiceInput({
+      roomId: 101,
+      month: '2026-10',
+      managementFee: 0,
+      parkingFee: 0,
+      waterFee: 0,
+      otherFee: 0,
+    }).isValid,
+    'Từ chối tạo hóa đơn tổng tiền bằng 0 VND (tránh kẹt trạng thái UNPAID)'
+  );
+  assert(
+    validatePaymentUpdateInput({ paidAmount: '5000000000.00', transactionCode: ' ft_lower_1 ' }).parsed?.transactionCode === 'FT_LOWER_1',
+    'validatePaymentUpdateInput hỗ trợ thanh toán > 1 tỷ (trong trần DECIMAL(12,2)) và chuẩn hóa uppercase transactionCode'
+  );
 
   // 7.2 Hóa đơn đã thanh toán 100% không sinh link VietQR
   (prisma.invoice as any).findUnique = async () => ({
@@ -648,7 +716,16 @@ async function runAllTests() {
     'Chặn khoản phí vượt trần an toàn DECIMAL(12,2)'
   );
 
-  // Khôi phục stubs
+  // Khôi phục stubs & env
+  if (prevBankId !== undefined) process.env.BQL_BANK_ID = prevBankId;
+  else delete process.env.BQL_BANK_ID;
+  if (prevAccountNo !== undefined) process.env.BQL_ACCOUNT_NO = prevAccountNo;
+  else delete process.env.BQL_ACCOUNT_NO;
+  if (prevAccountName !== undefined) process.env.BQL_ACCOUNT_NAME = prevAccountName;
+  else delete process.env.BQL_ACCOUNT_NAME;
+  if (prevAllowDemoQr !== undefined) process.env.ALLOW_DEMO_VIETQR = prevAllowDemoQr;
+  else delete process.env.ALLOW_DEMO_VIETQR;
+
   (prisma.invoice as any).findMany = originalFindMany;
   (prisma.invoice as any).count = originalCount;
   (prisma.invoice as any).findUnique = originalFindUnique;

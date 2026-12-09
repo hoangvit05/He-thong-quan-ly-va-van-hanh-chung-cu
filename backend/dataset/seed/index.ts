@@ -842,16 +842,25 @@ export async function executeSeed(options: SeedOrchestrationOptions = {}): Promi
           });
         }
 
-        // Giai đoạn 7: Notification (Ánh xạ authorId thực tế; targetRoom giữ chuỗi roomNumber)
+        // Giai đoạn 7: Notification (Ánh xạ authorId và targetRoomId thực tế; targetRoom giữ chuỗi roomNumber)
         currentStage = 'NOTIFICATION';
+        const roomNumberToDbId = new Map<string, number>();
+        for (const r of dataset.rooms) {
+          const mappedId = roomIdMap.get(r.id);
+          if (mappedId !== undefined) {
+            roomNumberToDbId.set(r.roomNumber, mappedId);
+          }
+        }
         for (const n of dataset.notifications) {
           const mappedAuthorId = n.authorId ? userIdMap.get(n.authorId) ?? null : null;
+          const mappedTargetRoomId = n.targetRoom ? roomNumberToDbId.get(n.targetRoom) ?? null : null;
 
           await tx.notification.create({
             data: {
               title: n.title,
               content: n.content,
               targetRoom: n.targetRoom,
+              targetRoomId: mappedTargetRoomId,
               authorId: mappedAuthorId,
               createdAt: n.createdAt,
             },

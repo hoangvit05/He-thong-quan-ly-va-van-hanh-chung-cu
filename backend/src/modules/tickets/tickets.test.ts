@@ -173,6 +173,32 @@ assert(
   'CLOSED -> IN_PROGRESS: Chỉ Quản trị viên/BQL mới có quyền mở lại sự cố đặc biệt'
 );
 
+// P0 F-01 Regression: Same-status bypass & cross-apartment IDOR prevention
+for (const status of Object.values(TicketStatus)) {
+  const resOtherResidentSame = canTransitionTicketStatus(status, status, Role.RESIDENT, false, false);
+  assert(
+    !resOtherResidentSame.allowed && resOtherResidentSame.errorType === 'FORBIDDEN',
+    `F-01 P0: Cư dân khác bị chặn (FORBIDDEN) khi gửi cùng trạng thái ${status}`
+  );
+  const resUnassignedTechSame = canTransitionTicketStatus(status, status, Role.TECHNICIAN, false, false);
+  assert(
+    !resUnassignedTechSame.allowed && resUnassignedTechSame.errorType === 'FORBIDDEN',
+    `F-01 P0: Thợ chưa được gán bị chặn (FORBIDDEN) khi gửi cùng trạng thái ${status}`
+  );
+}
+assert(
+  !canTransitionTicketStatus(TicketStatus.CLOSED, TicketStatus.CLOSED, Role.BQL, false, false, {
+    hasCompletedMediaUrl: true,
+  }).allowed,
+  'F-01 P0: Phiếu đã CLOSED từ chối ghi đè completedMediaUrl'
+);
+assert(
+  !canTransitionTicketStatus(TicketStatus.CLOSED, TicketStatus.IN_PROGRESS, Role.ADMIN, false, false, {
+    hasTechnician: false,
+  }).allowed,
+  'F-19: Không cho phép mở lại CLOSED -> IN_PROGRESS khi chưa có technicianId'
+);
+
 // -------------------------------------------------------------------------
 // 3. KIỂM THỬ XÁC THỰC ĐẦU VÀO & CHỐNG PHÌNH TO DB (ANTI-BLOAT)
 // -------------------------------------------------------------------------
@@ -259,7 +285,7 @@ console.log('\n4. Kiểm thử Bảo mật Xác thực (Security Gate & Privileg
 import jwt from 'jsonwebtoken';
 import { extractUser, requireAuth, requireRoles, getJwtSecret } from '../../common/middleware/auth';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'super-secret-jwt-key';
+const getActiveJwtSecret = () => getJwtSecret();
 
 async function runSection4SecurityTests() {
   const originalUserFindUniqueSec = prisma.user.findUnique;
@@ -279,7 +305,7 @@ async function runSection4SecurityTests() {
 
   try {
     // Test 4.1: JWT hợp lệ được giải mã chính xác và đồng bộ từ CSDL
-    const validToken = jwt.sign({ id: 10, role: Role.RESIDENT, roomId: 101 }, JWT_SECRET, { expiresIn: '1h' });
+    const validToken = jwt.sign({ id: 10, role: Role.RESIDENT, roomId: 101 }, getActiveJwtSecret(), { expiresIn: '1h' });
     const mockReqValid: any = { headers: { authorization: `Bearer ${validToken}` } };
     const mockRes: any = {
       statusCode: 200,
@@ -356,7 +382,7 @@ async function runSection4SecurityTests() {
     if (prevAllow) process.env.ALLOW_DEV_AUTH_HEADERS = prevAllow;
 
     // Test 4.7: Token hết hạn (TokenExpiredError) bị từ chối
-    const expiredToken = jwt.sign({ id: 10, role: Role.RESIDENT }, JWT_SECRET, { expiresIn: '-1s' });
+    const expiredToken = jwt.sign({ id: 10, role: Role.RESIDENT }, getActiveJwtSecret(), { expiresIn: '-1s' });
     const mockReqExpired: any = { headers: { authorization: `Bearer ${expiredToken}` } };
     let expiredBlocked = false;
     await extractUser(mockReqExpired, mockRes, () => {});
@@ -374,6 +400,7 @@ async function runSection4SecurityTests() {
     assert(expiredBlocked, 'Token hết hạn bị từ chối với mã lỗi 401 Unauthorized (Token Expired)');
 
     // Test 4.8: Từ chối khởi động ở Production nếu JWT_SECRET dùng giá trị mặc định không an toàn
+    const prevSecret = process.env.JWT_SECRET;
     process.env.NODE_ENV = 'production';
     process.env.JWT_SECRET = 'super-secret-jwt-key';
     let startupFailed = false;
@@ -386,7 +413,11 @@ async function runSection4SecurityTests() {
     }
     assert(startupFailed, 'Fail-Fast: Ứng dụng từ chối khởi động ở Production khi JWT_SECRET là giá trị mặc định');
     process.env.NODE_ENV = prevNodeEnv; // Phục hồi môi trường
-    process.env.JWT_SECRET = JWT_SECRET;
+    if (prevSecret !== undefined) {
+      process.env.JWT_SECRET = prevSecret;
+    } else {
+      delete process.env.JWT_SECRET;
+    }
   } finally {
     (prisma.user as any).findUnique = originalUserFindUniqueSec;
   }

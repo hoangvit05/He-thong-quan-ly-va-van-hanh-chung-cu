@@ -31,14 +31,21 @@ function invokeTickets(options: {
   url: string;
   baseUrl?: string;
   token?: string;
+  headers?: Record<string, string>;
   body?: any;
   query?: Record<string, string>;
-}): Promise<{ statusCode: number; body: any }> {
+}): Promise<{ statusCode: number; body: any; headers: Record<string, string> }> {
   return new Promise((resolve) => {
     let statusCode = 200;
     let responseBody: any = null;
+    const responseHeaders: Record<string, string> = {};
 
     const headers: Record<string, string> = {};
+    if (options.headers) {
+      for (const [k, v] of Object.entries(options.headers)) {
+        headers[k.toLowerCase()] = v;
+      }
+    }
     if (options.token) {
       headers['authorization'] = `Bearer ${options.token}`;
     }
@@ -59,6 +66,9 @@ function invokeTickets(options: {
 
     const res: any = {
       statusCode: 200,
+      setHeader(name: string, val: string | number) {
+        responseHeaders[name.toLowerCase()] = String(val);
+      },
       status(code: number) {
         statusCode = code;
         this.statusCode = code;
@@ -66,21 +76,21 @@ function invokeTickets(options: {
       },
       json(data: any) {
         responseBody = data;
-        resolve({ statusCode, body: responseBody });
+        resolve({ statusCode, body: responseBody, headers: responseHeaders });
         return this;
       },
       send(data: any) {
         responseBody = data;
-        resolve({ statusCode, body: responseBody });
+        resolve({ statusCode, body: responseBody, headers: responseHeaders });
         return this;
       },
     };
 
     (ticketsRouter as any).handle(req, res, (err: any) => {
       if (err) {
-        resolve({ statusCode: 500, body: { error: err.message } });
+        resolve({ statusCode: 500, body: { error: err.message }, headers: responseHeaders });
       } else {
-        resolve({ statusCode: 404, body: { message: 'Not found' } });
+        resolve({ statusCode: 404, body: { message: 'Not found' }, headers: responseHeaders });
       }
     });
   });
@@ -590,14 +600,14 @@ export async function runTicketsIntegrationTests(
     assert(assignSuccessRes.body?.data?.status === TicketStatus.ASSIGNED, 'TC-TCK-12: Trạng thái chuyển thành ASSIGNED');
     assert(assignSuccessRes.body?.data?.technicianId === techUser1.id, 'TC-TCK-12: Đã lưu technicianId trong CSDL');
 
-    // TC-TCK-13: Thợ khác (Thợ 2) cố chuyển trạng thái IN_PROGRESS -> Bị chặn
+    // TC-TCK-13: Thợ khác (Thợ 2) cố chuyển trạng thái IN_PROGRESS -> Bị chặn 403 Forbidden
     const tech2StartRes = await invokeTickets({
       method: 'PUT',
       url: `/${ticket1Id}/status`,
       token: techToken2,
       body: { status: TicketStatus.IN_PROGRESS },
     });
-    assert(tech2StartRes.statusCode === 400, 'TC-TCK-13: Thợ không được phân công bị chặn nhận việc (HTTP 400 Invalid Transition)');
+    assert(tech2StartRes.statusCode === 403, 'TC-TCK-13: Thợ không được phân công bị chặn nhận việc (HTTP 403 Forbidden)');
 
     // TC-TCK-14: Thợ 1 nhận việc hợp lệ (ASSIGNED -> IN_PROGRESS)
     const tech1StartRes = await invokeTickets({
@@ -1206,6 +1216,207 @@ export async function runTicketsIntegrationTests(
       if (origCloudSecret !== undefined) process.env.CLOUDINARY_API_SECRET = origCloudSecret;
       else delete process.env.CLOUDINARY_API_SECRET;
     }
+
+    // -----------------------------------------------------------------------
+    // TC-TCK-28 (P0 F-01): MA TRẬN CHỐNG IDOR CÙNG TRẠNG THÁI & KHÓA CLOSED TICKET
+    // -----------------------------------------------------------------------
+    console.log('\n12. Kiểm thử P0 F-01: Chống IDOR cùng trạng thái trên cả 5 TicketStatus & bảo vệ CLOSED ticket:');
+    for (const targetStatus of Object.values(TicketStatus)) {
+      const f01Ticket = await prisma.ticket.create({
+        data: {
+          title: `F01 Matrix ${targetStatus}`,
+          category: `F01-${targetStatus}`,
+          description: `Kiểm tra phân quyền cho trạng thái ${targetStatus}`,
+          roomId: room1.id,
+          residentId: residentUser1.id,
+          technicianId: targetStatus === TicketStatus.PENDING ? null : techUser1.id,
+          status: targetStatus,
+        },
+      });
+      tracker.trackTicket(f01Ticket.id);
+
+      const spyResSame = await invokeTickets({
+        method: 'PUT',
+        url: `/${f01Ticket.id}/status`,
+        token: residentToken3InRoom2,
+        body: { status: targetStatus },
+      });
+      assert(
+        spyResSame.statusCode === 403 && spyResSame.body?.data === null && !JSON.stringify(spyResSame.body).includes(residentUser1.fullName),
+        `TC-TCK-28A (${targetStatus}): Cư dân khác gửi status=${targetStatus} (trùng trạng thái) bị 403 và không rò rỉ PII`
+      );
+
+      const spyTechSame = await invokeTickets({
+        method: 'PUT',
+        url: `/${f01Ticket.id}/status`,
+        token: techToken2,
+        body: { status: targetStatus },
+      });
+      assert(
+        spyTechSame.statusCode === 403 && spyTechSame.body?.data === null,
+        `TC-TCK-28B (${targetStatus}): Thợ chưa được gán gửi status=${targetStatus} bị 403 và không rò rỉ PII`
+      );
+
+      if (targetStatus === TicketStatus.CLOSED) {
+        const closedTamperAsset = await prisma.mediaAsset.create({
+          data: {
+            publicId: `materials_u${techUser1.id}_closed_tamper_${RUN_KEY}`,
+            url: `https://res.cloudinary.com/${activeCloudName}/image/authenticated/materials_u${techUser1.id}_closed_tamper_${RUN_KEY}.jpg`,
+            purpose: 'materials',
+            deliveryType: 'authenticated',
+            bytes: 1024,
+            format: 'jpg',
+            uploaderId: techUser1.id,
+            isConfirmed: true,
+          },
+        });
+        tracker.trackMediaAsset(closedTamperAsset.id);
+
+        const bqlTamperClosed = await invokeTickets({
+          method: 'PUT',
+          url: `/${f01Ticket.id}/status`,
+          token: bqlToken,
+          body: { status: TicketStatus.CLOSED, completedMediaUrl: closedTamperAsset.url },
+        });
+        assert(
+          bqlTamperClosed.statusCode === 400,
+          'TC-TCK-28C: Chặn thay đổi completedMediaUrl trên phiếu đã CLOSED (400)'
+        );
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // TC-TCK-29 (F-06): IDEMPOTENCY BỀN VỮNG CHO TẠO PHIẾU + CLAIM MEDIA + LOST RESPONSE
+    // -----------------------------------------------------------------------
+    console.log('\n13. Kiểm thử F-06: Idempotency bền vững khi tạo Ticket (Retry, Concurrent & Mismatch Payload):');
+    const idemAsset = await prisma.mediaAsset.create({
+      data: {
+        publicId: `tickets_u${residentUser1.id}_idem_${RUN_KEY}`,
+        url: `https://res.cloudinary.com/${activeCloudName}/image/authenticated/tickets_u${residentUser1.id}_idem_${RUN_KEY}.jpg`,
+        purpose: 'tickets',
+        deliveryType: 'authenticated',
+        bytes: 2048,
+        format: 'jpg',
+        uploaderId: residentUser1.id,
+        isConfirmed: true,
+      },
+    });
+    tracker.trackMediaAsset(idemAsset.id);
+
+    const idemKey1 = `tck-idem-1-${RUN_KEY}`;
+    const idemPayload1 = {
+      category: `IdemCat-${RUN_KEY}`,
+      description: 'Sự cố đèn hành lang dùng Idempotency-Key kèm ảnh',
+      roomId: room1.id,
+      mediaUrl: idemAsset.url,
+    };
+
+    const firstIdemRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: residentToken1,
+      headers: { 'Idempotency-Key': idemKey1 },
+      body: idemPayload1,
+    });
+    if (firstIdemRes.body?.data?.id) {
+      tracker.trackTicket(firstIdemRes.body.data.id);
+    }
+    assert(
+      firstIdemRes.statusCode === 201 && firstIdemRes.body?.data?.id > 0,
+      'TC-TCK-29A: Tạo Ticket kèm Idempotency-Key & MediaAsset thành công (201 Created)'
+    );
+
+    // Retry ngay lập tức với cùng Idempotency-Key & payload (giả lập rớt mạng sau commit DB)
+    const replayIdemRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: residentToken1,
+      headers: { 'Idempotency-Key': idemKey1 },
+      body: idemPayload1,
+    });
+    const dbCountAfterReplay = await prisma.ticket.count({
+      where: { category: idemPayload1.category, residentId: residentUser1.id },
+    });
+    assert(
+      replayIdemRes.statusCode === 201 &&
+        replayIdemRes.headers['idempotency-replayed'] === 'true' &&
+        replayIdemRes.body?.data?.id === firstIdemRes.body?.data?.id &&
+        dbCountAfterReplay === 1,
+      'TC-TCK-29B: Retry sau khi mất HTTP response trả lại đúng Ticket đã commit (201), không lỗi MediaAsset claim và không tạo trùng DB'
+    );
+
+    // Tái sử dụng Idempotency-Key với payload khác -> 409 Conflict
+    const mismatchIdemRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: residentToken1,
+      headers: { 'Idempotency-Key': idemKey1 },
+      body: { ...idemPayload1, description: 'Mô tả khác khi dùng lại key' },
+    });
+    assert(
+      mismatchIdemRes.statusCode === 409,
+      'TC-TCK-29C: Từ chối 409 Conflict khi tái sử dụng Idempotency-Key cho payload khác'
+    );
+
+    // Concurrent identical requests với cùng Idempotency-Key mới
+    const idemKeyConc = `tck-idem-conc-${RUN_KEY}`;
+    const idemPayloadConc = {
+      category: `IdemConc-${RUN_KEY}`,
+      description: 'Sự cố gửi đồng thời hai request cùng Idempotency-Key',
+      roomId: room1.id,
+    };
+    const [concIdemA, concIdemB] = await Promise.all([
+      invokeTickets({ method: 'POST', url: '/', token: residentToken1, headers: { 'Idempotency-Key': idemKeyConc }, body: idemPayloadConc }),
+      invokeTickets({ method: 'POST', url: '/', token: residentToken1, headers: { 'Idempotency-Key': idemKeyConc }, body: idemPayloadConc }),
+    ]);
+    if (concIdemA.body?.data?.id) tracker.trackTicket(concIdemA.body.data.id);
+    if (concIdemB.body?.data?.id) tracker.trackTicket(concIdemB.body.data.id);
+    const dbCountConc = await prisma.ticket.count({
+      where: { category: idemPayloadConc.category, residentId: residentUser1.id },
+    });
+    assert(
+      dbCountConc === 1 &&
+        [concIdemA.statusCode, concIdemB.statusCode].includes(201) &&
+        [concIdemA.statusCode, concIdemB.statusCode].every((c) => c === 201 || c === 409),
+      `TC-TCK-29D: Concurrent duplicate với cùng Idempotency-Key chỉ tạo đúng 1 Ticket trong PostgreSQL (DB count=${dbCountConc})`
+    );
+
+    // -----------------------------------------------------------------------
+    // TC-TCK-30 (F-18): CONCURRENT POST /:id/rate CHỈ CHO PHÉP 1 LẦN NGHIỆM THU THÀNH CÔNG
+    // -----------------------------------------------------------------------
+    console.log('\n14. Kiểm thử F-18: Concurrency Row Lock (FOR UPDATE) trên POST /:id/rate:');
+    const concRateTicket = await prisma.ticket.create({
+      data: {
+        title: `ConcRate ${RUN_KEY}`,
+        category: `ConcRate-${RUN_KEY}`,
+        description: 'Kiểm thử khóa dòng khi nghiệm thu đồng thời',
+        roomId: room1.id,
+        residentId: residentUser1.id,
+        technicianId: techUser1.id,
+        status: TicketStatus.COMPLETED,
+      },
+    });
+    tracker.trackTicket(concRateTicket.id);
+
+    const [rateRes1, rateRes2] = await Promise.all([
+      invokeTickets({
+        method: 'POST',
+        url: `/${concRateTicket.id}/rate`,
+        token: residentToken1,
+        body: { rating: 5, ratingComment: 'Rất tốt' },
+      }),
+      invokeTickets({
+        method: 'POST',
+        url: `/${concRateTicket.id}/rate`,
+        token: bqlToken,
+        body: { rating: 4, ratingComment: 'Đánh giá đồng thời' },
+      }),
+    ]);
+    const rateStatuses = [rateRes1.statusCode, rateRes2.statusCode].sort((a, b) => a - b);
+    assert(
+      rateStatuses[0] === 200 && rateStatuses[1] === 400,
+      `TC-TCK-30: Chính xác 1 request nghiệm thu thành công (200) và 1 request bị chặn ALREADY_CLOSED (400) [Thực tế: ${rateStatuses.join(', ')}]`
+    );
   } finally {
     // Không cleanup ở đây; cleanup được Runner quản lý tập trung trong khối finally của tiến trình
   }

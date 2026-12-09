@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { Role } from '@prisma/client';
@@ -5,25 +6,64 @@ import prisma from '../../database/prisma';
 import { sanitizeForLog } from './error-handler';
 import '../types/auth';
 
-const INSECURE_DEFAULT_SECRETS = ['super-secret-jwt-key', 'secret', '123456', 'jwt-secret', 'default', 'password'];
+const INSECURE_DEFAULT_SECRETS = new Set([
+  'super-secret-jwt-key',
+  'change_me_generate_at_least_32_random_chars',
+  'secret',
+  '123456',
+  'jwt-secret',
+  'default',
+  'password',
+]);
+
+let ephemeralDevSecret: string | null = null;
+let warnedEphemeralSecret = false;
+
+function isStrictSecretEnv(): boolean {
+  const env = (process.env.NODE_ENV || '').toLowerCase();
+  return env === 'production' || env === 'staging';
+}
+
+export function isStrongJwtSecret(secret: string | undefined): secret is string {
+  if (typeof secret !== 'string') return false;
+  const trimmed = secret.trim();
+  if (trimmed.length < 32) return false;
+  if (INSECURE_DEFAULT_SECRETS.has(trimmed.toLowerCase())) return false;
+  if (/^(change_me|your_|placeholder)/i.test(trimmed)) return false;
+  return true;
+}
 
 /**
- * Lấy JWT Secret động và kiểm tra tính an toàn nghiêm ngặt
+ * Lấy JWT Secret động và kiểm tra tính an toàn nghiêm ngặt:
+ * - Production/Staging: BẮT BUỘC JWT_SECRET >= 32 ký tự thực, không rỗng/khoảng trắng/mặc định.
+ * - Dev/Test: ưu tiên JWT_SECRET; nếu chưa thiết lập, sinh secret ngẫu nhiên theo tiến trình (không dùng hằng số mặc định).
  */
 export function getJwtSecret(): string {
-  const secret = process.env.JWT_SECRET;
-  const isProduction = process.env.NODE_ENV === 'production';
+  const rawSecret = process.env.JWT_SECRET;
 
-  if (isProduction) {
-    if (!secret || INSECURE_DEFAULT_SECRETS.includes(secret.toLowerCase()) || secret.length < 32) {
+  if (isStrictSecretEnv()) {
+    if (!isStrongJwtSecret(rawSecret)) {
       throw new Error(
-        '[FATAL SECURITY ERROR] Ứng dụng từ chối khởi động ở môi trường Production: JWT_SECRET bị thiếu, quá ngắn (< 32 ký tự), hoặc đang dùng giá trị mặc định không an toàn! Vui lòng cấu hình JWT_SECRET mạnh trong biến môi trường.'
+        '[FATAL SECURITY ERROR] Ứng dụng từ chối khởi động ở môi trường Production/Staging: JWT_SECRET bị thiếu, chỉ chứa khoảng trắng, quá ngắn (< 32 ký tự), hoặc đang dùng giá trị mặc định/placeholder không an toàn!'
       );
     }
-    return secret;
+    return rawSecret.trim();
   }
 
-  return secret || 'super-secret-jwt-key';
+  if (typeof rawSecret === 'string' && rawSecret.trim().length > 0) {
+    return rawSecret.trim();
+  }
+
+  if (!ephemeralDevSecret) {
+    ephemeralDevSecret = crypto.randomBytes(32).toString('hex');
+  }
+  if (!warnedEphemeralSecret && process.env.NODE_ENV !== 'test') {
+    warnedEphemeralSecret = true;
+    console.warn(
+      '[Auth Security Warning] JWT_SECRET chưa được thiết lập; đang sử dụng secret ngẫu nhiên tạm thời cho tiến trình dev hiện tại (token sẽ hết hiệu lực khi khởi động lại).'
+    );
+  }
+  return ephemeralDevSecret;
 }
 
 /**
@@ -35,7 +75,12 @@ export function validateJwtSecretAtStartup(): void {
 
 export interface DbPrincipalSyncResult {
   ok: boolean;
-  errorCode?: 'USER_NOT_FOUND' | 'ACCOUNT_NOT_APPROVED' | 'AUTH_DB_UNAVAILABLE';
+  errorCode?:
+    | 'USER_NOT_FOUND'
+    | 'ACCOUNT_DEACTIVATED'
+    | 'ACCOUNT_NOT_APPROVED'
+    | 'TOKEN_REVOKED'
+    | 'AUTH_DB_UNAVAILABLE';
   user?: {
     id: number;
     role: Role;
@@ -47,10 +92,12 @@ export interface DbPrincipalSyncResult {
 
 /**
  * Đồng bộ danh tính người dùng trực tiếp từ Database sau khi JWT đã được xác thực chữ ký.
- * Chống sử dụng token cũ khi user bị xóa, đổi role, thu hồi phê duyệt hoặc đổi căn hộ.
- * Fail-closed khi Database gặp sự cố kết nối.
+ * Chống sử dụng token cũ khi user bị xóa, vô hiệu hóa, đổi mật khẩu/logout (tokenVersion), đổi role hoặc đổi phòng.
  */
-export async function syncAuthenticatedPrincipalFromDb(userId: number): Promise<DbPrincipalSyncResult> {
+export async function syncAuthenticatedPrincipalFromDb(
+  userId: number,
+  tokenVersion?: number
+): Promise<DbPrincipalSyncResult> {
   try {
     const dbUser = await prisma.user.findUnique({
       where: { id: userId },
@@ -61,6 +108,8 @@ export async function syncAuthenticatedPrincipalFromDb(userId: number): Promise<
         fullName: true,
         roomId: true,
         isApproved: true,
+        isActive: true,
+        tokenVersion: true,
       },
     });
 
@@ -68,8 +117,20 @@ export async function syncAuthenticatedPrincipalFromDb(userId: number): Promise<
       return { ok: false, errorCode: 'USER_NOT_FOUND' };
     }
 
+    if (dbUser.isActive === false) {
+      return { ok: false, errorCode: 'ACCOUNT_DEACTIVATED' };
+    }
+
     if (dbUser.role === Role.RESIDENT && dbUser.isApproved === false) {
       return { ok: false, errorCode: 'ACCOUNT_NOT_APPROVED' };
+    }
+
+    if (
+      typeof tokenVersion === 'number' &&
+      typeof dbUser.tokenVersion === 'number' &&
+      tokenVersion !== dbUser.tokenVersion
+    ) {
+      return { ok: false, errorCode: 'TOKEN_REVOKED' };
     }
 
     return {
@@ -109,6 +170,15 @@ function respondAuthError(res: Response, authError?: string): void {
     return;
   }
 
+  if (authError === 'TOKEN_REVOKED') {
+    res.status(401).json({
+      success: false,
+      data: null,
+      message: 'Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.',
+    });
+    return;
+  }
+
   if (authError === 'INVALID_SIGNATURE' || authError === 'INVALID_TOKEN') {
     res.status(401).json({
       success: false,
@@ -123,6 +193,15 @@ function respondAuthError(res: Response, authError?: string): void {
       success: false,
       data: null,
       message: 'Tài khoản không còn tồn tại hoặc phiên đăng nhập không hợp lệ.',
+    });
+    return;
+  }
+
+  if (authError === 'ACCOUNT_DEACTIVATED') {
+    res.status(403).json({
+      success: false,
+      data: null,
+      message: 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ Quản trị viên.',
     });
     return;
   }
@@ -177,7 +256,8 @@ export async function extractUser(req: Request, res: Response, next: NextFunctio
         return next();
       }
 
-      const syncResult = await syncAuthenticatedPrincipalFromDb(decodedId);
+      const decodedTv = typeof decoded.tv === 'number' && Number.isInteger(decoded.tv) ? decoded.tv : 0;
+      const syncResult = await syncAuthenticatedPrincipalFromDb(decodedId, decodedTv);
       if (!syncResult.ok || !syncResult.user) {
         req.user = undefined;
         req.authError = syncResult.errorCode || 'AUTH_ERROR';
@@ -189,9 +269,7 @@ export async function extractUser(req: Request, res: Response, next: NextFunctio
     }
 
     // BẢO MẬT: Header giả lập danh tính (x-user-id, x-user-role)
-    // 1. Tuyệt đối BỊ CẤM ở môi trường Production bất kể biến môi trường nào
-    // 2. Chỉ hoạt động trong development/test khi có cấu hình tường minh ALLOW_DEV_AUTH_HEADERS=true
-    const isProduction = process.env.NODE_ENV === 'production';
+    const isProduction = isStrictSecretEnv();
     const isAllowedEnv =
       process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
     const isExplicitlyEnabled =

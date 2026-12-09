@@ -64,10 +64,11 @@ model Room {
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
 
-  users     User[]
-  invoices  Invoice[]
-  feedbacks Feedback[]
-  tickets   Ticket[]
+  users         User[]
+  invoices      Invoice[]
+  feedbacks     Feedback[]
+  tickets       Ticket[]
+  notifications Notification[]
 }
 
 // ==========================================
@@ -81,21 +82,25 @@ model User {
   phone      String?
   email      String?  @unique
   role       Role     @default(RESIDENT)
-  roomId     Int? // Thuộc căn hộ nào (null nếu là Admin, BQL hoặc Thợ)
-  room       Room?    @relation(fields: [roomId], references: [id])
-  isApproved Boolean  @default(false)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  roomId       Int? // Thuộc căn hộ nào (null nếu là Admin, BQL hoặc Thợ)
+  room         Room?    @relation(fields: [roomId], references: [id])
+  isApproved   Boolean  @default(false)
+  isActive     Boolean  @default(true) // Trạng thái hoạt động tài khoản (false = đã vô hiệu hóa)
+  tokenVersion Int      @default(0) // Tăng khi đổi mật khẩu, logout hoặc vô hiệu hóa để thu hồi JWT cũ
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   // Các quan hệ khóa ngoại:
-  createdTickets  Ticket[]       @relation("ResidentTickets") // Danh sách phiếu do cư dân này tạo
-  assignedTickets Ticket[]       @relation("TechnicianTickets") // Danh sách việc được giao cho thợ này
-  feedbacks       Feedback[] // Danh sách góp ý do cư dân này gửi
-  notifications   Notification[] @relation("AuthorNotifications") // Thông báo do Admin/BQL này tạo
-  mediaAssets     MediaAsset[]   @relation("UserMediaAssets") // Danh sách tài nguyên đa phương tiện đã xác minh
+  createdTickets   Ticket[]       @relation("ResidentTickets") // Danh sách phiếu do cư dân này tạo
+  assignedTickets  Ticket[]       @relation("TechnicianTickets") // Danh sách việc được giao cho thợ này
+  feedbacks        Feedback[] // Danh sách góp ý do cư dân này gửi
+  repliedFeedbacks Feedback[]     @relation("RepliedFeedbacks") // Danh sách phản ánh do Admin/BQL này phản hồi
+  notifications    Notification[] @relation("AuthorNotifications") // Thông báo do Admin/BQL này tạo
+  mediaAssets      MediaAsset[]   @relation("UserMediaAssets") // Danh sách tài nguyên đa phương tiện đã xác minh
 
   @@index([role, isApproved])
   @@index([roomId])
+  @@index([phone])
 }
 
 // ==========================================
@@ -169,12 +174,11 @@ model Payment {
   invoice         Invoice       @relation(fields: [invoiceId], references: [id])
   amount          Decimal       @db.Decimal(12, 2) // Số tiền thực tế thanh toán trong lần này
   paymentMethod   PaymentMethod @default(VIETQR)
-  transactionCode String? // Mã giao dịch ngân hàng / mã chuẩn chi VietQR
+  transactionCode String?       @unique // Mã giao dịch ngân hàng / mã chuẩn chi VietQR (duy nhất toàn hệ thống khi khác null)
   note            String? // Ghi chú hoặc nội dung chuyển khoản
   paidAt          DateTime      @default(now())
 
   @@index([invoiceId])
-  @@index([transactionCode])
 }
 
 // ==========================================
@@ -188,13 +192,16 @@ model Feedback {
   room       Room?     @relation(fields: [roomId], references: [id])
   title      String // Tiêu đề phản ánh
   content    String // Nội dung chi tiết
-  reply      String? // Nội dung phản hồi từ Ban quản lý
-  isResolved Boolean   @default(false) // Đã giải quyết / Đã phản hồi chưa
-  repliedAt  DateTime? // Thời điểm Ban quản lý gửi câu trả lời
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  reply       String? // Nội dung phản hồi từ Ban quản lý
+  repliedById Int? // Admin/BQL đã gửi phản hồi
+  repliedBy   User?     @relation("RepliedFeedbacks", fields: [repliedById], references: [id], onDelete: SetNull)
+  isResolved  Boolean   @default(false) // Đã giải quyết / Đã phản hồi chưa
+  repliedAt   DateTime? // Thời điểm Ban quản lý gửi câu trả lời
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   @@index([residentId])
+  @@index([roomId])
   @@index([isResolved])
 }
 
@@ -202,15 +209,19 @@ model Feedback {
 // 7. BẢNG THÔNG BÁO TÒA NHÀ
 // ==========================================
 model Notification {
-  id         Int      @id @default(autoincrement())
-  title      String // Tiêu đề thông báo
-  content    String // Nội dung thông báo
-  targetRoom String? // null = gửi toàn chung cư, hoặc tên phòng cụ thể (ví dụ: "101")
-  authorId   Int? // Người tạo thông báo (BQL/Admin)
-  author     User?    @relation("AuthorNotifications", fields: [authorId], references: [id])
-  createdAt  DateTime @default(now())
+  id           Int      @id @default(autoincrement())
+  title        String // Tiêu đề thông báo
+  content      String // Nội dung thông báo
+  targetRoom   String? // null = gửi toàn chung cư, hoặc tên phòng cụ thể (ví dụ: "101")
+  targetRoomId Int? // Khóa ngoại bền vững tới Room khi thông báo gửi đích danh phòng
+  room         Room?    @relation(fields: [targetRoomId], references: [id], onDelete: SetNull)
+  authorId     Int? // Người tạo thông báo (BQL/Admin)
+  author       User?    @relation("AuthorNotifications", fields: [authorId], references: [id])
+  createdAt    DateTime @default(now())
 
   @@index([targetRoom])
+  @@index([targetRoom, createdAt])
+  @@index([targetRoomId, createdAt])
 }
 
 // ==========================================
@@ -233,7 +244,7 @@ model MediaAsset {
   uploader     User     @relation("UserMediaAssets", fields: [uploaderId], references: [id])
 
   ticketId     Int?     // Liên kết với phiếu sự cố cụ thể (nếu có)
-  ticket       Ticket?  @relation("TicketMediaAssets", fields: [ticketId], references: [id])
+  ticket       Ticket?  @relation("TicketMediaAssets", fields: [ticketId], references: [id], onDelete: Restrict)
 
   isConfirmed  Boolean   @default(false) // Mặc định false (Fail-Closed) cho tới khi xác minh thành công
   confirmedAt  DateTime? // Thời điểm xác minh thành công (null khi chưa xác minh)
@@ -243,5 +254,24 @@ model MediaAsset {
   @@index([uploaderId])
   @@index([purpose, ticketId])
   @@index([url])
-  @@index([publicId])
+}
+
+// ==========================================
+// 9. BẢNG KHÓA IDEMPOTENCY CHỐNG GỬI LẶP BỀN VỮNG
+// ==========================================
+model IdempotencyRecord {
+  id             Int      @id @default(autoincrement())
+  userId         Int
+  endpoint       String
+  idempotencyKey String
+  requestHash    String
+  statusCode     Int?
+  responseBody   Json?
+  state          String   @default("IN_PROGRESS")
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, endpoint, idempotencyKey])
+  @@index([expiresAt])
 }

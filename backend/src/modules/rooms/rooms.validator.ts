@@ -4,6 +4,29 @@
 // =========================================================================
 
 import { RoomStatus } from '@prisma/client';
+import { MAX_POSTGRES_INT4, parsePositiveInt } from '../../common/utils/validation';
+
+function parseStrictInteger(val: unknown): number | null {
+  if (val === undefined || val === null || typeof val === 'boolean') return null;
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!/^-?\d+$/.test(trimmed)) return null;
+    const num = Number(trimmed);
+    return Number.isSafeInteger(num) && Math.abs(num) <= MAX_POSTGRES_INT4 ? num : null;
+  }
+  if (typeof val === 'number') {
+    return Number.isInteger(val) && Math.abs(val) <= MAX_POSTGRES_INT4 ? val : null;
+  }
+  return null;
+}
+
+function parseStrictPositiveNumber(val: unknown): number | null {
+  if (val === undefined || val === null || typeof val === 'boolean') return null;
+  if (typeof val === 'string' && val.trim() === '') return null;
+  if (typeof val !== 'string' && typeof val !== 'number') return null;
+  const num = Number(val);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
 
 export interface ValidationResult<T> {
   isValid: boolean;
@@ -48,8 +71,8 @@ export function validateRoomsQuery(query: any): ValidationResult<RoomsQuery> {
 
   let page = 1;
   if (q.page !== undefined && q.page !== '') {
-    const parsedPage = Number(q.page);
-    if (!Number.isInteger(parsedPage) || parsedPage < 1) {
+    const parsedPage = parsePositiveInt(q.page);
+    if (!parsedPage) {
       errors.push("Tham số 'page' phải là số nguyên dương lớn hơn hoặc bằng 1.");
     } else {
       page = parsedPage;
@@ -58,18 +81,22 @@ export function validateRoomsQuery(query: any): ValidationResult<RoomsQuery> {
 
   let limit = 20;
   if (q.limit !== undefined && q.limit !== '') {
-    const parsedLimit = Number(q.limit);
-    if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100) {
+    const parsedLimit = parsePositiveInt(q.limit);
+    if (!parsedLimit || parsedLimit > 100) {
       errors.push("Tham số 'limit' phải là số nguyên từ 1 đến 100.");
     } else {
       limit = parsedLimit;
     }
   }
 
+  if (Number(page - 1) * Number(limit) > MAX_POSTGRES_INT4) {
+    errors.push("Tham số 'page' vượt quá giới hạn phân trang cho phép.");
+  }
+
   let floor: number | undefined;
   if (q.floor !== undefined && q.floor !== '') {
-    const parsedFloor = Number(q.floor);
-    if (!Number.isInteger(parsedFloor)) {
+    const parsedFloor = parseStrictInteger(q.floor);
+    if (parsedFloor === null) {
       errors.push("Tham số 'floor' phải là số nguyên hợp lệ.");
     } else {
       floor = parsedFloor;
@@ -129,23 +156,19 @@ export function validateCreateRoomInput(body: any): ValidationResult<CreateRoomI
   }
 
   // 2. Validate floor
+  const parsedFloor = parseStrictInteger(floor);
   if (floor === undefined || floor === null || floor === '') {
     errors.push('Tầng (floor) là bắt buộc.');
-  } else {
-    const parsedFloor = Number(floor);
-    if (!Number.isInteger(parsedFloor)) {
-      errors.push('Tầng (floor) phải là số nguyên hợp lệ.');
-    }
+  } else if (parsedFloor === null) {
+    errors.push('Tầng (floor) phải là số nguyên hợp lệ.');
   }
 
   // 3. Validate area
+  const parsedArea = parseStrictPositiveNumber(area);
   if (area === undefined || area === null || area === '') {
     errors.push('Diện tích (area) là bắt buộc.');
-  } else {
-    const parsedArea = Number(area);
-    if (!Number.isFinite(parsedArea) || parsedArea <= 0) {
-      errors.push('Diện tích (area) phải là số dương lớn hơn 0.');
-    }
+  } else if (parsedArea === null) {
+    errors.push('Diện tích (area) phải là số dương lớn hơn 0.');
   }
 
   // 4. Validate status (khởi tạo: chỉ chấp nhận VACANT hoặc MAINTENANCE, cấm OCCUPIED khi tạo mới)
@@ -228,8 +251,8 @@ export function validateUpdateRoomInput(body: any): ValidationResult<UpdateRoomI
 
   // 2. floor nếu có
   if (floor !== undefined) {
-    const parsedFloor = Number(floor);
-    if (!Number.isInteger(parsedFloor)) {
+    const parsedFloor = parseStrictInteger(floor);
+    if (parsedFloor === null) {
       errors.push('Tầng (floor) phải là số nguyên hợp lệ.');
     } else {
       parsed.floor = parsedFloor;
@@ -238,8 +261,8 @@ export function validateUpdateRoomInput(body: any): ValidationResult<UpdateRoomI
 
   // 3. area nếu có
   if (area !== undefined) {
-    const parsedArea = Number(area);
-    if (!Number.isFinite(parsedArea) || parsedArea <= 0) {
+    const parsedArea = parseStrictPositiveNumber(area);
+    if (parsedArea === null) {
       errors.push('Diện tích (area) phải là số dương lớn hơn 0.');
     } else {
       parsed.area = parsedArea;
@@ -277,8 +300,8 @@ export function validateRoomIdParam(paramId: any): { isValid: boolean; roomId?: 
     return { isValid: false, error: 'Mã định danh căn hộ (id) là bắt buộc.' };
   }
 
-  const id = Number(paramId);
-  if (!Number.isInteger(id) || id <= 0) {
+  const id = parsePositiveInt(paramId);
+  if (!id) {
     return { isValid: false, error: 'Mã định danh căn hộ (id) phải là số nguyên dương.' };
   }
 

@@ -10,6 +10,8 @@ import { Router, Request, Response } from 'express';
 import { Role } from '@prisma/client';
 import { extractUser, requireAuth, requireRoles } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
+import { sensitiveActionRateLimiter } from '../../common/middleware/rate-limit';
+import { parsePaginationParams } from '../../common/utils/validation';
 import { ApiResponse } from '../../common/types/api-response';
 import {
   validateCreateNotificationInput,
@@ -33,6 +35,14 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
   try {
     const user = req.user!;
     const query = validateNotificationQuery(req.query);
+    const pag = parsePaginationParams(req.query.page, req.query.limit, { maxLimit: 50 });
+    if (!pag.isValid) {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: pag.error || 'Tham số phân trang không hợp lệ.',
+      });
+    }
 
     const result = await NotificationService.getNotifications({
       user,
@@ -76,6 +86,7 @@ router.post(
   '/',
   requireAuth,
   requireRoles(Role.ADMIN, Role.BQL),
+  sensitiveActionRateLimiter,
   async (req: Request, res: Response) => {
     try {
       const user = req.user!;
