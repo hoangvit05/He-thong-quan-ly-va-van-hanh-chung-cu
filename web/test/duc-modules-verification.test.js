@@ -74,13 +74,13 @@ describe('2. Phân hệ Ticket Dispatch (Điều phối sự cố & phân công 
     assert.strictEqual(ticket2.isDuplicate, true);
   });
 
-  test('TD-02: Phiếu đã đóng hoàn tất (CLOSED) không được phép phân công lại', () => {
-    const isClosedTicketModifiable = (status) => status !== 'CLOSED';
-    assert.strictEqual(isClosedTicketModifiable('PENDING'), true);
-    assert.strictEqual(isClosedTicketModifiable('ASSIGNED'), true);
-    assert.strictEqual(isClosedTicketModifiable('IN_PROGRESS'), true);
-    assert.strictEqual(isClosedTicketModifiable('COMPLETED'), true);
-    assert.strictEqual(isClosedTicketModifiable('CLOSED'), false);
+  test('TD-02: Phiếu đã hoàn tất (COMPLETED) hoặc đã đóng (CLOSED) không được phép phân công lại', () => {
+    const isTicketAssignable = (status) => status !== 'COMPLETED' && status !== 'CLOSED';
+    assert.strictEqual(isTicketAssignable('PENDING'), true);
+    assert.strictEqual(isTicketAssignable('ASSIGNED'), true);
+    assert.strictEqual(isTicketAssignable('IN_PROGRESS'), true);
+    assert.strictEqual(isTicketAssignable('COMPLETED'), false);
+    assert.strictEqual(isTicketAssignable('CLOSED'), false);
   });
 
   test('TD-03: Thẩm định mã thợ kỹ thuật trước khi gửi API phân công', () => {

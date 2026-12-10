@@ -2,6 +2,7 @@
 // VALIDATOR DỮ LIỆU TẢI LÊN ĐA PHƯƠNG TIỆN (MEDIA UPLOAD VALIDATOR)
 // Phụ trách: Việt Hoàng — Backend Lead
 // =========================================================================
+import { parsePositiveInt } from '../../common/utils/validation';
 import { WHITELISTED_PURPOSES, MediaPurpose, MEDIA_LIMITS } from './media.config';
 
 export interface SignatureRequestInput {
@@ -22,7 +23,7 @@ export interface ConfirmRequestInput {
  * Kiểm tra dữ liệu yêu cầu cấp chữ ký tải lên (POST /api/media/signature)
  */
 export function validateSignatureRequest(body: any): { isValid: boolean; data?: SignatureRequestInput; error?: string } {
-  if (!body || typeof body !== 'object') {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { isValid: false, error: 'Dữ liệu yêu cầu không hợp lệ. Payload phải là JSON Object.' };
   }
 
@@ -60,8 +61,8 @@ export function validateSignatureRequest(body: any): { isValid: boolean; data?: 
   // 4. Kiểm tra ticketId nếu có
   let resolvedTicketId: number | undefined;
   if (ticketId !== undefined && ticketId !== null) {
-    const parsedId = Number(ticketId);
-    if (!Number.isInteger(parsedId) || parsedId <= 0) {
+    const parsedId = parsePositiveInt(ticketId);
+    if (!parsedId) {
       return { isValid: false, error: 'Mã phiếu sự cố (ticketId) phải là số nguyên dương hợp lệ.' };
     }
     resolvedTicketId = parsedId;
@@ -81,7 +82,7 @@ export function validateSignatureRequest(body: any): { isValid: boolean; data?: 
  * Kiểm tra dữ liệu yêu cầu xác nhận tải lên (POST /api/media/confirm)
  */
 export function validateConfirmRequest(body: any): { isValid: boolean; data?: ConfirmRequestInput; error?: string } {
-  if (!body || typeof body !== 'object') {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { isValid: false, error: 'Dữ liệu yêu cầu không hợp lệ. Payload phải là JSON Object.' };
   }
 
@@ -145,11 +146,12 @@ export function isValidCloudinaryUrl(url: unknown, expectedCloudName?: string): 
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
     if (parsed.hostname !== 'res.cloudinary.com') return false;
 
-    // Định dạng: /<cloud_name>/(image|video)/upload/...
+    // Định dạng: /<cloud_name>/(image|video)/(upload|authenticated|private)/<asset_path>
     const segments = parsed.pathname.split('/').filter(Boolean);
-    if (segments.length < 3) return false;
+    if (segments.length < 4) return false;
 
     const [cloudName, resourceType, deliveryType] = segments;
     if (expectedCloudName && cloudName !== expectedCloudName) {

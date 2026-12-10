@@ -8,7 +8,10 @@
 
 import { Router, Request, Response } from 'express';
 import { Role } from '@prisma/client';
-import { requireAuth, requireRoles } from '../../common/middleware/auth';
+import { extractUser, requireAuth, requireRoles } from '../../common/middleware/auth';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
+import { sensitiveActionRateLimiter } from '../../common/middleware/rate-limit';
+import { parsePaginationParams } from '../../common/utils/validation';
 import { ApiResponse } from '../../common/types/api-response';
 import {
   validateCreateNotificationInput,
@@ -17,6 +20,9 @@ import {
 import { NotificationService } from './notifications.service';
 
 const router = Router();
+
+// BẮT BUỘC: Xác thực và đồng bộ danh tính từ CSDL cho toàn bộ route thông báo
+router.use(extractUser);
 
 /**
  * GET /api/notifications
@@ -29,6 +35,14 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
   try {
     const user = req.user!;
     const query = validateNotificationQuery(req.query);
+    const pag = parsePaginationParams(req.query.page, req.query.limit, { maxLimit: 50 });
+    if (!pag.isValid) {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: pag.error || 'Tham số phân trang không hợp lệ.',
+      });
+    }
 
     const result = await NotificationService.getNotifications({
       user,
@@ -46,12 +60,18 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
 
     return res.status(200).json(response);
   } catch (err: any) {
-    console.error('[Notifications Controller Error - GET /]:', err.message);
-    const statusCode = err.statusCode || 500;
+    console.error(
+      '[Notifications Controller Error - GET /]:',
+      sanitizeForLog(String(err?.message || 'Unknown error'))
+    );
+    const statusCode = err?.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
     const response: ApiResponse<null> = {
       success: false,
       data: null,
-      message: err.message || 'Lỗi máy chủ khi tải danh sách thông báo.',
+      message:
+        statusCode < 500 && err?.message
+          ? err.message
+          : 'Lỗi máy chủ khi tải danh sách thông báo.',
     };
     return res.status(statusCode).json(response);
   }
@@ -66,6 +86,7 @@ router.post(
   '/',
   requireAuth,
   requireRoles(Role.ADMIN, Role.BQL),
+  sensitiveActionRateLimiter,
   async (req: Request, res: Response) => {
     try {
       const user = req.user!;
@@ -100,12 +121,18 @@ router.post(
 
       return res.status(201).json(response);
     } catch (err: any) {
-      console.error('[Notifications Controller Error - POST /]:', err.message);
-      const statusCode = err.statusCode || 500;
+      console.error(
+        '[Notifications Controller Error - POST /]:',
+        sanitizeForLog(String(err?.message || 'Unknown error'))
+      );
+      const statusCode = err?.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
       const response: ApiResponse<null> = {
         success: false,
         data: null,
-        message: err.message || 'Lỗi máy chủ khi tạo thông báo.',
+        message:
+          statusCode < 500 && err?.message
+            ? err.message
+            : 'Lỗi máy chủ khi tạo thông báo.',
       };
       return res.status(statusCode).json(response);
     }

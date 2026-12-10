@@ -7,7 +7,7 @@ import { Action, ErrorBox, Field, PasswordField, s } from '../components/Residen
 import { errorMessage } from '../api/resident';
 
 export function AuthScreen() {
-  const { signIn } = useAuth();
+  const { signIn, sessionNotice, clearSessionNotice } = useAuth();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -16,7 +16,7 @@ export function AuthScreen() {
   async function submit() {
     if (pending.current) return;
     if (!identifier.trim() || !password) { setError('Nhập tài khoản và mật khẩu để tiếp tục.'); return; }
-    pending.current = true; setBusy(true); setError('');
+    pending.current = true; setBusy(true); setError(''); clearSessionNotice();
     try { await signIn(identifier, password); }
     catch (cause) { setError(errorMessage(cause)); }
     finally { pending.current = false; setBusy(false); }
@@ -26,6 +26,9 @@ export function AuthScreen() {
       <Text style={s.muted}>CỔNG CƯ DÂN</Text>
       <Text style={s.title}>Chào mừng về nhà</Text>
       <Text style={s.muted}>Đăng nhập bằng tài khoản Ban quản lý đã cấp và phê duyệt.</Text>
+      {!!sessionNotice && !error && <View accessibilityLiveRegion="polite" style={s.card}>
+        <Text style={s.muted}>{sessionNotice}</Text>
+      </View>}
       <View style={s.card}>
         <Field label="Tên đăng nhập, email hoặc số điện thoại" value={identifier} onChangeText={setIdentifier}
           editable={!busy} autoCapitalize="none" autoCorrect={false} maxLength={100} textContentType="username" />

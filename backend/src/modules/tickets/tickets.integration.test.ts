@@ -7,9 +7,14 @@
 //           Thuật toán lọc trùng lặp 24h và chống bấm đúp (Debounce Gate).
 // =========================================================================
 import jwt from 'jsonwebtoken';
+import express from 'express';
+import http from 'http';
+import { v2 as cloudinary } from 'cloudinary';
 import { Role, TicketStatus } from '@prisma/client';
 import ticketsRouter from './tickets.controller';
+import mediaRouter from '../media/media.controller';
 import { getJwtSecret } from '../../common/middleware/auth';
+import { getCloudinaryConfig } from '../media/media.config';
 import { ResourceTracker } from '../../test/integration-setup';
 
 interface TestResult {
@@ -26,14 +31,21 @@ function invokeTickets(options: {
   url: string;
   baseUrl?: string;
   token?: string;
+  headers?: Record<string, string>;
   body?: any;
   query?: Record<string, string>;
-}): Promise<{ statusCode: number; body: any }> {
+}): Promise<{ statusCode: number; body: any; headers: Record<string, string> }> {
   return new Promise((resolve) => {
     let statusCode = 200;
     let responseBody: any = null;
+    const responseHeaders: Record<string, string> = {};
 
     const headers: Record<string, string> = {};
+    if (options.headers) {
+      for (const [k, v] of Object.entries(options.headers)) {
+        headers[k.toLowerCase()] = v;
+      }
+    }
     if (options.token) {
       headers['authorization'] = `Bearer ${options.token}`;
     }
@@ -54,6 +66,9 @@ function invokeTickets(options: {
 
     const res: any = {
       statusCode: 200,
+      setHeader(name: string, val: string | number) {
+        responseHeaders[name.toLowerCase()] = String(val);
+      },
       status(code: number) {
         statusCode = code;
         this.statusCode = code;
@@ -61,21 +76,21 @@ function invokeTickets(options: {
       },
       json(data: any) {
         responseBody = data;
-        resolve({ statusCode, body: responseBody });
+        resolve({ statusCode, body: responseBody, headers: responseHeaders });
         return this;
       },
       send(data: any) {
         responseBody = data;
-        resolve({ statusCode, body: responseBody });
+        resolve({ statusCode, body: responseBody, headers: responseHeaders });
         return this;
       },
     };
 
     (ticketsRouter as any).handle(req, res, (err: any) => {
       if (err) {
-        resolve({ statusCode: 500, body: { error: err.message } });
+        resolve({ statusCode: 500, body: { error: err.message }, headers: responseHeaders });
       } else {
-        resolve({ statusCode: 404, body: { message: 'Not found' } });
+        resolve({ statusCode: 404, body: { message: 'Not found' }, headers: responseHeaders });
       }
     });
   });
@@ -167,6 +182,20 @@ export async function runTicketsIntegrationTests(
     tracker.trackUser(bqlUser.id);
     const bqlToken = createAuthToken(bqlUser);
 
+    // Quản trị viên (ADMIN)
+    const adminUser = await prisma.user.create({
+      data: {
+        username: `admin_tck_${RUN_KEY}`,
+        password: '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
+        fullName: 'Quản Trị Viên Test',
+        email: `admin_tck_${RUN_KEY}@building.test`,
+        role: Role.ADMIN,
+        isApproved: true,
+      },
+    });
+    tracker.trackUser(adminUser.id);
+    const adminToken = createAuthToken(adminUser);
+
     // Thợ kỹ thuật 1 (Được phân công)
     const techUser1 = await prisma.user.create({
       data: {
@@ -257,11 +286,15 @@ export async function runTicketsIntegrationTests(
 
     console.log(`  -> Đã tạo 2 Phòng, 1 BQL, 2 Thợ kỹ thuật, và 4 Cư dân test thành công.\n`);
 
+    const activeCloudName = getCloudinaryConfig()?.cloudName || 'demo';
+    const sampleTicketMediaUrl = `https://res.cloudinary.com/${activeCloudName}/image/upload/sample.jpg`;
+    const sampleFixedMediaUrl = `https://res.cloudinary.com/${activeCloudName}/image/upload/fixed.jpg`;
+
     // Fixtures MediaAsset đã xác minh (phục vụ kiểm thử liên kết Media có kiểm soát)
     const mediaAssetResident1 = await prisma.mediaAsset.create({
       data: {
         publicId: `tickets_u${residentUser1.id}_sample_${RUN_KEY}`,
-        url: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
+        url: sampleTicketMediaUrl,
         purpose: 'tickets',
         bytes: 1024,
         format: 'jpg',
@@ -274,7 +307,7 @@ export async function runTicketsIntegrationTests(
     const mediaAssetTech1 = await prisma.mediaAsset.create({
       data: {
         publicId: `materials_u${techUser1.id}_fixed_${RUN_KEY}`,
-        url: 'https://res.cloudinary.com/demo/image/upload/fixed.jpg',
+        url: sampleFixedMediaUrl,
         purpose: 'materials',
         bytes: 2048,
         format: 'jpg',
@@ -298,7 +331,7 @@ export async function runTicketsIntegrationTests(
         title: 'Bóng đèn phòng khách chập chờn',
         category: 'Điện',
         description: 'Bóng đèn trần phòng khách bị nhấp nháy liên tục từ tối qua.',
-        mediaUrl: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
+        mediaUrl: sampleTicketMediaUrl,
       },
     });
 
@@ -567,14 +600,14 @@ export async function runTicketsIntegrationTests(
     assert(assignSuccessRes.body?.data?.status === TicketStatus.ASSIGNED, 'TC-TCK-12: Trạng thái chuyển thành ASSIGNED');
     assert(assignSuccessRes.body?.data?.technicianId === techUser1.id, 'TC-TCK-12: Đã lưu technicianId trong CSDL');
 
-    // TC-TCK-13: Thợ khác (Thợ 2) cố chuyển trạng thái IN_PROGRESS -> Bị chặn
+    // TC-TCK-13: Thợ khác (Thợ 2) cố chuyển trạng thái IN_PROGRESS -> Bị chặn 403 Forbidden
     const tech2StartRes = await invokeTickets({
       method: 'PUT',
       url: `/${ticket1Id}/status`,
       token: techToken2,
       body: { status: TicketStatus.IN_PROGRESS },
     });
-    assert(tech2StartRes.statusCode === 400, 'TC-TCK-13: Thợ không được phân công bị chặn nhận việc (HTTP 400 Invalid Transition)');
+    assert(tech2StartRes.statusCode === 403, 'TC-TCK-13: Thợ không được phân công bị chặn nhận việc (HTTP 403 Forbidden)');
 
     // TC-TCK-14: Thợ 1 nhận việc hợp lệ (ASSIGNED -> IN_PROGRESS)
     const tech1StartRes = await invokeTickets({
@@ -620,7 +653,7 @@ export async function runTicketsIntegrationTests(
       token: techToken1,
       body: {
         status: TicketStatus.COMPLETED,
-        completedMediaUrl: 'https://res.cloudinary.com/demo/image/upload/fixed.jpg',
+        completedMediaUrl: sampleFixedMediaUrl,
       },
     });
     assert(techCompleteRes.statusCode === 200, 'TC-TCK-16: Thợ báo hoàn thành sửa chữa thành công (HTTP 200)');
@@ -869,6 +902,520 @@ export async function runTicketsIntegrationTests(
     assert(
       postReleaseResult.acquired === true && postReleaseResult.locked === 1,
       'TC-TCK-26: Sau khi Transaction 1 giải phóng, transaction mới sở hữu khóa thành công và trả về locked = 1'
+    );
+
+    // TC-TCK-27: BQL/ADMIN lập phiếu thay mặt cư dân — kiểm soát resident role, room match, cross-actor media & tách biệt uploaderId MediaAsset
+    const badTechResidentRoleRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: bqlToken,
+      body: {
+        category: 'Điện-INT-27A',
+        description: 'Thử gán residentId là tài khoản Thợ kỹ thuật',
+        residentId: techUser1.id,
+        roomId: room1.id,
+      },
+    });
+    assert(
+      badTechResidentRoleRes.statusCode === 400,
+      'TC-TCK-27A: Chặn BQL lập phiếu với residentId vai trò TECHNICIAN (400 Bad Request)'
+    );
+
+    const badBqlResidentRoleRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: adminToken,
+      body: {
+        category: 'Điện-INT-27A2',
+        description: 'Thử gán residentId là tài khoản BQL',
+        residentId: bqlUser.id,
+      },
+    });
+    assert(
+      badBqlResidentRoleRes.statusCode === 400,
+      'TC-TCK-27A: Chặn ADMIN lập phiếu với residentId vai trò BQL (400 Bad Request)'
+    );
+
+    const badAdminResidentRoleRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: bqlToken,
+      body: {
+        category: 'Điện-INT-27A3',
+        description: 'Thử gán residentId là tài khoản ADMIN',
+        residentId: adminUser.id,
+      },
+    });
+    assert(
+      badAdminResidentRoleRes.statusCode === 400,
+      'TC-TCK-27A: Chặn BQL lập phiếu với residentId vai trò ADMIN (400 Bad Request)'
+    );
+
+    const missingResidentRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: adminToken,
+      body: {
+        category: 'Điện-INT-27A4',
+        description: 'Thử gán residentId không tồn tại',
+        residentId: 99999999,
+      },
+    });
+    assert(
+      missingResidentRes.statusCode === 404,
+      'TC-TCK-27A: Chặn ADMIN lập phiếu với residentId không tồn tại (404 Not Found)'
+    );
+
+    const mismatchedRoomRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: bqlToken,
+      body: {
+        category: 'Điện-INT-27B',
+        description: 'Cư dân room1 nhưng BQL truyền room2 của cư dân khác',
+        residentId: residentUser1.id,
+        roomId: room2.id,
+      },
+    });
+    assert(
+      mismatchedRoomRes.statusCode === 400,
+      'TC-TCK-27B: Chặn BQL lập phiếu khi roomId thuộc resident khác không khớp residentId (400 Bad Request)'
+    );
+
+    const bqlOwnedUrl = `https://res.cloudinary.com/${activeCloudName}/image/upload/bql_staff_${RUN_KEY}.jpg`;
+    const bqlMediaAsset = await prisma.mediaAsset.create({
+      data: {
+        publicId: `tickets_bql_${bqlUser.id}_${RUN_KEY}`,
+        url: bqlOwnedUrl,
+        purpose: 'tickets',
+        bytes: 4096,
+        format: 'jpg',
+        uploaderId: bqlUser.id,
+        isConfirmed: true,
+      },
+    });
+    tracker.trackMediaAsset(bqlMediaAsset.id);
+
+    // Chặn ADMIN dùng media đã xác nhận của BQL (actor khác) khi tạo ticket hộ cư dân
+    const adminUseBqlMediaRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: adminToken,
+      body: {
+        category: 'ThangMáy-INT-27C-Cross',
+        description: 'ADMIN cố gắn ảnh do BQL upload',
+        residentId: residentUser1.id,
+        roomId: room1.id,
+        mediaUrl: bqlOwnedUrl,
+      },
+    });
+    assert(
+      adminUseBqlMediaRes.statusCode === 403,
+      'TC-TCK-27C: Từ chối ADMIN gắn MediaAsset thuộc actor khác (BQL) khi lập phiếu hộ cư dân (403 Forbidden)'
+    );
+
+    // Chặn BQL dùng media đã xác nhận của Resident khi lập phiếu hộ Resident
+    const resOwnedUrl = `https://res.cloudinary.com/${activeCloudName}/image/upload/res_owned_${RUN_KEY}.jpg`;
+    const resMediaAsset = await prisma.mediaAsset.create({
+      data: {
+        publicId: `tickets_res_${residentUser1.id}_${RUN_KEY}`,
+        url: resOwnedUrl,
+        purpose: 'tickets',
+        bytes: 4096,
+        format: 'jpg',
+        uploaderId: residentUser1.id,
+        isConfirmed: true,
+      },
+    });
+    tracker.trackMediaAsset(resMediaAsset.id);
+
+    const bqlUseResMediaRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: bqlToken,
+      body: {
+        category: 'ThangMáy-INT-27C-Cross2',
+        description: 'BQL cố gắn ảnh của resident khác actor',
+        residentId: residentUser1.id,
+        roomId: room1.id,
+        mediaUrl: resOwnedUrl,
+      },
+    });
+    assert(
+      bqlUseResMediaRes.statusCode === 403,
+      'TC-TCK-27C: Từ chối BQL gắn MediaAsset thuộc actor khác (Resident) (403 Forbidden)'
+    );
+
+    const bqlBehalfRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: bqlToken,
+      body: {
+        category: 'ThangMáy-INT-27D',
+        description: 'BQL lập phiếu hộ residentUser1 kèm ảnh do BQL chụp',
+        residentId: residentUser1.id,
+        roomId: room1.id,
+        mediaUrl: bqlOwnedUrl,
+      },
+    });
+    if (bqlBehalfRes.body?.data?.id) {
+      tracker.trackTicket(bqlBehalfRes.body.data.id);
+    }
+    const linkedBqlAsset = await prisma.mediaAsset.findUnique({ where: { id: bqlMediaAsset.id } });
+    assert(
+      bqlBehalfRes.statusCode === 201 &&
+      bqlBehalfRes.body?.data?.residentId === residentUser1.id &&
+      linkedBqlAsset?.ticketId === bqlBehalfRes.body?.data?.id &&
+      linkedBqlAsset?.uploaderId === bqlUser.id,
+      'TC-TCK-27D: BQL tạo phiếu hộ dùng ảnh BQL tách biệt đúng uploaderId (BQL) và ticket.residentId (Resident)'
+    );
+
+    // TC-TCK-27E: Luồng đầy đủ ADMIN gọi /api/media/signature + /api/media/confirm rồi tạo ticket hộ Resident trên PostgreSQL
+    const origCloudName = process.env.CLOUDINARY_CLOUD_NAME;
+    const origCloudKey = process.env.CLOUDINARY_API_KEY;
+    const origCloudSecret = process.env.CLOUDINARY_API_SECRET;
+    const origApiResource = cloudinary.api.resource;
+    const origPrivateUrl = cloudinary.utils.private_download_url;
+
+    if (!getCloudinaryConfig()) {
+      process.env.CLOUDINARY_CLOUD_NAME = activeCloudName;
+      process.env.CLOUDINARY_API_KEY = '123456789012345';
+      process.env.CLOUDINARY_API_SECRET = 'integration_test_dummy_secret_32bytes';
+    }
+
+    const mediaTestApp = express();
+    mediaTestApp.use(express.json());
+    mediaTestApp.use('/api/media', mediaRouter);
+    const mediaHttpServer = http.createServer(mediaTestApp);
+    await new Promise<void>((resolve) => mediaHttpServer.listen(0, '127.0.0.1', () => resolve()));
+    const mediaPort = (mediaHttpServer.address() as any).port;
+
+    const invokeMediaHttp = (method: string, path: string, token: string, body?: any) =>
+      new Promise<{ statusCode: number; body: any }>((resolve, reject) => {
+        const payloadStr = body ? JSON.stringify(body) : '';
+        const req = http.request(
+          {
+            hostname: '127.0.0.1',
+            port: mediaPort,
+            path: `/api/media${path}`,
+            method,
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+              ...(payloadStr ? { 'Content-Length': Buffer.byteLength(payloadStr) } : {}),
+            },
+          },
+          (res) => {
+            let data = '';
+            res.on('data', (chunk) => (data += chunk));
+            res.on('end', () => {
+              try {
+                resolve({ statusCode: res.statusCode || 0, body: JSON.parse(data) });
+              } catch {
+                resolve({ statusCode: res.statusCode || 0, body: data });
+              }
+            });
+          }
+        );
+        req.on('error', reject);
+        if (payloadStr) req.write(payloadStr);
+        req.end();
+      });
+
+    try {
+      const sigRes = await invokeMediaHttp('POST', '/signature', adminToken, {
+        purpose: 'tickets',
+        resourceType: 'image',
+      });
+      assert(
+        sigRes.statusCode === 200 && sigRes.body?.data?.intentToken && sigRes.body?.data?.publicId,
+        'TC-TCK-27E: ADMIN xin chữ ký /api/media/signature cho tickets thành công'
+      );
+
+      const sigData = sigRes.body.data;
+      const expectedFullPublicId = `${sigData.folder}/${sigData.publicId}`;
+      const expectedAdminSecureUrl = `https://res.cloudinary.com/${sigData.cloudName}/image/authenticated/v1729600000/${expectedFullPublicId}.jpg`;
+
+      (cloudinary.api as any).resource = async (pid: string) => ({
+        public_id: pid,
+        secure_url: expectedAdminSecureUrl,
+        bytes: 8192,
+        format: 'jpg',
+        width: 1024,
+        height: 768,
+      });
+      (cloudinary.utils as any).private_download_url = (pid: string, fmt: string) =>
+        `https://res.cloudinary.com/${sigData.cloudName}/image/authenticated/signed/${pid}.${fmt}`;
+
+      const confirmRes = await invokeMediaHttp('POST', '/confirm', adminToken, {
+        publicId: expectedFullPublicId,
+        intentToken: sigData.intentToken,
+        resourceType: 'image',
+      });
+      assert(
+        confirmRes.statusCode === 200 && confirmRes.body?.data?.secureUrl === expectedAdminSecureUrl,
+        'TC-TCK-27E: ADMIN xác nhận /api/media/confirm và lưu MediaAsset vào PostgreSQL thành công'
+      );
+
+      const confirmedAsset = await prisma.mediaAsset.findUnique({
+        where: { publicId: expectedFullPublicId },
+      });
+      if (confirmedAsset) {
+        tracker.trackMediaAsset(confirmedAsset.id);
+      }
+      assert(
+        !!confirmedAsset &&
+          confirmedAsset.uploaderId === adminUser.id &&
+          confirmedAsset.uploaderId !== residentUser1.id &&
+          confirmedAsset.ticketId === null &&
+          confirmedAsset.isConfirmed === true,
+        'TC-TCK-27E: MediaAsset sau /confirm giữ uploaderId = actingUserId (ADMIN), không gán thành Resident trước khi lập phiếu'
+      );
+
+      const adminBehalfRes = await invokeTickets({
+        method: 'POST',
+        url: '/',
+        token: adminToken,
+        body: {
+          category: 'AnNinh-INT-27E',
+          description: 'ADMIN lập phiếu thay mặt cư dân kèm ảnh ADMIN xác nhận qua /confirm',
+          residentId: residentUser1.id,
+          roomId: room1.id,
+          mediaUrl: expectedAdminSecureUrl,
+        },
+      });
+      if (adminBehalfRes.body?.data?.id) {
+        tracker.trackTicket(adminBehalfRes.body.data.id);
+      }
+      const claimedAsset = await prisma.mediaAsset.findUnique({
+        where: { publicId: expectedFullPublicId },
+      });
+      assert(
+        adminBehalfRes.statusCode === 201 &&
+          adminBehalfRes.body?.data?.residentId === residentUser1.id &&
+          claimedAsset?.ticketId === adminBehalfRes.body?.data?.id &&
+          claimedAsset?.uploaderId === adminUser.id &&
+          claimedAsset?.uploaderId !== residentUser1.id,
+        'TC-TCK-27E: ADMIN tạo phiếu hộ lưu đúng ticket.residentId (Resident), claim đúng ticketId và giữ nguyên MediaAsset.uploaderId (ADMIN)'
+      );
+
+      const residentAccessRes = await invokeMediaHttp('GET', `/access/${expectedFullPublicId}`, residentToken1);
+      const otherResidentAccessRes = await invokeMediaHttp('GET', `/access/${expectedFullPublicId}`, residentToken3InRoom2);
+      assert(
+        residentAccessRes.statusCode === 200 && otherResidentAccessRes.statusCode === 403,
+        'TC-TCK-27E: Resident được đại diện xem được ảnh qua /api/media/access (200), Resident phòng khác bị chặn (403)'
+      );
+    } finally {
+      await new Promise<void>((resolve) => mediaHttpServer.close(() => resolve()));
+      cloudinary.api.resource = origApiResource;
+      cloudinary.utils.private_download_url = origPrivateUrl;
+      if (origCloudName !== undefined) process.env.CLOUDINARY_CLOUD_NAME = origCloudName;
+      else delete process.env.CLOUDINARY_CLOUD_NAME;
+      if (origCloudKey !== undefined) process.env.CLOUDINARY_API_KEY = origCloudKey;
+      else delete process.env.CLOUDINARY_API_KEY;
+      if (origCloudSecret !== undefined) process.env.CLOUDINARY_API_SECRET = origCloudSecret;
+      else delete process.env.CLOUDINARY_API_SECRET;
+    }
+
+    // -----------------------------------------------------------------------
+    // TC-TCK-28 (P0 F-01): MA TRẬN CHỐNG IDOR CÙNG TRẠNG THÁI & KHÓA CLOSED TICKET
+    // -----------------------------------------------------------------------
+    console.log('\n12. Kiểm thử P0 F-01: Chống IDOR cùng trạng thái trên cả 5 TicketStatus & bảo vệ CLOSED ticket:');
+    for (const targetStatus of Object.values(TicketStatus)) {
+      const f01Ticket = await prisma.ticket.create({
+        data: {
+          title: `F01 Matrix ${targetStatus}`,
+          category: `F01-${targetStatus}`,
+          description: `Kiểm tra phân quyền cho trạng thái ${targetStatus}`,
+          roomId: room1.id,
+          residentId: residentUser1.id,
+          technicianId: targetStatus === TicketStatus.PENDING ? null : techUser1.id,
+          status: targetStatus,
+        },
+      });
+      tracker.trackTicket(f01Ticket.id);
+
+      const spyResSame = await invokeTickets({
+        method: 'PUT',
+        url: `/${f01Ticket.id}/status`,
+        token: residentToken3InRoom2,
+        body: { status: targetStatus },
+      });
+      assert(
+        spyResSame.statusCode === 403 && spyResSame.body?.data === null && !JSON.stringify(spyResSame.body).includes(residentUser1.fullName),
+        `TC-TCK-28A (${targetStatus}): Cư dân khác gửi status=${targetStatus} (trùng trạng thái) bị 403 và không rò rỉ PII`
+      );
+
+      const spyTechSame = await invokeTickets({
+        method: 'PUT',
+        url: `/${f01Ticket.id}/status`,
+        token: techToken2,
+        body: { status: targetStatus },
+      });
+      assert(
+        spyTechSame.statusCode === 403 && spyTechSame.body?.data === null,
+        `TC-TCK-28B (${targetStatus}): Thợ chưa được gán gửi status=${targetStatus} bị 403 và không rò rỉ PII`
+      );
+
+      if (targetStatus === TicketStatus.CLOSED) {
+        const closedTamperAsset = await prisma.mediaAsset.create({
+          data: {
+            publicId: `materials_u${techUser1.id}_closed_tamper_${RUN_KEY}`,
+            url: `https://res.cloudinary.com/${activeCloudName}/image/authenticated/materials_u${techUser1.id}_closed_tamper_${RUN_KEY}.jpg`,
+            purpose: 'materials',
+            deliveryType: 'authenticated',
+            bytes: 1024,
+            format: 'jpg',
+            uploaderId: techUser1.id,
+            isConfirmed: true,
+          },
+        });
+        tracker.trackMediaAsset(closedTamperAsset.id);
+
+        const bqlTamperClosed = await invokeTickets({
+          method: 'PUT',
+          url: `/${f01Ticket.id}/status`,
+          token: bqlToken,
+          body: { status: TicketStatus.CLOSED, completedMediaUrl: closedTamperAsset.url },
+        });
+        assert(
+          bqlTamperClosed.statusCode === 400,
+          'TC-TCK-28C: Chặn thay đổi completedMediaUrl trên phiếu đã CLOSED (400)'
+        );
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // TC-TCK-29 (F-06): IDEMPOTENCY BỀN VỮNG CHO TẠO PHIẾU + CLAIM MEDIA + LOST RESPONSE
+    // -----------------------------------------------------------------------
+    console.log('\n13. Kiểm thử F-06: Idempotency bền vững khi tạo Ticket (Retry, Concurrent & Mismatch Payload):');
+    const idemAsset = await prisma.mediaAsset.create({
+      data: {
+        publicId: `tickets_u${residentUser1.id}_idem_${RUN_KEY}`,
+        url: `https://res.cloudinary.com/${activeCloudName}/image/authenticated/tickets_u${residentUser1.id}_idem_${RUN_KEY}.jpg`,
+        purpose: 'tickets',
+        deliveryType: 'authenticated',
+        bytes: 2048,
+        format: 'jpg',
+        uploaderId: residentUser1.id,
+        isConfirmed: true,
+      },
+    });
+    tracker.trackMediaAsset(idemAsset.id);
+
+    const idemKey1 = `tck-idem-1-${RUN_KEY}`;
+    const idemPayload1 = {
+      category: `IdemCat-${RUN_KEY}`,
+      description: 'Sự cố đèn hành lang dùng Idempotency-Key kèm ảnh',
+      roomId: room1.id,
+      mediaUrl: idemAsset.url,
+    };
+
+    const firstIdemRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: residentToken1,
+      headers: { 'Idempotency-Key': idemKey1 },
+      body: idemPayload1,
+    });
+    if (firstIdemRes.body?.data?.id) {
+      tracker.trackTicket(firstIdemRes.body.data.id);
+    }
+    assert(
+      firstIdemRes.statusCode === 201 && firstIdemRes.body?.data?.id > 0,
+      'TC-TCK-29A: Tạo Ticket kèm Idempotency-Key & MediaAsset thành công (201 Created)'
+    );
+
+    // Retry ngay lập tức với cùng Idempotency-Key & payload (giả lập rớt mạng sau commit DB)
+    const replayIdemRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: residentToken1,
+      headers: { 'Idempotency-Key': idemKey1 },
+      body: idemPayload1,
+    });
+    const dbCountAfterReplay = await prisma.ticket.count({
+      where: { category: idemPayload1.category, residentId: residentUser1.id },
+    });
+    assert(
+      replayIdemRes.statusCode === 201 &&
+        replayIdemRes.headers['idempotency-replayed'] === 'true' &&
+        replayIdemRes.body?.data?.id === firstIdemRes.body?.data?.id &&
+        dbCountAfterReplay === 1,
+      'TC-TCK-29B: Retry sau khi mất HTTP response trả lại đúng Ticket đã commit (201), không lỗi MediaAsset claim và không tạo trùng DB'
+    );
+
+    // Tái sử dụng Idempotency-Key với payload khác -> 409 Conflict
+    const mismatchIdemRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: residentToken1,
+      headers: { 'Idempotency-Key': idemKey1 },
+      body: { ...idemPayload1, description: 'Mô tả khác khi dùng lại key' },
+    });
+    assert(
+      mismatchIdemRes.statusCode === 409,
+      'TC-TCK-29C: Từ chối 409 Conflict khi tái sử dụng Idempotency-Key cho payload khác'
+    );
+
+    // Concurrent identical requests với cùng Idempotency-Key mới
+    const idemKeyConc = `tck-idem-conc-${RUN_KEY}`;
+    const idemPayloadConc = {
+      category: `IdemConc-${RUN_KEY}`,
+      description: 'Sự cố gửi đồng thời hai request cùng Idempotency-Key',
+      roomId: room1.id,
+    };
+    const [concIdemA, concIdemB] = await Promise.all([
+      invokeTickets({ method: 'POST', url: '/', token: residentToken1, headers: { 'Idempotency-Key': idemKeyConc }, body: idemPayloadConc }),
+      invokeTickets({ method: 'POST', url: '/', token: residentToken1, headers: { 'Idempotency-Key': idemKeyConc }, body: idemPayloadConc }),
+    ]);
+    if (concIdemA.body?.data?.id) tracker.trackTicket(concIdemA.body.data.id);
+    if (concIdemB.body?.data?.id) tracker.trackTicket(concIdemB.body.data.id);
+    const dbCountConc = await prisma.ticket.count({
+      where: { category: idemPayloadConc.category, residentId: residentUser1.id },
+    });
+    assert(
+      dbCountConc === 1 &&
+        [concIdemA.statusCode, concIdemB.statusCode].includes(201) &&
+        [concIdemA.statusCode, concIdemB.statusCode].every((c) => c === 201 || c === 409),
+      `TC-TCK-29D: Concurrent duplicate với cùng Idempotency-Key chỉ tạo đúng 1 Ticket trong PostgreSQL (DB count=${dbCountConc})`
+    );
+
+    // -----------------------------------------------------------------------
+    // TC-TCK-30 (F-18): CONCURRENT POST /:id/rate CHỈ CHO PHÉP 1 LẦN NGHIỆM THU THÀNH CÔNG
+    // -----------------------------------------------------------------------
+    console.log('\n14. Kiểm thử F-18: Concurrency Row Lock (FOR UPDATE) trên POST /:id/rate:');
+    const concRateTicket = await prisma.ticket.create({
+      data: {
+        title: `ConcRate ${RUN_KEY}`,
+        category: `ConcRate-${RUN_KEY}`,
+        description: 'Kiểm thử khóa dòng khi nghiệm thu đồng thời',
+        roomId: room1.id,
+        residentId: residentUser1.id,
+        technicianId: techUser1.id,
+        status: TicketStatus.COMPLETED,
+      },
+    });
+    tracker.trackTicket(concRateTicket.id);
+
+    const [rateRes1, rateRes2] = await Promise.all([
+      invokeTickets({
+        method: 'POST',
+        url: `/${concRateTicket.id}/rate`,
+        token: residentToken1,
+        body: { rating: 5, ratingComment: 'Rất tốt' },
+      }),
+      invokeTickets({
+        method: 'POST',
+        url: `/${concRateTicket.id}/rate`,
+        token: bqlToken,
+        body: { rating: 4, ratingComment: 'Đánh giá đồng thời' },
+      }),
+    ]);
+    const rateStatuses = [rateRes1.statusCode, rateRes2.statusCode].sort((a, b) => a - b);
+    assert(
+      rateStatuses[0] === 200 && rateStatuses[1] === 400,
+      `TC-TCK-30: Chính xác 1 request nghiệm thu thành công (200) và 1 request bị chặn ALREADY_CLOSED (400) [Thực tế: ${rateStatuses.join(', ')}]`
     );
   } finally {
     // Không cleanup ở đây; cleanup được Runner quản lý tập trung trong khối finally của tiến trình

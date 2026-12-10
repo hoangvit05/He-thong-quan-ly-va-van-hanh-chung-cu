@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getStoredUser, clearAuthSession } from '../utils/auth';
+import axiosClient from '../api/axiosClient';
+import { API_ENDPOINTS } from '../api/endpoints';
+import { getStoredUser, clearAuthSession, getRootRedirectPath, logoutSession } from '../utils/auth';
 
 interface UnauthorizedPageProps {
   requiredRoles?: string[];
@@ -8,30 +10,27 @@ interface UnauthorizedPageProps {
 
 export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRoles }) => {
   const navigate = useNavigate();
+  const [loggingOut, setLoggingOut] = useState(false);
   const user = getStoredUser();
   const userRole = user?.role || 'GUEST';
 
   const handleGoHome = () => {
-    switch (userRole) {
-      case 'ADMIN':
-        navigate('/admin/accounts');
-        break;
-      case 'BQL':
-        navigate('/residents');
-        break;
-      case 'TECHNICIAN':
-        navigate('/technician/tasks');
-        break;
-      default:
-        clearAuthSession();
-        navigate('/login');
-        break;
+    const targetPath = getRootRedirectPath(user?.role);
+    if (targetPath === '/login') {
+      clearAuthSession();
     }
+    navigate(targetPath, { replace: true });
   };
 
-  const handleLogout = () => {
-    clearAuthSession();
-    navigate('/login');
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logoutSession(() => axiosClient.post(API_ENDPOINTS.AUTH.LOGOUT));
+    } finally {
+      setLoggingOut(false);
+      navigate('/login', { replace: true });
+    }
   };
 
   return (
@@ -62,6 +61,7 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRole
         <div className="pt-2 flex justify-center gap-3">
           {userRole !== 'RESIDENT' && (
             <button
+              type="button"
               onClick={handleGoHome}
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-lg transition"
             >
@@ -69,10 +69,12 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRole
             </button>
           )}
           <button
+            type="button"
+            disabled={loggingOut}
             onClick={handleLogout}
-            className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold rounded-lg transition"
+            className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold rounded-lg transition disabled:opacity-60"
           >
-            Đăng xuất
+            {loggingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}
           </button>
         </div>
       </div>

@@ -21,6 +21,8 @@
     "test:error-handler": "ts-node src/common/middleware/error-handler.test.ts",
     "test:resource-tracker": "ts-node src/test/resource-tracker.test.ts",
     "test:integration": "ts-node src/test/run-all-integration.ts",
+    "test:dataset": "ts-node -T dataset/validation/reference-data.test.ts && ts-node -T dataset/validation/room-user-generator.test.ts && ts-node -T dataset/validation/invoice-payment-generator.test.ts && ts-node -T dataset/validation/ticket-generator.test.ts && ts-node -T dataset/validation/feedback-notification-generator.test.ts && ts-node -T dataset/validation/media-asset-generator.test.ts && ts-node -T dataset/validation/seed-orchestration.test.ts && ts-node -T dataset/validation/validation-suite.test.ts",
+    "validate:dataset": "ts-node dataset/validation/validate.ts --mode=in-memory",
     "test": "npm run test:tickets && npm run test:feedback && npm run test:invoices && npm run test:auth && npm run test:users && npm run test:rooms && npm run test:notifications && npm run test:media && npm run test:error-handler && npm run test:resource-tracker"
   },
   "dependencies": {
@@ -30,6 +32,7 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
+    "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.2",
     "socket.io": "^4.7.5"
   },

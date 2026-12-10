@@ -11,6 +11,7 @@ import { Router, Request, Response } from 'express';
 import { Role, RoomStatus } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireRoles } from '../../common/middleware/auth';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
 import {
   validateRoomsQuery,
   validateCreateRoomInput,
@@ -98,7 +99,7 @@ roomsRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, re
       updatedAt: r.updatedAt,
     }));
 
-    const totalPages = Math.ceil(total / limit) || 1;
+    const totalPages = Math.ceil(total / limit);
 
     return res.status(200).json({
       success: true,
@@ -112,7 +113,7 @@ roomsRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, re
       },
     });
   } catch (error: any) {
-    console.error('[Rooms Controller Error - GET /]:', error?.message || error);
+    console.error('[Rooms Controller Error - GET /]:', sanitizeForLog(String(error?.message || 'Unknown error')));
     return res.status(500).json({
       success: false,
       data: null,
@@ -194,7 +195,7 @@ roomsRouter.post('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, r
       });
     }
 
-    console.error('[Rooms Controller Error - POST /]:', error?.message || error);
+    console.error('[Rooms Controller Error - POST /]:', sanitizeForLog(String(error?.message || 'Unknown error')));
     return res.status(500).json({
       success: false,
       data: null,
@@ -231,65 +232,7 @@ roomsRouter.put('/:id', requireRoles(Role.ADMIN, Role.BQL), async (req: Request,
 
     const parsed = bodyValidation.parsed;
 
-    // 1. Kiểm tra sự tồn tại của phòng
-    const existingRoom = await prisma.room.findUnique({
-      where: { id: roomId },
-      include: {
-        _count: {
-          select: {
-            users: {
-              where: {
-                role: Role.RESIDENT,
-                isApproved: true,
-              },
-            },
-          },
-        },
-      },
-    });
-
-    if (!existingRoom) {
-      return res.status(404).json({
-        success: false,
-        data: null,
-        message: `Không tìm thấy căn hộ với mã định danh [${roomId}].`,
-      });
-    }
-
-    // 2. Nếu đổi số phòng, kiểm tra không bị trùng với phòng khác
-    if (parsed.roomNumber && parsed.roomNumber !== existingRoom.roomNumber) {
-      const duplicate = await prisma.room.findUnique({
-        where: { roomNumber: parsed.roomNumber },
-      });
-      if (duplicate && duplicate.id !== roomId) {
-        return res.status(409).json({
-          success: false,
-          data: null,
-          message: `Số phòng [${parsed.roomNumber}] đã tồn tại trên căn hộ khác.`,
-        });
-      }
-    }
-
-    // 3. Bảo vệ tính nhất quán trạng thái phòng (Status Guards)
-    const approvedResidentsCount = existingRoom._count?.users ?? 0;
-
-    if (parsed.status === RoomStatus.VACANT && approvedResidentsCount > 0) {
-      return res.status(400).json({
-        success: false,
-        data: null,
-        message: `Không thể chuyển căn hộ sang trạng thái Trống (VACANT) khi vẫn còn ${approvedResidentsCount} cư dân đã được phê duyệt cư trú.`,
-      });
-    }
-
-    if (parsed.status === RoomStatus.OCCUPIED && approvedResidentsCount === 0) {
-      return res.status(400).json({
-        success: false,
-        data: null,
-        message: 'Không thể chuyển căn hộ sang trạng thái Đang có người ở (OCCUPIED) khi chưa có cư dân nào được phê duyệt.',
-      });
-    }
-
-    // 4. Cập nhật trong transaction có khóa FOR UPDATE để bảo vệ tính nhất quán trước các request đồng thời
+    // Cập nhật trong transaction duy nhất có khóa FOR UPDATE (bỏ truy vấn lặp thừa trước transaction)
     const updatedRoom = await prisma.$transaction(async (tx) => {
       // Khóa hàng phòng bằng FOR UPDATE để serialize với các thao tác duyệt/gán phòng đồng thời
       await tx.$queryRaw`SELECT id, status FROM "Room" WHERE id = ${roomId} FOR UPDATE`;
@@ -345,6 +288,14 @@ roomsRouter.put('/:id', requireRoles(Role.ADMIN, Role.BQL), async (req: Request,
         },
       });
 
+      // Đồng bộ targetRoom trên Notification gắn targetRoomId nếu số phòng đổi tên
+      if (parsed.roomNumber && parsed.roomNumber !== currentRoom.roomNumber) {
+        await tx.notification.updateMany({
+          where: { targetRoomId: roomId },
+          data: { targetRoom: parsed.roomNumber },
+        });
+      }
+
       return {
         ...updated,
         residentCount: currentApprovedCount,
@@ -397,7 +348,7 @@ roomsRouter.put('/:id', requireRoles(Role.ADMIN, Role.BQL), async (req: Request,
       });
     }
 
-    console.error('[Rooms Controller Error - PUT /:id]:', error?.message || error);
+    console.error('[Rooms Controller Error - PUT /:id]:', sanitizeForLog(String(error?.message || 'Unknown error')));
     return res.status(500).json({
       success: false,
       data: null,

@@ -956,9 +956,14 @@ async function runAllTests() {
   });
 
   await runTest('7.2 saveValidationReport lưu tệp JSON hợp lệ và không chứa credentials hoặc PII nhạy cảm', () => {
+    const tmpDir = path.resolve(__dirname, '../reports/test-7-2-report');
+    if (fs.existsSync(tmpDir)) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+
     const snapshot = createBaseValidSnapshot();
     const report = validateDataset(snapshot, 'IN_MEMORY');
-    const savedPath = saveValidationReport(report);
+    const savedPath = saveValidationReport(report, tmpDir);
 
     assert.ok(fs.existsSync(savedPath), 'Tệp báo cáo JSON phải tồn tại');
     const content = JSON.parse(fs.readFileSync(savedPath, 'utf-8'));
@@ -968,6 +973,8 @@ async function runAllTests() {
     assert.strictEqual(content.results.length, 8);
     // Chứng minh không lộ password hay credentials
     assert.strictEqual(JSON.stringify(content).includes('passwordHash'), false);
+
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   await runTest('7.3 Thay đổi bất kỳ trường nghiệp vụ nào trong 8 models đều bị so sánh phát hiện', () => {
@@ -2158,6 +2165,146 @@ async function runAllTests() {
     }
 
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  // -------------------------------------------------------------------
+  // NHÓM 11: NEGATIVE REJECTION TESTS & BCRYPT DETERMINISM DISTINCTION
+  // -------------------------------------------------------------------
+  console.log('\n--- 11. NEGATIVE REJECTION TESTS & BCRYPT DETERMINISM ---');
+
+  await runTest('11.1 Relational: Từ chối User.roomId không tồn tại, cư dân ở phòng VACANT, nhân sự có roomId và Payment mồ côi', () => {
+    const s1 = createBaseValidSnapshot();
+    const residentIdx = s1.users.findIndex((u) => u.role === Role.RESIDENT);
+    s1.users[residentIdx].roomId = 999999;
+    assert.strictEqual(validateRelationalIntegrity(s1).passed, false);
+
+    const s2 = createBaseValidSnapshot();
+    const vacantRoom = s2.rooms.find((r) => r.status === RoomStatus.VACANT)!;
+    const resIdx2 = s2.users.findIndex((u) => u.role === Role.RESIDENT);
+    s2.users[resIdx2].roomId = vacantRoom.id;
+    const r2 = validateRelationalIntegrity(s2);
+    assert.strictEqual(r2.passed, false);
+    assert.ok(r2.errors?.some((e) => e.includes('OCCUPIED')));
+
+    const s3 = createBaseValidSnapshot();
+    const staffIdx = s3.users.findIndex((u) => u.role === Role.BQL);
+    s3.users[staffIdx].roomId = s3.rooms[0].id;
+    const r3 = validateRelationalIntegrity(s3);
+    assert.strictEqual(r3.passed, false);
+    assert.strictEqual(r3.details?.staffWithRoomId, 1);
+
+    const s4 = createBaseValidSnapshot();
+    s4.payments[0].invoiceId = 999999;
+    const r4 = validateRelationalIntegrity(s4);
+    assert.strictEqual(r4.passed, false);
+    assert.strictEqual(r4.details?.orphanedPayments, 1);
+  });
+
+  await runTest('11.2 Roles: Từ chối sai vai trò khi tạo Ticket, gán thợ, tạo Feedback hoặc đăng Notification', () => {
+    const s = createBaseValidSnapshot();
+    const tech = s.users.find((u) => u.role === Role.TECHNICIAN)!;
+    const resident = s.users.find((u) => u.role === Role.RESIDENT)!;
+    const bql = s.users.find((u) => u.role === Role.BQL)!;
+
+    // TECHNICIAN tạo ticket
+    const sTicketCreator = createBaseValidSnapshot();
+    sTicketCreator.tickets[0].residentId = tech.id;
+    assert.strictEqual(validateTicketIntegrity(sTicketCreator).passed, false);
+
+    // RESIDENT làm technicianId
+    const sTicketTech = createBaseValidSnapshot();
+    sTicketTech.tickets[0].technicianId = resident.id;
+    assert.strictEqual(validateTicketIntegrity(sTicketTech).passed, false);
+
+    // BQL gửi feedback
+    const sFeedback = createBaseValidSnapshot();
+    sFeedback.feedbacks[0].residentId = bql.id;
+    assert.strictEqual(validateFeedbackIntegrity(sFeedback).passed, false);
+
+    // RESIDENT đăng notification
+    const sNotif = createBaseValidSnapshot();
+    sNotif.notifications[0].authorId = resident.id;
+    assert.strictEqual(validateNotificationIntegrity(sNotif).passed, false);
+  });
+
+  await runTest('11.3 Ticket: Từ chối thiếu thợ ở trạng thái ASSIGNED/COMPLETED và rating sai trạng thái/giá trị', () => {
+    const sNoTech = createBaseValidSnapshot();
+    const assignedTicket = sNoTech.tickets.find((t) => t.status === TicketStatus.ASSIGNED)!;
+    assignedTicket.technicianId = null;
+    assert.strictEqual(validateTicketIntegrity(sNoTech).passed, false);
+
+    const sBadRating = createBaseValidSnapshot();
+    const completedTicket = sBadRating.tickets.find((t) => t.status === TicketStatus.COMPLETED)!;
+    completedTicket.rating = 5;
+    assert.strictEqual(validateTicketIntegrity(sBadRating).passed, false);
+
+    const sOutOfRange = createBaseValidSnapshot();
+    const closedTicket = sOutOfRange.tickets.find((t) => t.status === TicketStatus.CLOSED)!;
+    closedTicket.rating = 6;
+    assert.strictEqual(validateTicketIntegrity(sOutOfRange).passed, false);
+
+    const sCommentOnly = createBaseValidSnapshot();
+    const pendingTicket = sCommentOnly.tickets.find((t) => t.status === TicketStatus.PENDING)!;
+    pendingTicket.rating = null;
+    pendingTicket.ratingComment = 'Nhận xét không có sao';
+    assert.strictEqual(validateTicketIntegrity(sCommentOnly).passed, false);
+  });
+
+  await runTest('11.4 Feedback & Notification: Từ chối sai roomId, thiếu repliedAt khi có reply, và targetRoom không khớp roomNumber', () => {
+    const sFbRoom = createBaseValidSnapshot();
+    const fb = sFbRoom.feedbacks[0];
+    const otherRoom = sFbRoom.rooms.find((r) => r.id !== fb.roomId)!;
+    fb.roomId = otherRoom.id;
+    assert.strictEqual(validateFeedbackIntegrity(sFbRoom).passed, false);
+
+    const sFbReply = createBaseValidSnapshot();
+    const repliedFb = sFbReply.feedbacks.find((f) => f.reply !== null)!;
+    repliedFb.repliedAt = null;
+    assert.strictEqual(validateFeedbackIntegrity(sFbReply).passed, false);
+
+    const sNotifTarget = createBaseValidSnapshot();
+    sNotifTarget.notifications[0].targetRoom = '1'; // Room.id thay vì roomNumber thực tế
+    assert.strictEqual(validateNotificationIntegrity(sNotifTarget).passed, false);
+  });
+
+  await runTest('11.5 Media: Từ chối MediaAsset giả (cả isConfirmed true/false) và Ticket mediaUrl không an toàn', () => {
+    const sFakeMedia = createBaseValidSnapshot();
+    sFakeMedia.mediaAssets.push({
+      id: 1,
+      publicId: 'fake/unconfirmed',
+      url: 'https://res.cloudinary.com/demo/image/authenticated/fake.jpg',
+      resourceType: 'image',
+      deliveryType: 'authenticated',
+      purpose: 'tickets',
+      bytes: 1024,
+      format: 'jpg',
+      uploaderId: sFakeMedia.users[0].id,
+      ticketId: null,
+      isConfirmed: false,
+      confirmedAt: null,
+    });
+    const mediaRes = validateMediaIntegrity(sFakeMedia);
+    assert.strictEqual(mediaRes.passed, false);
+    assert.strictEqual(mediaRes.details?.unconfirmedAssetsCount, 1);
+
+    const sBadUrl = createBaseValidSnapshot();
+    sBadUrl.tickets[0].mediaUrl = 'data:image/png;base64,AAAA';
+    const urlRes = validateMediaIntegrity(sBadUrl);
+    assert.strictEqual(urlRes.passed, false);
+    assert.strictEqual(urlRes.details?.invalidMediaUrls, 1);
+  });
+
+  await runTest('11.6 Determinism: Tách biệt random Bcrypt salt (default seed) với business data determinism', () => {
+    const dsA = generateEntireDataset({ seed: 20261111 });
+    const dsB = generateEntireDataset({ seed: 20261111 });
+
+    // Hai lần chạy mặc định sinh Bcrypt salt ngẫu nhiên khác nhau, nên users.password khác nhau
+    assert.notStrictEqual(dsA.users[0].password, dsB.users[0].password, 'Mỗi lần hashPasswordSync phải tạo Bcrypt salt riêng');
+
+    // Khi loại trừ duy nhất users.password, toàn bộ 1,440 bản ghi nghiệp vụ trùng khớp 100%
+    const cmpBusiness = compareDatasetSnapshots(dsA, dsB, { excludeFields: { users: ['password'] } });
+    assert.strictEqual(cmpBusiness.isDeterministic, true);
+    assert.strictEqual(cmpBusiness.totalRecordsCompared, 1440);
   });
 
   restoreEnv();

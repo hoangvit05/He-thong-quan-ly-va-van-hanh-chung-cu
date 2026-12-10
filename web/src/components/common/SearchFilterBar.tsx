@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Button } from './Button';
 
 export interface FilterOption {
@@ -28,17 +28,29 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
   debounceMs = 400,
 }) => {
   const [searchInput, setSearchInput] = useState('');
+  const lastEmittedSearchRef = useRef<string>('');
+  const onSearchChangeRef = useRef(onSearchChange);
 
   useEffect(() => {
+    onSearchChangeRef.current = onSearchChange;
+  }, [onSearchChange]);
+
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === lastEmittedSearchRef.current) {
+      return;
+    }
     const timer = setTimeout(() => {
-      onSearchChange(searchInput.trim());
+      lastEmittedSearchRef.current = trimmed;
+      onSearchChangeRef.current(trimmed);
     }, debounceMs);
     return () => clearTimeout(timer);
-  }, [searchInput, debounceMs, onSearchChange]);
+  }, [searchInput, debounceMs]);
 
   const handleClear = () => {
     setSearchInput('');
-    onSearchChange('');
+    lastEmittedSearchRef.current = '';
+    onSearchChangeRef.current('');
     if (onReset) {
       onReset();
     }
@@ -63,14 +75,17 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
           placeholder={searchPlaceholder}
+          aria-label={searchPlaceholder}
           className="w-full pl-11 pr-10 py-2.5 h-11 text-sm bg-slate-50 border border-slate-300 rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
         />
         {searchInput && (
           <button
             type="button"
+            aria-label="Xóa từ khóa tìm kiếm"
             onClick={() => {
               setSearchInput('');
-              onSearchChange('');
+              lastEmittedSearchRef.current = '';
+              onSearchChangeRef.current('');
             }}
             className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600"
           >
@@ -88,6 +103,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
             <select
               key={filter.id}
               value={filter.value}
+              aria-label={filter.label}
               onChange={(e) => filter.onChange(e.target.value)}
               className="px-3 py-2 h-11 text-sm font-medium bg-slate-50 border border-slate-300 rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-700"
             >

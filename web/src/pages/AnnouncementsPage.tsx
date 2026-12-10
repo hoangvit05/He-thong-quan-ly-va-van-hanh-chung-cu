@@ -9,6 +9,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { getStoredUser, StoredUser, ApiEnvelope } from '../utils/auth';
+import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
 import {
   validateAnnouncementPayload,
   AnnouncementStatsSummary,
@@ -95,6 +96,9 @@ export const AnnouncementsPage: React.FC = () => {
 
   // Danh mục phòng nạp cho dropdown tạo thông báo
   const [availableRooms, setAvailableRooms] = useState<RoomOption[]>([]);
+  const [dataTruncationWarning, setDataTruncationWarning] = useState<string>('');
+  const [statsTruncationWarning, setStatsTruncationWarning] = useState<string>('');
+  const [roomsTruncationWarning, setRoomsTruncationWarning] = useState<string>('');
 
   // State Modal: Soạn thông báo mới
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
@@ -127,6 +131,20 @@ export const AnnouncementsPage: React.FC = () => {
     }, 5000);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  // Đóng modal bằng phím Escape
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (isCreateModalOpen && !createSubmitting) {
+        setIsCreateModalOpen(false);
+      } else if (viewingItem) {
+        setViewingItem(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isCreateModalOpen, createSubmitting, viewingItem]);
 
   // Debounce tìm kiếm 350ms
   useEffect(() => {
@@ -170,11 +188,14 @@ export const AnnouncementsPage: React.FC = () => {
   // -------------------------------------------------------------------------
   const fetchAvailableRooms = useCallback(async () => {
     try {
-      const res = (await axiosClient.get(
-        `${API_ENDPOINTS.ROOMS.LIST}?page=1&limit=100`
-      )) as unknown as ApiEnvelope<RoomOption[]>;
-      if (isMountedRef.current && res && Array.isArray(res.data)) {
-        setAvailableRooms(res.data);
+      const roomsRes = await fetchAllPaginatedItems<RoomOption>(API_ENDPOINTS.ROOMS.LIST);
+      if (isMountedRef.current) {
+        setAvailableRooms(roomsRes.items);
+        setRoomsTruncationWarning(
+          roomsRes.truncated && !roomsRes.aborted
+            ? formatPaginationWarning('căn hộ', roomsRes)
+            : ''
+        );
       }
     } catch {
       // Giữ danh sách rỗng nếu có lỗi cục bộ
@@ -193,29 +214,33 @@ export const AnnouncementsPage: React.FC = () => {
     setStatsLoading(true);
 
     try {
-      // Nạp danh sách rộng (limit=100) để tính toán phân bổ chính xác
-      const res = (await axiosClient.get(
-        `${API_ENDPOINTS.NOTIFICATIONS.LIST}?page=1&limit=100`
-      )) as unknown as ApiEnvelope<NotificationItem[]>;
+      const allRes = await fetchAllPaginatedItems<NotificationItem>(
+        API_ENDPOINTS.NOTIFICATIONS.LIST,
+        undefined,
+        { pageLimit: 50 }
+      );
+      const allItems = allRes.items;
 
       if (seq === statsSeqRef.current && isMountedRef.current) {
-        if (res && Array.isArray(res.data)) {
-          let general = 0;
-          let targeted = 0;
-          for (const item of res.data) {
-            if (item.targetRoom && item.targetRoom.trim()) {
-              targeted++;
-            } else {
-              general++;
-            }
+        let general = 0;
+        let targeted = 0;
+        for (const item of allItems) {
+          if (item.targetRoom && item.targetRoom.trim()) {
+            targeted++;
+          } else {
+            general++;
           }
-          const totalFromPagination = res.pagination?.total ?? res.data.length;
-          setStats({
-            total: totalFromPagination,
-            allBuilding: general,
-            targetedRoom: targeted,
-          });
         }
+        setStats({
+          total: allItems.length,
+          allBuilding: general,
+          targetedRoom: targeted,
+        });
+        setStatsTruncationWarning(
+          allRes.truncated && !allRes.aborted
+            ? formatPaginationWarning('thống kê thông báo', allRes)
+            : ''
+        );
       }
     } catch {
       // Không chặn giao diện chính nếu lỗi thống kê
@@ -236,54 +261,79 @@ export const AnnouncementsPage: React.FC = () => {
       setErrorMsg('');
 
       try {
-        const params = new URLSearchParams();
-        params.append('page', String(pageToLoad));
-        params.append('limit', String(pagination.limit));
+        const hasLocalFilter = scopeFilter !== 'ALL' || Boolean(debouncedSearch.trim());
 
-        if (scopeFilter === 'GENERAL') {
-          // Backend NotificationService lọc targetRoom = null khi không truyền targetRoom
-        } else if (scopeFilter === 'TARGETED' && debouncedSearch) {
-          params.append('targetRoom', debouncedSearch.trim());
-        }
+        if (!hasLocalFilter) {
+          const params = new URLSearchParams();
+          params.append('page', String(pageToLoad));
+          params.append('limit', String(pagination.limit));
 
-        const url = `${API_ENDPOINTS.NOTIFICATIONS.LIST}?${params.toString()}`;
-        const res = (await axiosClient.get(url)) as unknown as ApiEnvelope<NotificationItem[]>;
+          const url = `${API_ENDPOINTS.NOTIFICATIONS.LIST}?${params.toString()}`;
+          const res = (await axiosClient.get(url)) as unknown as ApiEnvelope<NotificationItem[]>;
 
-        if (seq === fetchSeqRef.current && isMountedRef.current) {
-          if (res && res.success && Array.isArray(res.data)) {
-            let list = res.data;
-
-            // Lọc cục bộ theo phạm vi đã chọn
-            if (scopeFilter === 'GENERAL') {
-              list = list.filter((item) => !item.targetRoom || !item.targetRoom.trim());
-            } else if (scopeFilter === 'TARGETED') {
-              list = list.filter((item) => item.targetRoom && item.targetRoom.trim());
+          if (seq === fetchSeqRef.current && isMountedRef.current) {
+            setDataTruncationWarning('');
+            if (res && res.success && Array.isArray(res.data)) {
+              setAnnouncements(res.data);
+              if (res.pagination) {
+                setPagination({
+                  page: res.pagination.page,
+                  limit: res.pagination.limit,
+                  total: res.pagination.total,
+                  totalPages: Math.max(1, res.pagination.totalPages),
+                });
+              }
+            } else {
+              setAnnouncements([]);
+              setErrorMsg(res?.message || 'Không thể tải danh sách thông báo.');
             }
-
-            // Lọc từ khóa tìm kiếm (tiêu đề, nội dung hoặc phòng)
-            if (debouncedSearch.trim()) {
-              const q = debouncedSearch.trim().toLowerCase();
-              list = list.filter(
-                (item) =>
-                  item.title.toLowerCase().includes(q) ||
-                  item.content.toLowerCase().includes(q) ||
-                  (item.targetRoom && item.targetRoom.toLowerCase().includes(q))
-              );
-            }
-
-            setAnnouncements(list);
-            if (res.pagination) {
-              setPagination({
-                page: res.pagination.page,
-                limit: res.pagination.limit,
-                total: res.pagination.total,
-                totalPages: Math.max(1, res.pagination.totalPages),
-              });
-            }
-          } else {
-            setAnnouncements([]);
-            setErrorMsg(res?.message || 'Không thể tải danh sách thông báo.');
           }
+        } else {
+          // Backend /api/notifications giới hạn tối đa limit=50 mỗi trang
+          const listRes = await fetchAllPaginatedItems<NotificationItem>(
+            API_ENDPOINTS.NOTIFICATIONS.LIST,
+            undefined,
+            { pageLimit: 50 }
+          );
+
+          if (seq !== fetchSeqRef.current || !isMountedRef.current) return;
+
+          setDataTruncationWarning(
+            listRes.truncated && !listRes.aborted
+              ? formatPaginationWarning('thông báo khi lọc', listRes)
+              : ''
+          );
+
+          let list = listRes.items;
+
+          if (scopeFilter === 'GENERAL') {
+            list = list.filter((item) => !item.targetRoom || !item.targetRoom.trim());
+          } else if (scopeFilter === 'TARGETED') {
+            list = list.filter((item) => item.targetRoom && item.targetRoom.trim());
+          }
+
+          if (debouncedSearch.trim()) {
+            const q = debouncedSearch.trim().toLowerCase();
+            list = list.filter(
+              (item) =>
+                item.title.toLowerCase().includes(q) ||
+                item.content.toLowerCase().includes(q) ||
+                (item.targetRoom && item.targetRoom.toLowerCase().includes(q))
+            );
+          }
+
+          const totalFiltered = list.length;
+          const totalPagesFiltered = Math.max(1, Math.ceil(totalFiltered / pagination.limit));
+          const safePage = Math.min(Math.max(1, pageToLoad), totalPagesFiltered);
+          const startIdx = (safePage - 1) * pagination.limit;
+
+          setAnnouncements(list.slice(startIdx, startIdx + pagination.limit));
+          setPagination({
+            page: safePage,
+            limit: pagination.limit,
+            total: totalFiltered,
+            totalPages: totalPagesFiltered,
+          });
         }
       } catch (err: unknown) {
         if (seq === fetchSeqRef.current && isMountedRef.current) {
@@ -946,7 +996,25 @@ export const AnnouncementsPage: React.FC = () => {
       </section>
 
       {/* 4. MAIN LIST */}
-      <main>
+      <div className="announcements-list-container">
+        {(statsTruncationWarning || dataTruncationWarning) && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              marginBottom: '1rem',
+              padding: '0.75rem 1rem',
+              borderRadius: '0.5rem',
+              border: '1px solid #fcd34d',
+              background: '#fffbeb',
+              color: '#92400e',
+              fontSize: '0.875rem',
+              fontWeight: 500,
+            }}
+          >
+            ⚠️ {[statsTruncationWarning, dataTruncationWarning].filter(Boolean).join(' ')}
+          </div>
+        )}
         {loading ? (
           <div className="state-empty-box">
             <div style={{ fontSize: '2rem' }}>⏳</div>
@@ -1055,7 +1123,7 @@ export const AnnouncementsPage: React.FC = () => {
             </div>
           </nav>
         )}
-      </main>
+      </div>
 
       {/* ========================================================================= */}
       {/* MODAL 1: SOẠN & PHÁT THÔNG BÁO MỚI                                        */}
@@ -1127,6 +1195,11 @@ export const AnnouncementsPage: React.FC = () => {
                     <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#0f172a', marginBottom: '0.375rem' }}>
                       Chọn hoặc nhập số căn hộ: *
                     </label>
+                    {roomsTruncationWarning && (
+                      <p role="status" style={{ fontSize: '0.75rem', color: '#92400e', marginBottom: '0.375rem' }}>
+                        ⚠️ {roomsTruncationWarning}
+                      </p>
+                    )}
                     {availableRooms.length > 0 ? (
                       <select
                         className="form-select"

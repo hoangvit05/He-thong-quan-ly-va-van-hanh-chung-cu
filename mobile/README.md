@@ -8,7 +8,7 @@ Nguyệt phụ trách điều hướng, đăng nhập, quản lý phiên, hồ s
 
 ## 1. Yêu cầu môi trường (Prerequisites)
 
-- Cài Node.js và npm theo yêu cầu chung của dự án. Nên dùng cùng phiên bản đang chạy Backend; kiểm tra bằng `node --version`, `npm --version`.
+- Cài Node.js `22.x LTS` hoặc `24.x LTS` (CI trong [mobile.yml](../.github/workflows/mobile.yml) sử dụng Node `24`) và npm theo [README gốc](../README.md); kiểm tra bằng `node --version`, `npm --version`.
 - Cài Git. Khi cài thư viện, dùng đúng phiên bản trong lockfile và giữ nguyên phiên bản Expo/React Native của dự án.
 - Phiên bản dự án đang dùng: **Expo SDK 51, React Native 0.74.5, React 18.2.0**.
 - Với Android, cần Android Studio, SDK Platform Tools (`adb`), Android Emulator và một máy ảo (AVD). Cấu hình đã kiểm thử: **Android 14 / API 34, Google APIs x86_64, trang nhớ 4 KB**.
@@ -116,6 +116,8 @@ npm start -- --localhost
 
 Khi máy ảo đã sẵn sàng, nhấn **a** trong terminal Expo để mở ứng dụng trên Android. Trên Mac, nhấn **i** để mở iOS Simulator đã cài phiên bản hệ điều hành phù hợp.
 
+Nếu chạy trên **thiết bị thật** qua Expo Go SDK 51, cấu hình `EXPO_PUBLIC_API_URL=http://<LAN-IP-máy-chạy-Backend>:5000` trong `mobile/.env`, chạy `npm start` (không truyền `--localhost`) cùng mạng Wi-Fi và quét mã QR trong Expo Go.
+
 Nếu cần kết nối Android thủ công, mở terminal thứ hai:
 
 ```powershell
@@ -157,16 +159,18 @@ npm run export:android
 npx expo export --platform ios --output-dir .local-build/ios
 ```
 
-- Typecheck kiểm tra lỗi TypeScript. Các bài test kiểm tra màn hình, phiên đăng nhập, dữ liệu gửi lên, media và việc cập nhật dữ liệu.
+- `npm run typecheck` kiểm tra lỗi TypeScript. `npm test` chạy các bài test dùng API và thành phần native giả lập (`test/*.test.cjs`), không thay thế việc kiểm thử trên thiết bị/máy ảo thật hoặc các dịch vụ bên ngoài.
 - Lệnh export tạo bundle và tài nguyên tại `.local-build/android` hoặc `.local-build/ios`. Kết quả này **không phải APK/IPA**; vẫn cần mở ứng dụng trên thiết bị hoặc máy ảo để kiểm thử giao diện.
-- Các bài test dùng thành phần giả lập không thay thế việc thử bàn phím Windows/Gboard, thao tác chạm/cuộn hoặc quyền camera trên thiết bị.
 - [Workflow Mobile checks](../.github/workflows/mobile.yml) chạy các bước kiểm tra trên CI. Xem kết quả của lần chạy trên GitHub trước khi ghi nhận CI đã đạt.
+- Phạm vi kiểm thử trên thiết bị thật / iOS native / upload Cloudinary thật / thông báo đẩy khi đóng ứng dụng (FCM/APNs) hiện chưa hoàn tất nghiệm thu; chi tiết trạng thái kiểm thử đợt **27–28/11/2026** xem tại [báo cáo QA](QA_REPORT_2026-11-27.md).
 
 Kết quả ghi nhận đến ngày 28/11/2026: **TypeScript PASS**, **62/62 unit/component tests PASS** và **76/76 ca API thật PASS**. Các kết quả này đã được xác minh trước đó và được giữ lại trong báo cáo.
 
 Đợt kiểm thử Android bổ sung đạt **38/38 ca ở lần chạy cuối**. Các ca bao gồm nhập Việt–Anh, sửa giữa câu, dán văn bản đến giới hạn 100/200/500/2.000 ký tự, gửi sự cố và góp ý, nghiệm thu có nhận xét tiếng Việt, quyền truy cập và chọn tệp, lỗi upload, socket và kết nối lại, hết hạn phiên và đăng nhập lại. Đợt trước đạt 44/45 ca; phần nhận xét dài đã được kiểm tra thêm bằng Gboard và clipboard. Những lần ADB/Expo Go bị gián đoạn vẫn được giữ trong lịch sử kiểm thử.
 
 Bundle Android đã xuất thành công với 792 modules; **bundle iOS: PASS, 793 modules**. Kết quả xuất bundle chưa thay thế việc kiểm thử ứng dụng trên iOS. Mật khẩu tài khoản không thay đổi trong đợt bổ sung. Một số lần nhập ngay sau khi chuyển ngôn ngữ Gboard có ký tự khác dự kiến; các ca đạt khi bàn phím đã ổn định và ô nhập được chọn đúng. Nguyên nhân của hiện tượng lúc chuyển ngôn ngữ vẫn cần kiểm tra thêm. Chi tiết xem [báo cáo QA](QA_REPORT_2026-11-27.md).
+
+> **Cập nhật hardening sau Prompt 10:** Luồng Direct Signed Upload phân tách rõ `signature` / `upload` / `confirm` và lưu phục hồi hai bước (`pending_confirm` khi `/api/media/confirm` lỗi tạm thời để xác nhận lại idempotent; `confirmed_waiting_ticket` sau khi `/confirm` thành công để tạo phiếu lại khi app khởi động lại mà không upload lại hay phụ thuộc Intent Token hết hạn, chỉ xóa khi Ticket tạo xong hoặc người dùng bỏ tệp; client không tự xóa orphan asset trên Cloudinary). Socket.IO giới hạn reconnect (`3` lần trước khi ổn định `30s`) và tự khởi tạo lại đúng phiên khi token đổi. `money()` parse Decimal bằng chuỗi chính xác và từ chối `number` không an toàn (`> MAX_SAFE_INTEGER`). Kiểm thử tự động cập nhật: **77/77 unit/component tests PASS**, **TypeScript PASS**, **Android export bundle PASS** (792 modules); **Android Native (emulator/thiết bị thật)**, **iOS Native** và **Cloudinary Live** giữ trạng thái **NOT RUN** do môi trường hiện tại chưa có AVD/thiết bị kết nối, macOS hoặc thông số Cloudinary live.
 
 ---
 

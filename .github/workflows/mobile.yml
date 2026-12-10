@@ -6,11 +6,15 @@ on:
       - 'mobile/**'
       - '.github/workflows/mobile.yml'
   push:
-    branches: [main]
+    branches: [main, "Hiếu"]
     paths:
       - 'mobile/**'
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -45,3 +49,11 @@ jobs:
         run: npm test
       - name: Export Android bundle
         run: npm run export:android
+      - name: Verify bundle clean of secrets
+        run: |
+          set -euo pipefail
+          if grep -rnE 'CLOUDINARY_API_SECRET|upload_preset|JWT_SECRET|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY' .local-build/android/; then
+            echo "::error::Sensitive pattern found in Mobile Android bundle!"
+            exit 1
+          fi
+          echo "Mobile Android bundle secret scan passed."

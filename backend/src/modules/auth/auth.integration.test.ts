@@ -6,6 +6,7 @@
 import jwt from 'jsonwebtoken';
 import { Role, Prisma } from '@prisma/client';
 import authRouter from './auth.controller';
+import adminUsersRouter from '../users/users.controller';
 import { hashPassword, comparePassword } from '../../common/utils/security';
 import { getJwtSecret } from '../../common/middleware/auth';
 import { ResourceTracker } from '../../test/integration-setup';
@@ -324,6 +325,128 @@ export async function runAuthIntegrationTests(
     assert(
       duplicateThrown && prismaErrorCode === 'P2002',
       'AUTH-INT-06: PostgreSQL ném lỗi P2002 (Unique constraint failed) khi cố tình tạo trùng username'
+    );
+
+    // -----------------------------------------------------------------------
+    // TEST 7: DB PRINCIPAL SYNC SAU KHI THU HỒI QUYỀN / XÓA TÀI KHOẢN (AUTH-INT-07)
+    // -----------------------------------------------------------------------
+    console.log('\n6. Kiểm thử Đồng bộ Danh tính CSDL trên PostgreSQL thật (Auth DB Sync):');
+    const syncResUser = await prisma.user.create({
+      data: {
+        username: `sync_test_${Date.now()}`,
+        password: initialHashedPassword,
+        fullName: 'Sync Test User',
+        role: Role.RESIDENT,
+        isApproved: true,
+      },
+    });
+    const syncToken = jwt.sign(
+      { id: syncResUser.id, role: Role.ADMIN, username: syncResUser.username, fullName: syncResUser.fullName },
+      getJwtSecret(),
+      { expiresIn: '1h', algorithm: 'HS256' }
+    );
+
+    try {
+      // Hạ/thu hồi isApproved -> JWT bị từ chối 403 ngay cả khi còn hạn
+      await prisma.user.update({ where: { id: syncResUser.id }, data: { isApproved: false } });
+      const unapprovedMeRes = await invokeAuth({ method: 'GET', url: '/me', token: syncToken });
+      assert(unapprovedMeRes.statusCode === 403, 'AUTH-INT-07: Từ chối 403 ngay lập tức khi Cư dân bị thu hồi isApproved trong PostgreSQL');
+    } finally {
+      await prisma.user.delete({ where: { id: syncResUser.id } }).catch(() => {});
+    }
+
+    const deletedMeRes = await invokeAuth({ method: 'GET', url: '/me', token: syncToken });
+    assert(deletedMeRes.statusCode === 401, 'AUTH-INT-07: Từ chối 401 ngay lập tức khi User đã bị xóa khỏi PostgreSQL');
+
+    // -----------------------------------------------------------------------
+    // TEST 8: THU HỒI TOKEN KHI ĐỔI MẬT KHẨU / LOGOUT & VÔ HIỆU HÓA NHÂN VIÊN (AUTH-INT-08 / F-03)
+    // -----------------------------------------------------------------------
+    console.log('\n7. Kiểm thử F-03: Thu hồi JWT (tokenVersion) khi đổi mật khẩu / logout & vô hiệu hóa tài khoản:');
+    const tokenBeforeLogout = loginNewPassRes.body?.data?.token as string;
+    const preChangeMeRes = await invokeAuth({ method: 'GET', url: '/me', token: authToken });
+    assert(
+      preChangeMeRes.statusCode === 401,
+      'AUTH-INT-08A: JWT cũ trước khi đổi mật khẩu bị từ chối 401 ngay lập tức (tokenVersion đã tăng)'
+    );
+
+    const logoutRes = await invokeAuth({ method: 'POST', url: '/logout', token: tokenBeforeLogout });
+    const afterLogoutMeRes = await invokeAuth({ method: 'GET', url: '/me', token: tokenBeforeLogout });
+    assert(
+      logoutRes.statusCode === 200 && afterLogoutMeRes.statusCode === 401,
+      'AUTH-INT-08B: POST /logout thu hồi JWT đang hoạt động (GET /me sau đó trả 401)'
+    );
+
+    // Tạo Admin và Technician để kiểm thử PATCH /api/admin/users/:id/status vô hiệu hóa tài khoản
+    const runSuffix = Date.now();
+    const adminActor = await prisma.user.create({
+      data: {
+        username: `auth_adm_${runSuffix}`,
+        password: initialHashedPassword,
+        fullName: 'Auth Admin Actor',
+        role: Role.ADMIN,
+        isApproved: true,
+        isActive: true,
+      },
+    });
+    tracker.trackUser(adminActor.id);
+
+    const techTarget = await prisma.user.create({
+      data: {
+        username: `auth_tech_${runSuffix}`,
+        password: initialHashedPassword,
+        fullName: 'Auth Tech Target',
+        role: Role.TECHNICIAN,
+        isApproved: true,
+        isActive: true,
+      },
+    });
+    tracker.trackUser(techTarget.id);
+
+    const techLoginRes = await invokeAuth({
+      method: 'POST',
+      url: '/login',
+      body: { identifier: techTarget.username, password: initialPasswordPlain },
+    });
+    const techJwt = techLoginRes.body?.data?.token as string;
+
+    const adminToken = jwt.sign(
+      { id: adminActor.id, role: Role.ADMIN, username: adminActor.username, fullName: adminActor.fullName, tv: 0 },
+      getJwtSecret(),
+      { expiresIn: '1h', algorithm: 'HS256' }
+    );
+
+    const deactivateRes = await new Promise<{ statusCode: number; body: any }>((resolve) => {
+      let sc = 200;
+      const req: any = {
+        method: 'PATCH',
+        url: `/${techTarget.id}/status`,
+        originalUrl: `/api/admin/users/${techTarget.id}/status`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        body: { isActive: false },
+        query: {},
+        params: {},
+      };
+      const res: any = {
+        status(c: number) { sc = c; return this; },
+        json(d: any) { resolve({ statusCode: sc, body: d }); return this; },
+        send(d: any) { resolve({ statusCode: sc, body: d }); return this; },
+      };
+      (adminUsersRouter as any).handle(req, res, (err: any) => {
+        resolve({ statusCode: err ? 500 : 404, body: null });
+      });
+    });
+
+    const deactivatedMeRes = await invokeAuth({ method: 'GET', url: '/me', token: techJwt });
+    const deactivatedLoginRes = await invokeAuth({
+      method: 'POST',
+      url: '/login',
+      body: { identifier: techTarget.username, password: initialPasswordPlain },
+    });
+    assert(
+      deactivateRes.statusCode === 200 &&
+        deactivatedMeRes.statusCode === 403 &&
+        deactivatedLoginRes.statusCode === 403,
+      'AUTH-INT-08C: PATCH /api/admin/users/:id/status vô hiệu hóa nhân viên chặn cả JWT cũ và lần đăng nhập mới (403)'
     );
   } finally {
     // Không cleanup ở đây; cleanup được Runner quản lý tập trung trong khối finally của tiến trình

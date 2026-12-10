@@ -6,7 +6,7 @@
 
 import path from 'path';
 import dotenv from 'dotenv';
-import { Role, Prisma } from '@prisma/client';
+import { Role, RoomStatus, Prisma } from '@prisma/client';
 import defaultPrisma from '../../src/database/prisma';
 import { DATASET_CONFIG } from '../config/dataset.config';
 import { PRNG } from './utils/random';
@@ -72,6 +72,7 @@ export interface SeedOrchestrationOptions {
   databaseUrl?: string;
   databaseAllowlist?: string | (string | DatabaseTarget)[];
   passwordHash?: string;
+  datasetOverride?: EntireDataset;
 }
 
 /**
@@ -408,9 +409,15 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
     );
   }
 
-  // 3. Kiểm tra tính duy nhất của các trường unique
+  // 3. Kiểm tra enum RoomStatus và tính duy nhất của các trường unique
+  const validRoomStatuses = new Set<RoomStatus>(Object.values(RoomStatus));
   const roomNumbers = new Set<string>();
   for (const r of dataset.rooms) {
+    if (!validRoomStatuses.has(r.status)) {
+      throw new Error(
+        `[Pre-write Validation Failed] Room #${r.id} (${r.roomNumber}) có status không hợp lệ: ${String(r.status)}.`
+      );
+    }
     if (roomNumbers.has(r.roomNumber)) {
       throw new Error(`[Pre-write Validation Failed] roomNumber bị trùng lặp: ${r.roomNumber}`);
     }
@@ -453,8 +460,14 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
         throw new Error(`[Pre-write Validation Failed] Nhân sự ${u.username} (${u.role}) không được phép có roomId.`);
       }
     } else if (u.roomId !== null) {
-      if (!roomMap.has(u.roomId)) {
+      const assignedRoom = roomMap.get(u.roomId);
+      if (!assignedRoom) {
         throw new Error(`[Pre-write Validation Failed] Cư dân ${u.username} tham chiếu roomId ${u.roomId} không tồn tại.`);
+      }
+      if (assignedRoom.status !== RoomStatus.OCCUPIED) {
+        throw new Error(
+          `[Pre-write Validation Failed] Cư dân ${u.username} được gán vào phòng #${u.roomId} (${assignedRoom.roomNumber}) có trạng thái ${assignedRoom.status} (yêu cầu ${RoomStatus.OCCUPIED}).`
+        );
       }
     }
   }
@@ -477,34 +490,78 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
     paymentsByInvoice.set(p.invoiceId, list);
   }
 
-  // Financial consistency check
+  // Financial consistency check (exact Prisma.Decimal arithmetic, zero floating-point tolerance)
+  const MAX_DEC = new Prisma.Decimal('9999999999.99');
   for (const inv of dataset.invoices) {
     const invPayments = paymentsByInvoice.get(inv.id) ?? [];
-    let sumPaid = 0;
-    for (const p of invPayments) {
-      sumPaid += Number(p.amount.toString());
+    const feeFields = [
+      inv.managementFee,
+      inv.parkingFee,
+      inv.waterFee,
+      inv.otherFee,
+      inv.totalAmount,
+      inv.paidAmount,
+    ];
+    for (const f of feeFields) {
+      if (f.isNaN() || !f.isFinite() || f.decimalPlaces() > 2 || f.isNegative() || f.greaterThan(MAX_DEC)) {
+        throw new Error(`[Pre-write Validation Failed] Hóa đơn #${inv.id} có giá trị Decimal(12,2) không hợp lệ.`);
+      }
     }
-    const total = Number(inv.totalAmount.toString());
-    const paid = Number(inv.paidAmount.toString());
 
-    if (Math.abs(sumPaid - paid) > 0.01) {
+    const expectedTotal = inv.managementFee
+      .plus(inv.parkingFee)
+      .plus(inv.waterFee)
+      .plus(inv.otherFee);
+    if (!inv.totalAmount.equals(expectedTotal)) {
       throw new Error(
-        `[Pre-write Validation Failed] Hóa đơn #${inv.id} có paidAmount (${paid}) không khớp tổng Payment (${sumPaid}).`
+        `[Pre-write Validation Failed] Hóa đơn #${inv.id} có totalAmount (${inv.totalAmount.toString()}) không khớp tổng 4 khoản phí (${expectedTotal.toString()}).`
       );
     }
 
-    if (paid > total + 0.01) {
-      throw new Error(`[Pre-write Validation Failed] Hóa đơn #${inv.id} bị overpayment (${paid} > ${total}).`);
+    let sumPaid = new Prisma.Decimal(0);
+    for (const p of invPayments) {
+      if (
+        p.amount.isNaN() ||
+        !p.amount.isFinite() ||
+        p.amount.decimalPlaces() > 2 ||
+        p.amount.lessThanOrEqualTo(0) ||
+        p.amount.greaterThan(MAX_DEC)
+      ) {
+        throw new Error(
+          `[Pre-write Validation Failed] Giao dịch #${p.id} có amount (${p.amount.toString()}) không hợp lệ.`
+        );
+      }
+      sumPaid = sumPaid.plus(p.amount);
     }
 
-    if (Math.abs(paid - total) <= 0.01 && inv.status !== 'PAID') {
-      throw new Error(`[Pre-write Validation Failed] Hóa đơn #${inv.id} đã trả đủ nhưng status = ${inv.status} (phải là PAID).`);
-    } else if (paid > 0 && paid < total - 0.01 && inv.status !== 'PARTIALLY_PAID') {
+    if (!sumPaid.equals(inv.paidAmount)) {
+      throw new Error(
+        `[Pre-write Validation Failed] Hóa đơn #${inv.id} có paidAmount (${inv.paidAmount.toString()}) không khớp tổng Payment (${sumPaid.toString()}).`
+      );
+    }
+
+    if (inv.paidAmount.greaterThan(inv.totalAmount)) {
+      throw new Error(
+        `[Pre-write Validation Failed] Hóa đơn #${inv.id} bị overpayment (${inv.paidAmount.toString()} > ${inv.totalAmount.toString()}).`
+      );
+    }
+
+    if (inv.paidAmount.equals(inv.totalAmount) && inv.status !== 'PAID') {
+      throw new Error(
+        `[Pre-write Validation Failed] Hóa đơn #${inv.id} đã trả đủ nhưng status = ${inv.status} (phải là PAID).`
+      );
+    } else if (
+      inv.paidAmount.greaterThan(0) &&
+      inv.paidAmount.lessThan(inv.totalAmount) &&
+      inv.status !== 'PARTIALLY_PAID'
+    ) {
       throw new Error(
         `[Pre-write Validation Failed] Hóa đơn #${inv.id} trả một phần nhưng status = ${inv.status} (phải là PARTIALLY_PAID).`
       );
-    } else if (paid === 0 && inv.status !== 'UNPAID') {
-      throw new Error(`[Pre-write Validation Failed] Hóa đơn #${inv.id} chưa trả nhưng status = ${inv.status} (phải là UNPAID).`);
+    } else if (inv.paidAmount.isZero() && inv.status !== 'UNPAID') {
+      throw new Error(
+        `[Pre-write Validation Failed] Hóa đơn #${inv.id} chưa trả nhưng status = ${inv.status} (phải là UNPAID).`
+      );
     }
   }
 
@@ -533,8 +590,20 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
         throw new Error(`[Pre-write Validation Failed] Ticket #${t.id} technicianId ${t.technicianId} không phải TECHNICIAN.`);
       }
     }
-    if (t.roomId !== null && !roomMap.has(t.roomId)) {
-      throw new Error(`[Pre-write Validation Failed] Ticket #${t.id} tham chiếu roomId ${t.roomId} không tồn tại.`);
+    if (t.roomId !== null) {
+      if (!roomMap.has(t.roomId)) {
+        throw new Error(`[Pre-write Validation Failed] Ticket #${t.id} tham chiếu roomId ${t.roomId} không tồn tại.`);
+      }
+      if (creator.role !== Role.RESIDENT) {
+        throw new Error(
+          `[Pre-write Validation Failed] Ticket #${t.id} của căn hộ #${t.roomId} có người tạo mang vai trò ${creator.role} (chỉ RESIDENT mới được báo sự cố căn hộ).`
+        );
+      }
+      if (creator.roomId !== t.roomId) {
+        throw new Error(
+          `[Pre-write Validation Failed] Ticket #${t.id} của cư dân #${creator.id} (roomId=${creator.roomId}) không khớp với roomId=${t.roomId}.`
+        );
+      }
     }
   }
 
@@ -574,11 +643,15 @@ export async function executeSeed(options: SeedOrchestrationOptions = {}): Promi
   const safeTarget = assertSafeDatabaseEnvironment(options.databaseUrl, options.databaseAllowlist);
   logger(`[Seed Safety] Target database an toàn đã được xác thực: ${formatDatabaseTarget(safeTarget)}`);
 
+  if (options.datasetOverride && process.env.NODE_ENV === 'production') {
+    throw new Error('[Seed Safety] Không được phép dùng datasetOverride trong môi trường production.');
+  }
+
   const seed = options.seed ?? DATASET_CONFIG.RANDOM_SEED;
 
-  // 2. Sinh toàn bộ dữ liệu đơn định trong bộ nhớ
-  logger(`[Seed] Bắt đầu sinh dataset với seed = ${seed}...`);
-  const dataset = generateEntireDataset({ seed, passwordHash: options.passwordHash });
+  // 2. Sinh toàn bộ dữ liệu đơn định trong bộ nhớ (hoặc nhận datasetOverride chỉ phục vụ kiểm thử)
+  logger(`[Seed] Bắt đầu ${options.datasetOverride ? 'nạp datasetOverride' : `sinh dataset với seed = ${seed}`}...`);
+  const dataset = options.datasetOverride ?? generateEntireDataset({ seed, passwordHash: options.passwordHash });
 
   // 3. Kiểm định toàn vẹn dữ liệu trước khi ghi database
   logger('[Seed] Kiểm định dữ liệu trước khi ghi (Pre-write Validation)...');
@@ -769,16 +842,25 @@ export async function executeSeed(options: SeedOrchestrationOptions = {}): Promi
           });
         }
 
-        // Giai đoạn 7: Notification (Ánh xạ authorId thực tế; targetRoom giữ chuỗi roomNumber)
+        // Giai đoạn 7: Notification (Ánh xạ authorId và targetRoomId thực tế; targetRoom giữ chuỗi roomNumber)
         currentStage = 'NOTIFICATION';
+        const roomNumberToDbId = new Map<string, number>();
+        for (const r of dataset.rooms) {
+          const mappedId = roomIdMap.get(r.id);
+          if (mappedId !== undefined) {
+            roomNumberToDbId.set(r.roomNumber, mappedId);
+          }
+        }
         for (const n of dataset.notifications) {
           const mappedAuthorId = n.authorId ? userIdMap.get(n.authorId) ?? null : null;
+          const mappedTargetRoomId = n.targetRoom ? roomNumberToDbId.get(n.targetRoom) ?? null : null;
 
           await tx.notification.create({
             data: {
               title: n.title,
               content: n.content,
               targetRoom: n.targetRoom,
+              targetRoomId: mappedTargetRoomId,
               authorId: mappedAuthorId,
               createdAt: n.createdAt,
             },

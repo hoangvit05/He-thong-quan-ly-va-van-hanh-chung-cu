@@ -1,8 +1,10 @@
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 const Module = require('node:module');
 const ts = require('typescript');
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const React = require('react');
 const { create, act } = require('react-test-renderer');
 const axios = require('axios');
@@ -10,10 +12,17 @@ const axios = require('axios');
 // Native rendering/storage are replaced only at the platform boundary.
 // Screens, hooks, AuthProvider and Axios interceptors are the production modules.
 const memory = new Map();
+const secureMemory = new Map();
 const storage = {
   getItem: async key => memory.get(key) ?? null,
   setItem: async (key, value) => { memory.set(key, value); },
   removeItem: async key => { memory.delete(key); },
+};
+const secureStoreMock = {
+  isAvailableAsync: async () => true,
+  getItemAsync: async key => secureMemory.get(key) ?? null,
+  setItemAsync: async (key, value) => { secureMemory.set(key, value); },
+  deleteItemAsync: async key => { secureMemory.delete(key); },
 };
 
 const appStateListeners = new Set();
@@ -61,7 +70,12 @@ Module._load = function(name, ...args) {
   if (name === 'react-native') return native;
   if (name === '@expo/vector-icons/Ionicons') return 'Ionicons';
   if (name === 'expo-image-picker') return picker;
-  if (name === 'expo-file-system') return { getInfoAsync: async () => fileInfo };
+  if (name === 'expo-file-system') return {
+    File: class MockFile { constructor(uri) { this.uri = uri; } info() { return fileInfo; } },
+    getInfoAsync: async () => fileInfo,
+  };
+  if (name === 'expo-secure-store') return secureStoreMock;
+  if (name === 'expo-status-bar') return { StatusBar: 'StatusBar' };
   if (name === 'socket.io-client') return { io: createSocket };
   if (name === '@react-native-async-storage/async-storage') return storage;
   if (name === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView', SafeAreaProvider: React.Fragment };
@@ -92,7 +106,7 @@ const { ProfileScreen } = require('../src/screens/ProfileScreen.tsx');
 const { InvoiceScreen } = require('../src/screens/InvoiceScreen.tsx');
 const { NotificationScreen } = require('../src/screens/NotificationScreen.tsx');
 const { useResource } = require('../src/api/useResource.ts');
-const { validatePassword, validMonth, safeQrUrl } = require('../src/api/resident.ts');
+const { validatePassword, validMonth, safeQrUrl, money, errorMessage } = require('../src/api/resident.ts');
 const resident = { id: 1, username: 'resident', fullName: 'Test Resident', role: 'RESIDENT', isApproved: true,
   email: null, phone: null, roomId: 2, room: { id: 2, roomNumber: 'A101', floor: 1, area: '72.5', status: 'OCCUPIED' } };
 const invoice = { id: 7, month: '2026-11', managementFee: '100.00', parkingFee: '10.00', waterFee: '20.00',
@@ -100,12 +114,12 @@ const invoice = { id: 7, month: '2026-11', managementFee: '100.00', parkingFee: 
 let renderer;
 let calls;
 let auth;
-function ok(config, data, pagination) {
-  return { config, status: 200, statusText: 'OK', headers: {}, data: { success: true, data, pagination } };
+function ok(config, data, pagination, headers = {}) {
+  return { config, status: 200, statusText: 'OK', headers, data: { success: true, data, pagination } };
 }
-function fail(config, status, message) {
+function fail(config, status, message, headers = {}) {
   throw new axios.AxiosError(message, 'ERR_BAD_RESPONSE', config, undefined, {
-    config, status, statusText: 'Error', headers: {}, data: { success: false, data: null, message },
+    config, status, statusText: 'Error', headers, data: { success: false, data: null, message },
   });
 }
 function adapter(handler) {
@@ -131,6 +145,8 @@ async function press(title) {
 }
 beforeEach(async () => {
   calls = [];
+  secureMemory.clear();
+  memory.clear();
   await clearAuthToken();
   auth = null;
   adapter(config => ok(config, resident));
@@ -248,14 +264,15 @@ test('offline restore preserves token and offers retry; 401 ends the session', a
 test('late profile response after logout cannot restore the previous user', async () => {
   await setAuthToken('saved');
   let finish;
-  adapter(config => new Promise(resolve => { finish = () => resolve(ok(config, resident)); }));
+  adapter(config => config.url === '/api/auth/logout' ? ok(config, null) : new Promise(resolve => { finish = () => resolve(ok(config, resident)); }));
   await mount(() => null, true);
   await act(async () => auth.signOut());
   await act(async () => finish());
   assert.equal(auth.user, null);
   assert.equal(await getAuthToken(), null);
 });
-test('profile renders real room fields and change-password validates before POST', async () => {
+test('profile renders real room fields and change-password revokes local session after POST', async () => {
+  await setAuthToken('old-jwt');
   adapter(config => ok(config, config.url.endsWith('change-password') ? null : resident));
   await mount(ProfileScreen, true);
   assert.match(text(), /A101/);
@@ -271,6 +288,9 @@ test('profile renders real room fields and change-password validates before POST
   const request = calls.find(c => c.method === 'post');
   assert.deepEqual(JSON.parse(request.data), { currentPassword: 'oldpass', newPassword: 'newpass', confirmPassword: 'newpass' });
   assert.equal(renderer.root.findAllByType('TextInput').length, 0);
+  assert.equal(auth.user, null);
+  assert.equal(await getAuthToken(), null);
+  assert.match(auth.sessionNotice, /đăng nhập lại/i);
 });
 test('profile without a linked room renders an explanation instead of crashing', async () => {
   adapter(config => ok(config, { ...resident, roomId: null, room: null }));
@@ -302,7 +322,7 @@ test('fully paid invoice has no QR image; invalid month never triggers a filtere
   assert.equal(calls.length, 1);
   await input('Tháng (YYYY-MM, để trống để xem tất cả)', '2026-11');
   await press('Tra cứu');
-  assert.ok(calls.some(c => c.url.endsWith('?month=2026-11')));
+  assert.ok(calls.some(c => c.url.includes('month=2026-11') && c.url.includes('page=1')));
   await press('Xem chi tiết và thanh toán');
   assert.equal(renderer.root.findAllByType('Image').length, 0);
   assert.match(text(), /Đã thanh toán đầy đủ/);
@@ -363,7 +383,7 @@ test('app entry shows login without a saved session and does not fetch private d
 test('app entry holds the loading gate until session restoration finishes', async () => {
   await setAuthToken('saved');
   let finish;
-  adapter(config => new Promise(resolve => { finish = () => resolve(ok(config, resident)); }));
+  adapter(config => config.url === '/api/auth/logout' ? ok(config, null) : new Promise(resolve => { finish = () => resolve(ok(config, resident)); }));
   await mount(App);
   assert.equal(renderer.root.findAllByType('ActivityIndicator').length, 1);
   assert.equal(renderer.root.findAllByType('TextInput').length, 0);
@@ -677,8 +697,13 @@ test('maintenance input limits match backend contracts, including no Base64 feed
   assert.ok(validateFeedback('abc', 'data:image/png;base64,aaaa'));
 });
 
-const { validateAttachment, pickAttachment, uploadAttachment, uploadClient, mediaLimits } = require('../src/api/media.ts');
-const { useNotificationUpdates } = require('../src/api/useNotificationUpdates.ts');
+const {
+  validateAttachment, pickAttachment, uploadAttachment, uploadClient, mediaLimits,
+  MediaTransferError, loadPendingMedia, clearPendingMedia,
+} = require('../src/api/media.ts');
+const {
+  useNotificationUpdates, MAX_SERVER_DISCONNECT_RETRIES, SOCKET_STABILITY_WINDOW_MS,
+} = require('../src/api/useNotificationUpdates.ts');
 const photo = { uri: 'file:///photo.jpg', name: 'attachment.jpg', kind: 'image', format: 'jpg', mimeType: 'image/jpeg', bytes: 1024 };
 const signature = { cloudName: 'demo-cloud', apiKey: 'public-key', timestamp: 12345, signature: 'test-signature',
   folder: 'apartment/tickets', publicId: 'tickets_u1_test', resourceType: 'image', deliveryType: 'authenticated',
@@ -728,7 +753,7 @@ test('picker handles cancellation, camera denial and filesystem size fallback wi
   const picked = await pickAttachment(true);
   assert.equal(picked.bytes, 1024); assert.equal(picked.format, 'jpg');
   assert.equal(pickerOptions.base64, false); assert.equal(pickerOptions.exif, false);
-  assert.equal(pickerOptions.mediaTypes, 'Images');
+  assert.deepEqual(pickerOptions.mediaTypes, ['images']);
   fileInfo = { exists: false };
   await assert.rejects(pickAttachment(), /dung lượng/);
 });
@@ -960,4 +985,700 @@ test('feedback accepts Vietnamese and English without ASCII conversion', async (
   const body = JSON.parse(calls.find(c => c.method === 'post').data);
   assert.equal(body.title, 'Vệ sinh / Cleaning');
   assert.equal(body.content, 'Đề nghị vệ sinh hành lang. Please clean the hallway.');
+});
+
+test('confirm failure (503/network) retries /api/media/confirm with same publicId and intentToken without orphan re-upload', async () => {
+  await setAuthToken('resident');
+  let confirmAttempts = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, signature);
+    if (config.url === '/api/media/confirm') {
+      confirmAttempts++;
+      if (confirmAttempts === 1) return fail(config, 503, 'Cơ sở dữ liệu tạm gián đoạn.');
+      return ok(config, confirmedPhoto);
+    }
+    if (config.url === '/api/tickets') return ok(config, ticketFixture);
+    throw Error('Unexpected request ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } };
+  };
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  assert.match(text(), /Cơ sở dữ liệu tạm gián đoạn/);
+  assert.match(text(), /chỉ xác nhận với máy chủ/);
+  assert.equal(calls.some(c => c.url === '/api/tickets'), false);
+  await press('Gửi báo hỏng');
+  const sigCalls = calls.filter(c => c.url === '/api/media/signature');
+  const confCalls = calls.filter(c => c.url === '/api/media/confirm');
+  assert.equal(sigCalls.length, 1);
+  assert.equal(cloudCalls.length, 1);
+  assert.equal(confCalls.length, 2);
+  assert.deepEqual(JSON.parse(confCalls[0].data), JSON.parse(confCalls[1].data));
+  assert.equal(JSON.parse(calls.find(c => c.url === '/api/tickets').data).mediaUrl, confirmedPhoto.secureUrl);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+});
+
+test('dropped network response on confirm recovers via idempotent confirm retry without duplicate upload', async () => {
+  await setAuthToken('resident');
+  let confirmAttempts = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, signature);
+    if (config.url === '/api/media/confirm') {
+      confirmAttempts++;
+      if (confirmAttempts === 1) throw new axios.AxiosError('Network Error', 'ERR_NETWORK', config);
+      return ok(config, confirmedPhoto);
+    }
+    if (config.url === '/api/tickets') return ok(config, ticketFixture);
+    throw Error('Unexpected request ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } };
+  };
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  assert.match(text(), /Mất kết nối khi xác nhận tệp/);
+  await press('Gửi báo hỏng');
+  assert.equal(calls.filter(c => c.url === '/api/media/signature').length, 1);
+  assert.equal(cloudCalls.length, 1);
+  assert.equal(calls.filter(c => c.url === '/api/media/confirm').length, 2);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+});
+
+test('expired intent token (400) or 403 on confirm invalidates stale pending state cleanly', async () => {
+  await setAuthToken('resident');
+  let round = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') {
+      round++;
+      return ok(config, { ...signature, publicId: 'tickets_u1_' + round, intentToken: 'intent_' + round });
+    }
+    if (config.url === '/api/media/confirm') {
+      if (round === 1) return fail(config, 400, 'Intent Token đã hết hạn.');
+      return fail(config, 403, 'Bạn không còn quyền xác nhận tệp.');
+    }
+    throw Error('Unexpected request ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: 'apartment/tickets/tickets_u1_' + round, resource_type: 'image' } };
+  };
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  assert.match(text(), /Intent Token đã hết hạn/);
+  assert.doesNotMatch(text(), /chỉ xác nhận với máy chủ/);
+  await press('Gửi báo hỏng');
+  assert.equal(calls.filter(c => c.url === '/api/media/signature').length, 2);
+  assert.equal(cloudCalls.length, 2);
+  assert.match(text(), /không còn quyền xác nhận/);
+  assert.doesNotMatch(text(), /chỉ xác nhận với máy chủ/);
+  assert.equal(calls.some(c => c.url === '/api/tickets'), false);
+});
+
+test('aborting during confirm keeps pending confirm without claiming server rollback', async () => {
+  await setAuthToken('resident');
+  let rejectStalled;
+  let confirmAttempts = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, signature);
+    if (config.url === '/api/media/confirm') {
+      confirmAttempts++;
+      if (confirmAttempts === 1) return new Promise((_, reject) => { rejectStalled = reject; });
+      return ok(config, confirmedPhoto);
+    }
+    if (config.url === '/api/tickets') return ok(config, ticketFixture);
+    throw Error('Unexpected request ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } };
+  };
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  const sendPress = visibleButton('Gửi báo hỏng').props.onPress;
+  await act(async () => { sendPress(); });
+  await flush();
+  await press('Hủy tải tệp');
+  assert.match(text(), /không tự động hoàn tác/);
+  await press('Gửi báo hỏng');
+  assert.equal(calls.filter(c => c.url === '/api/media/signature').length, 1);
+  assert.equal(cloudCalls.length, 1);
+  assert.equal(calls.filter(c => c.url === '/api/media/confirm').length, 2);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+  rejectStalled?.(new Error('canceled'));
+});
+
+test('retry after failed ticket POST reuses confirmed secureUrl without extra upload or confirm calls', async () => {
+  await setAuthToken('resident');
+  let ticketAttempts = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, signature);
+    if (config.url === '/api/media/confirm') return ok(config, confirmedPhoto);
+    if (config.url === '/api/tickets') {
+      ticketAttempts++;
+      if (ticketAttempts === 1) return fail(config, 503, 'Lỗi tạm thời khi tạo phiếu.');
+      return ok(config, ticketFixture);
+    }
+    throw Error('Unexpected request ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } };
+  };
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  assert.match(text(), /Lỗi tạm thời khi tạo phiếu/);
+  await press('Gửi báo hỏng');
+  assert.equal(calls.filter(c => c.url === '/api/media/signature').length, 1);
+  assert.equal(cloudCalls.length, 1);
+  assert.equal(calls.filter(c => c.url === '/api/media/confirm').length, 1);
+  assert.equal(calls.filter(c => c.url === '/api/tickets').length, 2);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+});
+
+test('Decimal money formatting avoids float precision loss and errorMessage maps HTTP statuses safely', () => {
+  assert.equal(money('9007199254740993.55'), '9.007.199.254.740.993,55 ₫');
+  assert.equal(money('1500000.00'), '1.500.000 ₫');
+  assert.equal(money('1234.996'), '1.235 ₫');
+  assert.equal(money('1234.50'), '1.234,5 ₫');
+  assert.equal(money('-0.00'), '0 ₫');
+  assert.equal(money(null), '—');
+  assert.equal(money('not-a-number'), '—');
+  assert.equal(MediaTransferError.name, 'MediaTransferError');
+  for (const [status, pattern] of [[401, /hết hạn/], [403, /quyền/], [404, /Không tìm thấy/], [409, /vừa thay đổi/], [503, /gián đoạn/]]) {
+    const err = new axios.AxiosError('raw internal error', 'ERR_BAD_RESPONSE', {}, undefined, { status, data: {} });
+    assert.match(errorMessage(err), pattern);
+    assert.doesNotMatch(errorMessage(err), /raw internal error/);
+  }
+});
+
+test('mobile source files contain no CLOUDINARY_API_SECRET or unsigned upload_preset', () => {
+  const mobileRoot = path.join(__dirname, '..');
+  const files = [path.join(mobileRoot, 'App.tsx')];
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) files.push(full);
+    }
+  };
+  walk(path.join(mobileRoot, 'src'));
+  for (const filePath of files) {
+    const src = fs.readFileSync(filePath, 'utf8');
+    assert.equal(src.includes('CLOUDINARY_API_SECRET'), false, filePath);
+    assert.equal(src.includes('upload_preset'), false, filePath);
+  }
+});
+
+test('socket stops reconnecting after consecutive short-lived server disconnects (does not reset on connect)', async () => {
+  await setAuthToken('resident-secret');
+  let refreshed = 0;
+  function UpdatesProbe() { useNotificationUpdates(() => { refreshed++; }); return null; }
+  await mount(UpdatesProbe);
+  const socket = sockets[0];
+  assert.ok(socket);
+  assert.equal(socket.connects, 1);
+
+  for (let i = 0; i < MAX_SERVER_DISCONNECT_RETRIES; i++) {
+    await act(async () => {
+      socket.fire('connect');
+      socket.fire('disconnect', 'io server disconnect');
+    });
+  }
+  assert.equal(socket.connects, 1 + MAX_SERVER_DISCONNECT_RETRIES);
+
+  // Exceeding the limit even after an immediate 'connect' must not reconnect again.
+  await act(async () => {
+    socket.fire('connect');
+    socket.fire('disconnect', 'io server disconnect');
+  });
+  assert.equal(socket.connects, 1 + MAX_SERVER_DISCONNECT_RETRIES);
+});
+
+test('socket stability window resets server-disconnect budget only after sustained connection', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await setAuthToken('resident-secret');
+  function UpdatesProbe() { useNotificationUpdates(() => {}); return null; }
+  await mount(UpdatesProbe);
+  const socket = sockets[0];
+
+  for (let i = 0; i < MAX_SERVER_DISCONNECT_RETRIES; i++) {
+    await act(async () => {
+      socket.fire('connect');
+      socket.fire('disconnect', 'io server disconnect');
+    });
+  }
+  assert.equal(socket.connects, 1 + MAX_SERVER_DISCONNECT_RETRIES);
+
+  // Simulate stable healthy connection lasting past SOCKET_STABILITY_WINDOW_MS.
+  await act(async () => {
+    socket.fire('connect');
+    t.mock.timers.tick(SOCKET_STABILITY_WINDOW_MS);
+  });
+  await act(async () => { socket.fire('disconnect', 'io server disconnect'); });
+  assert.equal(socket.connects, 2 + MAX_SERVER_DISCONNECT_RETRIES);
+});
+
+test('socket re-initializes on user token change while foreground, ignores old socket events, and avoids duplicate focus/appstate listeners', async () => {
+  await setAuthToken('token-user-a');
+  let refreshed = 0;
+  function UpdatesProbe() { useNotificationUpdates(() => { refreshed++; }); return null; }
+  await mount(UpdatesProbe);
+  assert.equal(sockets.length, 1);
+  const socketA = sockets[0];
+  assert.deepEqual(socketA.options.auth, { token: 'token-user-a' });
+
+  // Redundant 'active' event with same token must not spawn duplicate socket.
+  await setAppState('active');
+  assert.equal(sockets.length, 1);
+
+  // Switch User A -> User B while still foreground and focused.
+  await act(async () => { await setAuthToken('token-user-b'); });
+  await flush();
+  assert.equal(socketA.disconnected, true);
+  assert.equal(socketA.events.size, 0);
+  assert.equal(sockets.length, 2);
+  const socketB = sockets[1];
+  assert.deepEqual(socketB.options.auth, { token: 'token-user-b' });
+
+  // Events fired on stale socketA must never trigger refresh or reconnect.
+  const connectsBefore = socketA.connects;
+  const refreshedBefore = refreshed;
+  await act(async () => {
+    socketA.fire('connect');
+    socketA.fire('notification:new', { title: 'stale' });
+    socketA.fire('disconnect', 'io server disconnect');
+  });
+  assert.equal(socketA.connects, connectsBefore);
+  assert.equal(refreshed, refreshedBefore);
+
+  // Background -> foreground creates single new socket for User B; focus/unfocus cleans up cleanly.
+  await setAppState('background');
+  assert.equal(socketB.disconnected, true);
+  assert.equal(socketB.events.size, 0);
+  await setAppState('active');
+  assert.equal(sockets.length, 3);
+  assert.deepEqual(sockets[2].options.auth, { token: 'token-user-b' });
+
+  // Token clear stops socket completely without reconnecting.
+  await act(async () => { await clearAuthToken(); });
+  assert.equal(sockets[2].disconnected, true);
+  assert.equal(sockets[2].events.size, 0);
+  assert.equal(sockets.length, 3);
+
+  // Unfocus first probe cleanly, then mount second focus cycle.
+  await act(async () => renderer.unmount());
+  renderer = null;
+  await setAuthToken('token-user-c');
+  await mount(UpdatesProbe);
+  assert.equal(sockets.length, 4);
+  const socketC = sockets[3];
+  await act(async () => renderer.unmount());
+  renderer = null;
+  assert.equal(socketC.disconnected, true);
+  assert.equal(socketC.events.size, 0);
+});
+
+test('pending media persists across simulated app restart and recovers via confirm-only without re-upload or leaking JWT', async () => {
+  await setAuthToken('user-a-secret-jwt-token');
+  let confirmAttempts = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, signature);
+    if (config.url === '/api/media/confirm') {
+      confirmAttempts++;
+      if (confirmAttempts <= 2) return fail(config, 503, 'Database bận tạm thời.');
+      return ok(config, confirmedPhoto);
+    }
+    if (config.url === '/api/tickets') return ok(config, ticketFixture);
+    throw Error('Unexpected request ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } };
+  };
+
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  assert.equal(cloudCalls.length, 1);
+
+  const rawStored = memory.get('@apartment-management/pending-ticket-media');
+  assert.ok(rawStored);
+  assert.equal(rawStored.includes('user-a-secret-jwt-token'), false);
+  assert.equal(rawStored.includes('CLOUDINARY_API_SECRET'), false);
+
+  // Force-stop / unmount app while keeping same session token in storage.
+  await act(async () => renderer.unmount());
+  renderer = null;
+
+  // Switching to User B must never recover User A's pending attachment.
+  await setAuthToken('user-b-different-jwt');
+  assert.equal(await loadPendingMedia(), null);
+  assert.equal(memory.get('@apartment-management/pending-ticket-media'), undefined);
+
+  // Re-test valid restart recovery with same User A session token.
+  await setAuthToken('user-a-secret-jwt-token');
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  await act(async () => renderer.unmount());
+  renderer = null;
+
+  await mount(CreateTicketScreen);
+  await flush();
+  assert.match(text(), /Đã khôi phục tệp đính kèm chưa xác nhận/);
+  // Confirm directly without re-uploading!
+  await press('Xác nhận tệp đã tải');
+  assert.equal(cloudCalls.length, 2); // still 1 per prior upload, 0 new upload on recovery!
+  assert.equal(calls.filter(c => c.url === '/api/media/signature').length, 2);
+  assert.match(text(), /Đã xác nhận tệp đính kèm/);
+  const waitingRaw = memory.get('@apartment-management/pending-ticket-media');
+  assert.ok(waitingRaw);
+  const waitingRecord = JSON.parse(waitingRaw);
+  assert.equal(waitingRecord.stage, 'confirmed_waiting_ticket');
+  assert.equal(waitingRecord.confirmed.secureUrl, confirmedPhoto.secureUrl);
+  assert.equal(waitingRaw.includes('test-intent'), false);
+
+  // Submit ticket reuses the confirmed URL immediately and clears recovery record on 200.
+  await fillTicket();
+  await press('Gửi báo hỏng');
+  assert.equal(cloudCalls.length, 2);
+  assert.equal(calls.filter(c => c.url === '/api/media/confirm').length, 3);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+  assert.equal(memory.get('@apartment-management/pending-ticket-media'), undefined);
+});
+
+test('confirmed_waiting_ticket persists across Ticket API failure, app force-stop, restart, and user removal', async () => {
+  await setAuthToken('resident-confirmed-jwt');
+  let ticketAttempts = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, signature);
+    if (config.url === '/api/media/confirm') return ok(config, confirmedPhoto);
+    if (config.url === '/api/tickets') {
+      ticketAttempts++;
+      if (ticketAttempts === 1) return fail(config, 503, 'Lỗi tạo phiếu tạm thời.');
+      return ok(config, ticketFixture);
+    }
+    throw Error('Unexpected ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } };
+  };
+
+  await mount(CreateTicketScreen);
+  await fillTicket();
+  await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  // Ticket failed with 503 -> recovery record MUST remain confirmed_waiting_ticket
+  assert.match(text(), /Lỗi tạo phiếu tạm thời/);
+  const savedAfterFail = JSON.parse(memory.get('@apartment-management/pending-ticket-media'));
+  assert.equal(savedAfterFail.stage, 'confirmed_waiting_ticket');
+  assert.equal(savedAfterFail.confirmed.secureUrl, confirmedPhoto.secureUrl);
+
+  // Simulate force-stop before Ticket creation succeeds, with stale Intent Token expired
+  await act(async () => renderer.unmount());
+  renderer = null;
+
+  // Cold restart: even if /signature or /confirm are disabled (intent expired), ticket submission must work using recovered confirmed asset
+  adapter(config => {
+    if (config.url === '/api/tickets') return ok(config, ticketFixture);
+    throw Error('Should not re-upload or re-confirm after confirmed_waiting_ticket recovery: ' + config.url);
+  });
+  await mount(CreateTicketScreen);
+  await flush();
+  assert.match(text(), /Đã khôi phục tệp đính kèm đã xác nhận từ phiên trước/);
+  assert.doesNotMatch(text(), /Xác nhận tệp đã tải/);
+  await fillTicket();
+  await press('Gửi báo hỏng');
+  assert.equal(cloudCalls.length, 1);
+  assert.equal(calls.filter(c => c.url === '/api/media/signature').length, 1);
+  assert.equal(calls.filter(c => c.url === '/api/media/confirm').length, 1);
+  const ticketPosts = calls.filter(c => c.url === '/api/tickets');
+  assert.equal(ticketPosts.length, 2);
+  assert.equal(JSON.parse(ticketPosts[1].data).mediaUrl, confirmedPhoto.secureUrl);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+  assert.equal(memory.get('@apartment-management/pending-ticket-media'), undefined);
+
+  // Explicit user removal deletes confirmed_waiting_ticket recovery state safely
+  adapter(config => {
+    if (config.url === '/api/media/signature') return ok(config, signature);
+    if (config.url === '/api/media/confirm') return ok(config, confirmedPhoto);
+    if (config.url === '/api/tickets') return fail(config, 503, 'Lỗi mạng');
+    throw Error('Unexpected ' + config.url);
+  });
+  await press('Tạo phiếu khác');
+  await fillTicket();
+  await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  assert.ok(memory.get('@apartment-management/pending-ticket-media'));
+  await press('Bỏ tệp đính kèm');
+  await flush();
+  assert.equal(memory.get('@apartment-management/pending-ticket-media'), undefined);
+});
+
+test('corrupted recovery storage and storage I/O failures fail safely without blocking CreateTicketScreen', async () => {
+  await setAuthToken('resident-safe-jwt');
+  memory.set('@apartment-management/pending-ticket-media', '{invalid-json');
+  assert.equal(await loadPendingMedia(), null);
+  assert.equal(memory.get('@apartment-management/pending-ticket-media'), undefined);
+
+  const origGet = storage.getItem;
+  const origSet = storage.setItem;
+  storage.getItem = async () => { throw new Error('Disk read error'); };
+  storage.setItem = async () => { throw new Error('Disk write error'); };
+  try {
+    adapter(config => {
+      if (config.url === '/api/tickets') return ok(config, ticketFixture);
+      throw Error('Unexpected ' + config.url);
+    });
+    await mount(CreateTicketScreen);
+    await flush();
+    await fillTicket();
+    await press('Gửi báo hỏng');
+    assert.match(text(), /Đã tiếp nhận phiếu #42/);
+  } finally {
+    storage.getItem = origGet;
+    storage.setItem = origSet;
+  }
+});
+
+test('expired intent token on recovered pending media clears storage and requests fresh upload intent', async () => {
+  await setAuthToken('user-a-jwt');
+  let round = 0;
+  pickerResult = { canceled: false, assets: [{ uri: photo.uri, type: 'image', mimeType: 'image/jpeg', fileSize: 1024 }] };
+  adapter(config => {
+    if (config.url === '/api/media/signature') { round++; return ok(config, signature); }
+    if (config.url === '/api/media/confirm') {
+      if (round === 1) return fail(config, 503, 'Mạng chập chờn.');
+      return fail(config, 400, 'Intent Token đã hết hạn.');
+    }
+    throw Error('Unexpected ' + config.url);
+  });
+  uploadClient.defaults.adapter = async config => {
+    cloudCalls.push(config);
+    return { config, status: 200, headers: {}, data: { public_id: confirmedPhoto.publicId, resource_type: 'image' } };
+  };
+  await mount(CreateTicketScreen); await fillTicket(); await press('Chọn ảnh hoặc video');
+  await press('Gửi báo hỏng');
+  await act(async () => renderer.unmount());
+  renderer = null;
+
+  await mount(CreateTicketScreen);
+  await flush();
+  // Next confirm attempt returns 400 expired intent token
+  adapter(config => {
+    if (config.url === '/api/media/confirm') return fail(config, 400, 'Intent Token đã hết hạn.');
+    throw Error('Unexpected ' + config.url);
+  });
+  await press('Xác nhận tệp đã tải');
+  assert.match(text(), /Intent Token đã hết hạn/);
+  assert.equal(memory.get('@apartment-management/pending-ticket-media'), undefined);
+  await clearPendingMedia();
+});
+
+test('money() enforces strict Decimal string safety and rejects unsafe JS numbers', () => {
+  assert.equal(money('999999999999999999.99'), '999.999.999.999.999.999,99 ₫');
+  assert.equal(money('-1234.505'), '-1.234,51 ₫');
+  assert.equal(money('-0.004'), '0 ₫');
+  assert.equal(money(-0), '0 ₫');
+  assert.equal(money(0), '0 ₫');
+  assert.equal(money(Number.MAX_SAFE_INTEGER), '9.007.199.254.740.991 ₫');
+  // Unsafe JS numbers must be rejected rather than formatted with corrupted precision.
+  assert.equal(money(Number.MAX_SAFE_INTEGER + 2), '—');
+  assert.equal(money(-Number.MAX_SAFE_INTEGER - 2), '—');
+  assert.equal(money(Number.NaN), '—');
+  assert.equal(money(Number.POSITIVE_INFINITY), '—');
+  assert.equal(money(1e21), '—');
+  for (const malformed of ['', '   ', '1e5', '12.3.4', '1,000', null, undefined]) {
+    assert.equal(money(malformed), '—', String(malformed));
+  }
+});
+
+// =========================================================================
+// PROMPT 03 REGRESSION TESTS — SECURE STORE, IDEMPOTENCY, AUTH, B01 VIETQR
+// =========================================================================
+const { createSecureTokenStorage, SECURE_AUTH_TOKEN_KEY, LEGACY_ASYNC_AUTH_TOKEN_KEY } = require('../src/api/secureTokenStorage.ts');
+const { MaintenanceScreen } = require('../src/navigation/AppNavigator.tsx');
+const { clearPendingTicketSubmission } = require('../src/api/ticketIdempotency.ts');
+
+test('createSecureTokenStorage stores JWT in SecureStore, migrates legacy AsyncStorage plaintext, and clears both', async () => {
+  const secureStorage = createSecureTokenStorage();
+  // Seed legacy plaintext AsyncStorage key
+  memory.set(LEGACY_ASYNC_AUTH_TOKEN_KEY, 'legacy-jwt-token');
+  const migrated = await secureStorage.getItem();
+  assert.equal(migrated, 'legacy-jwt-token');
+  assert.equal(secureMemory.get(SECURE_AUTH_TOKEN_KEY), 'legacy-jwt-token');
+  assert.equal(memory.has(LEGACY_ASYNC_AUTH_TOKEN_KEY), false);
+
+  await secureStorage.setItem('ignored', 'fresh-secure-jwt');
+  assert.equal(secureMemory.get(SECURE_AUTH_TOKEN_KEY), 'fresh-secure-jwt');
+  assert.equal(memory.has(LEGACY_ASYNC_AUTH_TOKEN_KEY), false);
+
+  await secureStorage.removeItem();
+  assert.equal(secureMemory.has(SECURE_AUTH_TOKEN_KEY), false);
+  assert.equal(memory.has(LEGACY_ASYNC_AUTH_TOKEN_KEY), false);
+});
+
+test('signOut calls POST /api/auth/logout before clearing local token and tolerates offline logout failure', async () => {
+  await setAuthToken('active-jwt');
+  const logoutHeaders = [];
+  adapter(config => {
+    if (config.url === '/api/auth/logout') {
+      logoutHeaders.push(config.headers.get('Authorization'));
+      return ok(config, null);
+    }
+    return ok(config, resident);
+  });
+  await mount(() => null, true);
+  await act(async () => auth.signOut());
+  assert.deepEqual(logoutHeaders, ['Bearer active-jwt']);
+  assert.equal(await getAuthToken(), null);
+
+  // Offline logout failure still clears local token cleanly
+  await setAuthToken('offline-jwt');
+  adapter(() => Promise.reject(new axios.AxiosError('Network Error', 'ERR_NETWORK', {}, undefined, undefined)));
+  await act(async () => auth.signOut());
+  assert.equal(await getAuthToken(), null);
+});
+
+test('403 ACCOUNT_DEACTIVATED clears session cleanly and displays notice on AuthScreen', async () => {
+  await setAuthToken('deactivated-jwt');
+  adapter(config => fail(config, 403, 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ Quản trị viên.'));
+  await mount(AuthScreen, true);
+  await flush();
+  assert.equal(await getAuthToken(), null);
+  assert.equal(auth.user, null);
+  assert.equal(auth.restoreError, '');
+  assert.match(text(), /vô hiệu hóa/);
+});
+
+test('validatePassword rejects whitespace-only and >72 UTF-8 byte Vietnamese passwords while preserving valid spacing', () => {
+  assert.ok(validatePassword('old', '      ', '      '));
+  assert.ok(validatePassword('old', 'ề'.repeat(25), 'ề'.repeat(25))); // 75 bytes UTF-8 > 72
+  assert.equal(validatePassword('old', '  Mật khẩu English 107!  ', '  Mật khẩu English 107!  '), null);
+});
+
+test('ticket Idempotency-Key reuses key on retry & restart, rotates on payload change, and handles 409 Retry-After vs mismatch', async () => {
+  await clearPendingTicketSubmission();
+  await setAuthToken('resident-idem-jwt');
+  const sentKeys = [];
+  let attempt = 0;
+
+  adapter(config => {
+    if (config.url === '/api/tickets') {
+      attempt++;
+      sentKeys.push(config.headers.get('Idempotency-Key'));
+      if (attempt === 1) return fail(config, 503, 'Dịch vụ tạm gián đoạn.');
+      if (attempt === 2) return fail(config, 409, 'Đang xử lý.', { 'retry-after': '2' });
+      if (attempt === 3) return ok(config, ticketFixture, undefined, { 'idempotency-replayed': 'true' });
+      return ok(config, { ...ticketFixture, id: 43 });
+    }
+    throw Error('Unexpected ' + config.url);
+  });
+
+  await mount(CreateTicketScreen);
+  await input('Danh mục sự cố', 'Nước');
+  await input('Mô tả sự cố', 'Ống nước bị rò rỉ mạnh');
+  await press('Gửi báo hỏng'); // Attempt 1 -> 503
+  assert.match(sentKeys[0], /^tkt-[A-Za-z0-9._:-]+$/);
+  assert.ok(memory.get('@apartment-management/pending-ticket-idempotency'));
+
+  // Simulate app restart before retrying
+  await act(async () => renderer.unmount());
+  renderer = null;
+  await mount(CreateTicketScreen);
+  await flush();
+
+  // Attempt 2 -> 409 with Retry-After: 2 keeps exact same key and shows wait guidance
+  await press('Gửi báo hỏng');
+  assert.equal(sentKeys[1], sentKeys[0]);
+  assert.match(text(), /2 giây/);
+
+  // Attempt 3 -> Replayed 200 clears pending idempotency record
+  await press('Gửi báo hỏng');
+  assert.equal(sentKeys[2], sentKeys[0]);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+  assert.equal(memory.get('@apartment-management/pending-ticket-idempotency'), undefined);
+
+  // Deliberately creating a second ticket generates a new key; editing payload before retry rotates key
+  await press('Tạo phiếu khác');
+  await input('Danh mục sự cố', 'Điện');
+  await input('Mô tả sự cố', 'Đèn hành lang bị tắt');
+  await press('Gửi báo hỏng');
+  assert.notEqual(sentKeys[3], sentKeys[0]);
+  await clearPendingTicketSubmission();
+});
+
+test('errorMessage handles 429 Retry-After and InvoiceScreen renders B01 transfer fields, friendly 503, and Pager pagination', async () => {
+  const rateErr = new axios.AxiosError('Too Many', 'ERR_BAD_RESPONSE', {}, undefined, {
+    status: 429, headers: { 'retry-after': '19' }, data: {},
+  });
+  assert.match(errorMessage(rateErr), /19 giây/);
+
+  const page1Invoices = Array.from({ length: 20 }, (_, i) => ({ ...invoice, id: i + 1, month: `2026-${String((i % 12) + 1).padStart(2, '0')}` }));
+  const page2Invoice = { ...invoice, id: 21, month: '2025-01' };
+  adapter(config => {
+    if (config.url.includes('/vietqr')) {
+      if (config.url.includes('/21/vietqr')) {
+        return fail(config, 503, 'Chưa cấu hình BQL_BANK_ID hoặc ALLOW_DEMO_VIETQR');
+      }
+      return ok(config, {
+        invoiceId: 1, remainingAmount: '100.00', paidAmount: '30.00', isFullyPaid: false,
+        bankId: 'VCB', accountNo: '1020304050', accountName: 'BAN QUAN LY CHUNG CU',
+        transferContent: 'A101 2026-02', vietQrUrl: 'https://img.vietqr.io/test.png',
+      });
+    }
+    if (config.url.includes('page=2')) {
+      return ok(config, [page2Invoice], { page: 2, limit: 20, total: 21, totalPages: 2 });
+    }
+    return ok(config, page1Invoices, { page: 1, limit: 20, total: 21, totalPages: 2 });
+  });
+
+  await mount(InvoiceScreen);
+  // Pager lets resident move to page 2
+  assert.match(text(), /Trang 1 \/ 2/);
+  await press('Sau');
+  assert.match(text(), /Tháng 2025-01/);
+  // Open 503 invoice: env var names are hidden behind friendly resident guidance
+  await press('Xem chi tiết và thanh toán');
+  assert.match(text(), /liên hệ Ban quản lý/);
+  assert.equal(text().includes('BQL_BANK_ID'), false);
+  await press('Đóng chi tiết');
+
+  // Return to page 1 and verify structured B01 transfer details render cleanly
+  await press('Trước');
+  const firstOpen = renderer.root.findAllByType('Pressable').find(n => n.findAllByType('Text').some(t => t.props.children === 'Xem chi tiết và thanh toán'));
+  await act(async () => firstOpen.props.onPress());
+  assert.match(text(), /VCB/);
+  assert.match(text(), /1020304050/);
+  assert.match(text(), /BAN QUAN LY CHUNG CU/);
+  assert.match(text(), /A101 2026-02/);
+});
+
+test('Socket auth:revoked halts reconnects and MaintenanceScreen avoids nested Modal', async () => {
+  sockets.length = 0;
+  await setAuthToken('socket-jwt');
+  let refreshes = 0;
+  function SocketHarness() { useNotificationUpdates(() => { refreshes++; }); return null; }
+  await mount(SocketHarness);
+  await flush();
+  assert.equal(sockets.length, 1);
+  await act(async () => {
+    sockets[0].fire('auth:revoked', { reason: 'SESSION_REVOKED' });
+    sockets[0].fire('disconnect', 'io server disconnect');
+  });
+  assert.equal(sockets[0].connects, 1);
+
+  await mount(MaintenanceScreen);
+  await press('Báo sự cố');
+  assert.equal(renderer.root.findAllByType('Modal').length, 0);
+  await press('Quay lại');
+  assert.match(text(), /Hỗ trợ sửa chữa/);
 });

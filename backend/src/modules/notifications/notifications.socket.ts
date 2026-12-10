@@ -1,6 +1,10 @@
 // =========================================================================
 // QUẢN LÝ SOCKET.IO REALTIME (NOTIFICATIONS & EVENTS REALTIME MANAGER)
-// Phụ trách: Việt Hoàng (Backend Lead)
+// Bảo mật & Cô lập (F-03, F-24):
+// - Đồng bộ CSDL (isActive, isApproved, tokenVersion) khi kết nối
+// - Định danh phòng bất biến room:id:<roomId> (giữ tương thích room:<roomNumber>)
+// - Hỗ trợ disconnectUserSockets khi logout / đổi mật khẩu / vô hiệu hóa tài khoản
+// - Giới hạn kích thước payload và số kết nối đồng thời mỗi user + kiểm tra hết hạn JWT
 // =========================================================================
 
 import { Server as HttpServer } from 'http';
@@ -8,6 +12,8 @@ import { Server as SocketIOServer, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import { Role } from '@prisma/client';
 import { getJwtSecret } from '../../common/middleware/auth';
+import { createSocketAllowRequest, createSocketCorsOptions } from '../../common/config/cors';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
 import prisma from '../../database/prisma';
 
 export interface AuthenticatedSocketUser {
@@ -24,6 +30,7 @@ export interface NotificationPayload {
   title: string;
   content: string;
   targetRoom: string | null;
+  targetRoomId?: number | null;
   authorId: number | null;
   author?: {
     id: number;
@@ -34,6 +41,7 @@ export interface NotificationPayload {
   createdAt: Date | string;
 }
 
+const MAX_SOCKETS_PER_USER = 10;
 let ioInstance: SocketIOServer | null = null;
 
 /**
@@ -41,19 +49,22 @@ let ioInstance: SocketIOServer | null = null;
  */
 export function initSocketServer(httpServer: HttpServer): SocketIOServer {
   ioInstance = new SocketIOServer(httpServer, {
-    cors: {
-      origin: '*',
-      methods: ['GET', 'POST'],
-    },
+    cors: createSocketCorsOptions(),
+    allowRequest: createSocketAllowRequest(),
     transports: ['websocket', 'polling'],
+    maxHttpBufferSize: 64 * 1024, // 64KB anti-memory exhaustion
   });
 
-  // 1. Socket Authentication Middleware: Bắt buộc xác thực Token trước khi kết nối
+  // 1. Socket Authentication Middleware: Xác thực JWT + đồng bộ CSDL (isActive, tokenVersion, isApproved)
   ioInstance.use(async (socket: Socket, next) => {
     try {
       const authHeader = socket.handshake.headers.authorization;
+      const authToken =
+        typeof socket.handshake.auth?.token === 'string'
+          ? socket.handshake.auth.token.trim()
+          : null;
       const token =
-        socket.handshake.auth?.token ||
+        authToken ||
         (authHeader && authHeader.startsWith('Bearer ') ? authHeader.substring(7).trim() : null);
 
       if (!token) {
@@ -62,31 +73,72 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
 
       const secret = getJwtSecret();
       const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] }) as any;
+      const decodedId = Number(decoded?.id);
 
-      if (!decoded || !decoded.id || !decoded.role) {
+      if (!decoded || !Number.isInteger(decodedId) || decodedId <= 0 || !decoded.role) {
         return next(new Error('AUTHENTICATION_ERROR: Mã xác thực không hợp lệ hoặc thiếu thông tin danh tính.'));
       }
 
+      const dbUser = await prisma.user.findUnique({
+        where: { id: decodedId },
+        select: {
+          id: true,
+          role: true,
+          username: true,
+          fullName: true,
+          roomId: true,
+          isApproved: true,
+          isActive: true,
+          tokenVersion: true,
+          room: { select: { roomNumber: true } },
+        },
+      });
+
+      if (!dbUser) {
+        return next(new Error('AUTHENTICATION_ERROR: Tài khoản không tồn tại hoặc đã bị vô hiệu hóa.'));
+      }
+
+      if (dbUser.isActive === false) {
+        return next(new Error('AUTHENTICATION_ERROR: Tài khoản đã bị vô hiệu hóa.'));
+      }
+
+      const decodedTv = typeof decoded.tv === 'number' && Number.isInteger(decoded.tv) ? decoded.tv : 0;
+      if (typeof dbUser.tokenVersion === 'number' && decodedTv !== dbUser.tokenVersion) {
+        return next(new Error('AUTHENTICATION_ERROR: Phiên đăng nhập đã bị thu hồi.'));
+      }
+
+      if (dbUser.role === Role.RESIDENT && !dbUser.isApproved) {
+        return next(new Error('AUTHENTICATION_ERROR: Tài khoản cư dân chưa được phê duyệt.'));
+      }
+
       const userPayload: AuthenticatedSocketUser = {
-        id: Number(decoded.id),
-        role: decoded.role as Role,
-        username: decoded.username,
-        fullName: decoded.fullName,
-        roomId: decoded.roomId ? Number(decoded.roomId) : null,
+        id: dbUser.id,
+        role: dbUser.role,
+        username: dbUser.username,
+        fullName: dbUser.fullName,
+        roomId: dbUser.roomId ?? null,
+        roomNumber: dbUser.room?.roomNumber ?? null,
       };
 
-      // Gắn thông tin người dùng vào socket data
       socket.data.user = userPayload;
+      socket.data.exp = typeof decoded.exp === 'number' ? decoded.exp : null;
       next();
     } catch (err: any) {
-      if (err.name === 'TokenExpiredError') {
+      if (err?.name === 'TokenExpiredError') {
         return next(new Error('AUTHENTICATION_ERROR: Phiên đăng nhập đã hết hạn (Token Expired).'));
       }
-      return next(new Error(`AUTHENTICATION_ERROR: ${err.message || 'Xác thực socket thất bại.'}`));
+      if (err?.name === 'JsonWebTokenError' || err?.name === 'NotBeforeError') {
+        return next(new Error('AUTHENTICATION_ERROR: Mã xác thực không hợp lệ.'));
+      }
+      console.error(
+        '[Socket Auth Error]:',
+        sanitizeForLog(String(err?.message || 'Unknown error'))
+      );
+      return next(new Error('AUTHENTICATION_ERROR: Không thể xác thực kết nối realtime.'));
     }
   });
 
-  // 2. Xử lý kết nối và phân bổ Room logic theo dữ liệu Backend
+  // 2. Xử lý kết nối và phân bổ Room logic theo dữ liệu Backend đã đồng bộ từ CSDL
   ioInstance.on('connection', async (socket: Socket) => {
     const user = socket.data.user as AuthenticatedSocketUser;
     if (!user) {
@@ -94,42 +146,32 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       return;
     }
 
+    // Kiểm soát số socket đồng thời trên mỗi user để tránh cạn kiệt kết nối
+    try {
+      const existingSockets = await ioInstance!.in(`user:${user.id}`).fetchSockets();
+      if (existingSockets.length >= MAX_SOCKETS_PER_USER) {
+        socket.disconnect(true);
+        return;
+      }
+    } catch {
+      // Non-fatal fallback
+    }
+
     // A. Mọi người dùng đã xác thực đều tham gia Room cá nhân và Room toàn chung cư
     socket.join(`user:${user.id}`);
     socket.join('building:all');
 
-    // B. Phân bổ Room theo vai trò:
+    // B. Phân bổ Room theo vai trò và căn hộ thực tế từ CSDL (từ chối tự động join từ client):
     if (user.role === Role.ADMIN || user.role === Role.BQL) {
-      // Room dành riêng cho ban quản trị và ban quản lý
       socket.join('staff:all');
     } else if (user.role === Role.TECHNICIAN) {
-      // Room dành riêng cho thợ kỹ thuật
       socket.join('technician:all');
     } else if (user.role === Role.RESIDENT) {
-      // Cư dân: Chỉ tham gia room căn hộ được Backend xác thực, không tin input từ client
-      // Tra cứu số phòng thực tế của User từ CSDL để triệt tiêu nguy cơ Stale Token
-      try {
-        const dbUser = await prisma.user.findUnique({
-          where: { id: user.id },
-          select: { roomId: true, room: { select: { roomNumber: true } } },
-        });
-        if (dbUser?.room) {
-          user.roomId = dbUser.roomId;
-          user.roomNumber = dbUser.room.roomNumber;
-          socket.join(`room:${dbUser.room.roomNumber}`);
-        } else if (user.roomId) {
-          // Fallback nếu người dùng chưa cập nhật quan hệ user
-          const room = await prisma.room.findUnique({
-            where: { id: user.roomId },
-            select: { roomNumber: true },
-          });
-          if (room) {
-            user.roomNumber = room.roomNumber;
-            socket.join(`room:${room.roomNumber}`);
-          }
-        }
-      } catch (dbErr) {
-        console.error(`[Socket Error]: Không thể nạp room cho cư dân [${user.id}]:`, dbErr);
+      if (user.roomId) {
+        socket.join(`room:id:${user.roomId}`);
+      }
+      if (user.roomNumber) {
+        socket.join(`room:${user.roomNumber}`);
       }
     }
 
@@ -137,6 +179,20 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       // Socket tự động rời toàn bộ room khi ngắt kết nối
     });
   });
+
+  // 3. Kiểm tra định kỳ các kết nối giữ lâu nhưng JWT đã hết hạn
+  const expirySweepTimer = setInterval(() => {
+    if (!ioInstance) return;
+    const nowSec = Math.floor(Date.now() / 1000);
+    for (const [, activeSocket] of ioInstance.sockets.sockets) {
+      const exp = activeSocket.data?.exp;
+      if (typeof exp === 'number' && exp <= nowSec) {
+        activeSocket.emit('auth:revoked', { reason: 'TOKEN_EXPIRED' });
+        activeSocket.disconnect(true);
+      }
+    }
+  }, 60_000);
+  expirySweepTimer.unref();
 
   return ioInstance;
 }
@@ -148,6 +204,30 @@ export function getSocketServer(): SocketIOServer | null {
   return ioInstance;
 }
 
+/**
+ * Ngắt toàn bộ kết nối Socket.IO đang mở của một user (khi logout / đổi mật khẩu / vô hiệu hóa)
+ */
+export async function disconnectUserSockets(userId: number, reason = 'SESSION_REVOKED'): Promise<void> {
+  if (!ioInstance) return;
+  const userRoom = `user:${userId}`;
+  try {
+    ioInstance.to(userRoom).emit('auth:revoked', { reason });
+    if (typeof (ioInstance.in(userRoom) as any).disconnectSockets === 'function') {
+      ioInstance.in(userRoom).disconnectSockets(true);
+    } else {
+      const sockets = await ioInstance.in(userRoom).fetchSockets();
+      for (const s of sockets) {
+        s.disconnect(true);
+      }
+    }
+  } catch (err: any) {
+    console.warn(
+      `[Socket Revoke Warning]: User [${userId}] disconnect error:`,
+      sanitizeForLog(String(err?.message || 'Unknown error'))
+    );
+  }
+}
+
 export interface SocketRoomUpdateResult {
   success: boolean;
   fallbackDisconnected: boolean;
@@ -155,16 +235,14 @@ export interface SocketRoomUpdateResult {
 }
 
 /**
- * Cập nhật room membership cho các socket đang kết nối của một người dùng khi chuyển phòng
- * Giải quyết kịch bản: Cư dân đổi phòng trong khi socket vẫn đang duy trì kết nối
- * Fail-safe: Nếu việc cập nhật membership thất bại, tiến hành ngắt kết nối an toàn các socket của user
- * để khi client reconnect, kết nối mới sẽ nạp lại đúng căn hộ mới nhất từ CSDL (chống rò rỉ phòng cũ).
+ * Cập nhật room membership cho các socket đang kết nối của một người dùng khi chuyển phòng hoặc đổi tên phòng
  */
 export async function updateUserSocketRoom(
   userId: number,
   oldRoomNumber: string | null | undefined,
   newRoomNumber: string | null | undefined,
-  newRoomId?: number | null
+  newRoomId?: number | null,
+  oldRoomId?: number | null
 ): Promise<SocketRoomUpdateResult> {
   if (!ioInstance) {
     return { success: true, fallbackDisconnected: false };
@@ -173,14 +251,25 @@ export async function updateUserSocketRoom(
   const userRoom = `user:${userId}`;
 
   try {
-    if (oldRoomNumber) {
+    const sockets = await ioInstance.in(userRoom).fetchSockets();
+    const detectedOldRoomId =
+      oldRoomId ??
+      sockets.find((s) => typeof s.data?.user?.roomId === 'number')?.data?.user?.roomId ??
+      null;
+
+    if (oldRoomNumber && oldRoomNumber !== newRoomNumber) {
       ioInstance.in(userRoom).socketsLeave(`room:${oldRoomNumber}`);
+    }
+    if (detectedOldRoomId && detectedOldRoomId !== newRoomId) {
+      ioInstance.in(userRoom).socketsLeave(`room:id:${detectedOldRoomId}`);
     }
     if (newRoomNumber) {
       ioInstance.in(userRoom).socketsJoin(`room:${newRoomNumber}`);
     }
+    if (newRoomId) {
+      ioInstance.in(userRoom).socketsJoin(`room:id:${newRoomId}`);
+    }
 
-    const sockets = await ioInstance.in(userRoom).fetchSockets();
     for (const socket of sockets) {
       if (socket.data && socket.data.user) {
         if (newRoomId !== undefined) {
@@ -193,32 +282,22 @@ export async function updateUserSocketRoom(
     }
     return { success: true, fallbackDisconnected: false };
   } catch (err: any) {
-    const errorMsg = err?.message || String(err);
+    const errorMsg = sanitizeForLog(err?.message || String(err));
     console.error(
       `[Socket Error - Membership Update Failed]: User [${userId}] chuyển từ [${oldRoomNumber}] sang [${newRoomNumber}]: ${errorMsg}`
     );
 
-    // Kích hoạt Disconnect Fallback an toàn (Fail-Closed):
-    // Ngắt kết nối socket của user để buộc client reconnect và nạp membership mới nhất từ database
     let disconnected = false;
     try {
-      if (typeof (ioInstance.in(userRoom) as any).disconnectSockets === 'function') {
-        ioInstance.in(userRoom).disconnectSockets(true);
-        disconnected = true;
-      } else {
-        const remainingSockets = await ioInstance.in(userRoom).fetchSockets().catch(() => []);
-        for (const s of remainingSockets) {
-          s.disconnect(true);
-        }
-        disconnected = true;
-      }
+      await disconnectUserSockets(userId, 'ROOM_MEMBERSHIP_RESYNC');
+      disconnected = true;
       console.warn(
         `[Socket Fallback]: Đã ngắt kết nối an toàn các socket của user [${userId}] để buộc re-sync từ CSDL.`
       );
     } catch (disconnectErr: any) {
       console.error(
         `[Socket Critical Error]: Không thể ngắt kết nối fallback cho user [${userId}]:`,
-        disconnectErr?.message || disconnectErr
+        sanitizeForLog(String(disconnectErr?.message || disconnectErr))
       );
     }
 
@@ -231,7 +310,8 @@ export async function updateUserSocketRoom(
 }
 
 /**
- * Phát sự kiện thông báo mới (notification:new) tới đúng phạm vi được phép
+ * Phát sự kiện thông báo mới (notification:new) tới đúng phạm vi được phép.
+ * Ưu tiên room:id:<targetRoomId> (bất biến theo ID phòng), giữ tương thích room:<targetRoom> khi không có targetRoomId.
  */
 export function emitNewNotification(notification: NotificationPayload): void {
   if (!ioInstance) {
@@ -240,17 +320,17 @@ export function emitNewNotification(notification: NotificationPayload): void {
 
   const eventName = 'notification:new';
 
-  if (!notification.targetRoom) {
-    // Thông báo chung toàn tòa nhà -> Gửi tới room 'building:all'
-    ioInstance.to('building:all').emit(eventName, notification);
-  } else {
-    // Thông báo riêng cho một căn hộ:
-    // 1. Gửi tới cư dân thuộc căn hộ đích ('room:101')
-    // 2. Gửi đồng thời tới BQL/Admin ('staff:all') để ban quản lý theo dõi,
-    //    nhưng KHÔNG phát tới cư dân phòng khác hoặc thợ kỹ thuật
+  if (notification.targetRoomId) {
+    ioInstance
+      .to(`room:id:${notification.targetRoomId}`)
+      .to('staff:all')
+      .emit(eventName, notification);
+  } else if (notification.targetRoom) {
     ioInstance
       .to(`room:${notification.targetRoom}`)
       .to('staff:all')
       .emit(eventName, notification);
+  } else {
+    ioInstance.to('building:all').emit(eventName, notification);
   }
 }

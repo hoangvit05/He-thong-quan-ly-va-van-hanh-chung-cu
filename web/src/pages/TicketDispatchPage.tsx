@@ -15,6 +15,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { ApiEnvelope } from '../utils/auth';
+import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
 import {
   Button,
   Card,
@@ -27,6 +28,7 @@ import {
   LoadingSpinner,
   EmptyState,
   AlertBanner,
+  SecureMediaViewer,
 } from '../components/common';
 
 // -------------------------------------------------------------------------
@@ -62,6 +64,7 @@ export interface TicketItem {
   category: string;
   description: string;
   mediaUrl?: string | null;
+  completedMediaUrl?: string | null;
   status: TicketStatusType;
   roomId?: number | null;
   residentId: number;
@@ -81,6 +84,7 @@ export interface TechnicianUser {
   phone?: string | null;
   email?: string | null;
   role: string;
+  isActive?: boolean;
 }
 
 export interface RoomOption {
@@ -158,6 +162,8 @@ export const TicketDispatchPage: React.FC = () => {
 
   // Danh mục phòng cho dropdown lọc
   const [availableRooms, setAvailableRooms] = useState<RoomOption[]>([]);
+  const [roomsPaginationWarning, setRoomsPaginationWarning] = useState<string>('');
+  const [techPaginationWarning, setTechPaginationWarning] = useState<string>('');
 
   // -----------------------------------------------------------------------
   // STATE: THỐNG KÊ ĐẦY ĐỦ TRẠNG THÁI TOÀN HỆ THỐNG
@@ -221,22 +227,23 @@ export const TicketDispatchPage: React.FC = () => {
   };
 
   // -----------------------------------------------------------------------
-  // API: NẠP DANH SÁCH CĂN HỘ PHỤC VỤ DROPDOWN BỘ LỌC
+  // API: NẠP DANH SÁCH CĂN HỘ PHỤC VỤ DROPDOWN BỘ LỌC (limit <= 100)
   // -----------------------------------------------------------------------
   const fetchRoomsForFilter = useCallback(async () => {
     const seq = ++roomsOptionsSeqRef.current;
     try {
-      const res = (await axiosClient.get(
-        `${API_ENDPOINTS.ROOMS.LIST}?page=1&limit=200`
-      )) as unknown as ApiEnvelope<RoomOption[]>;
+      const roomsRes = await fetchAllPaginatedItems<RoomOption>(API_ENDPOINTS.ROOMS.LIST);
 
       if (seq !== roomsOptionsSeqRef.current || !isMountedRef.current) {
         return;
       }
 
-      if (res && Array.isArray(res.data)) {
-        setAvailableRooms(res.data);
-      }
+      setAvailableRooms(roomsRes.items);
+      setRoomsPaginationWarning(
+        roomsRes.truncated && !roomsRes.aborted
+          ? formatPaginationWarning('căn hộ trong bộ lọc', roomsRes)
+          : ''
+      );
     } catch {
       // Bỏ qua lỗi ngầm định, người dùng vẫn lọc được theo các tiêu chí khác
     }
@@ -249,17 +256,21 @@ export const TicketDispatchPage: React.FC = () => {
     const seq = ++techniciansSeqRef.current;
     setLoadingTechnicians(true);
     try {
-      const res = (await axiosClient.get(
-        `${API_ENDPOINTS.AUTH.ADMIN_USERS}?role=TECHNICIAN&page=1&limit=100`
-      )) as unknown as ApiEnvelope<TechnicianUser[]>;
+      const techRes = await fetchAllPaginatedItems<TechnicianUser>(
+        API_ENDPOINTS.AUTH.ADMIN_USERS,
+        { role: 'TECHNICIAN' }
+      );
 
       if (seq !== techniciansSeqRef.current || !isMountedRef.current) {
         return;
       }
 
-      if (res && Array.isArray(res.data)) {
-        setTechnicians(res.data);
-      }
+      setTechnicians(techRes.items);
+      setTechPaginationWarning(
+        techRes.truncated && !techRes.aborted
+          ? formatPaginationWarning('kỹ thuật viên', techRes)
+          : ''
+      );
     } catch {
       // Giữ nguyên mảng thợ cũ
     } finally {
@@ -439,10 +450,10 @@ export const TicketDispatchPage: React.FC = () => {
   // THAO TÁC PHÂN CÔNG THỢ KỸ THUẬT
   // -----------------------------------------------------------------------
   const handleOpenAssignModal = (ticket: TicketItem) => {
-    if (ticket.status === 'CLOSED') {
+    if (ticket.status === 'COMPLETED' || ticket.status === 'CLOSED') {
       setActionNotice({
         type: 'error',
-        text: 'Phiếu này đã đóng hoàn tất (CLOSED). Không thể phân công lại.',
+        text: `Phiếu ở trạng thái ${ticket.status} không thể phân công hoặc đổi thợ.`,
       });
       return;
     }
@@ -458,8 +469,9 @@ export const TicketDispatchPage: React.FC = () => {
     }
   };
 
+  const assignSubmittingRef = useRef<boolean>(false);
   const handleConfirmAssign = async () => {
-    if (!selectedTicket) return;
+    if (!selectedTicket || assignSubmittingRef.current || assignSubmitting) return;
 
     if (!selectedTechnicianId) {
       setAssignError('Vui lòng chọn một thợ kỹ thuật từ danh sách.');
@@ -472,6 +484,7 @@ export const TicketDispatchPage: React.FC = () => {
       return;
     }
 
+    assignSubmittingRef.current = true;
     setAssignSubmitting(true);
     setAssignError('');
     setAssignSuccess('');
@@ -483,6 +496,7 @@ export const TicketDispatchPage: React.FC = () => {
 
       if (isMountedRef.current) {
         const updated = res?.data;
+        const selectedTech = technicians.find((tech) => tech.id === techIdNum);
         setTickets((prev) =>
           prev.map((t) =>
             t.id === selectedTicket.id
@@ -490,10 +504,12 @@ export const TicketDispatchPage: React.FC = () => {
                   ...t,
                   status: 'ASSIGNED',
                   technicianId: techIdNum,
-                  technician: updated?.technician || t.technician || {
-                    id: techIdNum,
-                    fullName: `Thợ #${techIdNum}`,
-                  },
+                  technician: updated?.technician || (selectedTech
+                    ? { id: selectedTech.id, fullName: selectedTech.fullName, phone: selectedTech.phone ?? undefined }
+                    : {
+                        id: techIdNum,
+                        fullName: `Thợ #${techIdNum}`,
+                      }),
                 }
               : t
           )
@@ -516,6 +532,7 @@ export const TicketDispatchPage: React.FC = () => {
         setAssignError(msg);
       }
     } finally {
+      assignSubmittingRef.current = false;
       if (isMountedRef.current) {
         setAssignSubmitting(false);
       }
@@ -616,6 +633,12 @@ export const TicketDispatchPage: React.FC = () => {
       </div>
 
       {statsError && <AlertBanner type="warning" message={statsError} />}
+      {(roomsPaginationWarning || techPaginationWarning) && (
+        <AlertBanner
+          type="warning"
+          message={[roomsPaginationWarning, techPaginationWarning].filter(Boolean).join(' ')}
+        />
+      )}
 
       {/* BỘ LỌC TÌM KIẾM VÀ PHÂN LOẠI */}
       <Card>
@@ -912,7 +935,12 @@ export const TicketDispatchPage: React.FC = () => {
                           </p>
                           {isSafeMediaUrl(t.mediaUrl) && (
                             <span style={{ fontSize: '0.75rem', color: 'var(--primary-color, #2563eb)' }}>
-                              📷 Có ảnh đính kèm
+                              📷 Có đính kèm sự cố
+                            </span>
+                          )}
+                          {isSafeMediaUrl(t.completedMediaUrl) && (
+                            <span style={{ fontSize: '0.75rem', color: '#047857' }}>
+                              ✅ Có tệp nghiệm thu
                             </span>
                           )}
                         </div>
@@ -954,7 +982,7 @@ export const TicketDispatchPage: React.FC = () => {
                           >
                             👁️ Chi tiết
                           </Button>
-                          {t.status !== 'CLOSED' && (
+                          {t.status !== 'COMPLETED' && t.status !== 'CLOSED' && (
                             <Button
                               variant="primary"
                               size="sm"
@@ -1074,11 +1102,13 @@ export const TicketDispatchPage: React.FC = () => {
                   }}
                 >
                   <option value="">-- Vui lòng chọn thợ kỹ thuật --</option>
-                  {technicians.map((tech) => (
-                    <option key={tech.id} value={String(tech.id)}>
-                      {tech.fullName} ({tech.username}) {tech.phone ? `- ${tech.phone}` : ''}
-                    </option>
-                  ))}
+                  {technicians
+                    .filter((tech) => tech.isActive !== false)
+                    .map((tech) => (
+                      <option key={tech.id} value={String(tech.id)}>
+                        {tech.fullName} ({tech.username}) {tech.phone ? `- ${tech.phone}` : ''}
+                      </option>
+                    ))}
                 </select>
               )}
             </div>
@@ -1229,7 +1259,7 @@ export const TicketDispatchPage: React.FC = () => {
                       </div>
                     )}
                   </div>
-                  {detailTicket.status !== 'CLOSED' && (
+                  {detailTicket.status !== 'COMPLETED' && detailTicket.status !== 'CLOSED' && (
                     <Button
                       variant="secondary"
                       size="sm"
@@ -1257,7 +1287,7 @@ export const TicketDispatchPage: React.FC = () => {
                   <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
                     Chưa phân công thợ kỹ thuật.
                   </span>
-                  {detailTicket.status !== 'CLOSED' && (
+                  {detailTicket.status !== 'COMPLETED' && detailTicket.status !== 'CLOSED' && (
                     <Button
                       variant="primary"
                       size="sm"
@@ -1273,33 +1303,28 @@ export const TicketDispatchPage: React.FC = () => {
               )}
             </div>
 
-            {/* HÌNH ẢNH HIỆN TRƯỜNG ĐÍNH KÈM (AN TOÀN) */}
+            {/* HÌNH ẢNH / VIDEO HIỆN TRƯỜNG & NGHIỆM THU (SIGNED ACCESS URL) */}
             {isSafeMediaUrl(detailTicket.mediaUrl) && (
               <div>
                 <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem', marginBottom: '0.375rem' }}>
-                  Hình ảnh hiện trường sự cố:
+                  Tệp hiện trường sự cố do cư dân gửi:
                 </span>
-                <div
-                  style={{
-                    borderRadius: '0.5rem',
-                    overflow: 'hidden',
-                    border: '1px solid var(--border-color)',
-                    maxHeight: '280px',
-                    backgroundColor: '#000',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <img
-                    src={detailTicket.mediaUrl!}
-                    alt="Hiện trường sự cố"
-                    style={{ maxWidth: '100%', maxHeight: '280px', objectFit: 'contain' }}
-                    onError={(e) => {
-                      (e.target as HTMLElement).style.display = 'none';
-                    }}
-                  />
-                </div>
+                <SecureMediaViewer
+                  mediaUrl={detailTicket.mediaUrl!}
+                  alt={`Hiện trường sự cố #${detailTicket.id}`}
+                />
+              </div>
+            )}
+
+            {isSafeMediaUrl(detailTicket.completedMediaUrl) && (
+              <div>
+                <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem', marginBottom: '0.375rem' }}>
+                  Tệp nghiệm thu sau sửa chữa:
+                </span>
+                <SecureMediaViewer
+                  mediaUrl={detailTicket.completedMediaUrl!}
+                  alt={`Nghiệm thu sự cố #${detailTicket.id}`}
+                />
               </div>
             )}
 

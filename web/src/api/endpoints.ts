@@ -6,8 +6,10 @@ export const API_ENDPOINTS = {
   // 1. Phân hệ Auth & Quản lý User (Phụ trách: Đăng Hoàng)
   AUTH: {
     LOGIN: '/api/auth/login',
+    LOGOUT: '/api/auth/logout',
     CHANGE_PASSWORD: '/api/auth/change-password',
     ADMIN_USERS: '/api/admin/users',
+    ADMIN_USER_STATUS: (id: string | number) => `/api/admin/users/${id}/status`,
     RESIDENTS: '/api/apartments/residents',
     APPROVE_RESIDENT: (id: string | number) => `/api/apartments/residents/${id}/approve`,
     ASSIGN_ROOM: (id: string | number) => `/api/apartments/residents/${id}/room`,
@@ -47,11 +49,23 @@ export const API_ENDPOINTS = {
     LIST: '/api/feedback',
     MY_FEEDBACK: '/api/feedback/my-feedback',
     REPLY: (id: string | number) => `/api/feedback/${id}/reply`,
+    UPDATE_STATUS: (id: string | number) => `/api/feedback/${id}/status`,
   },
 
   // 5. Phân hệ Thông báo & Push Notification (Phụ trách: Đăng Hoàng)
   NOTIFICATIONS: {
     CREATE: '/api/notifications',
     LIST: '/api/notifications',
+  },
+
+  // 6. Phân hệ Tải lên & Truy cập Media Cloudinary có chữ ký
+  MEDIA: {
+    SIGNATURE: '/api/media/signature',
+    CONFIRM: '/api/media/confirm',
+    ACCESS: (publicId: string) =>
+      `/api/media/access/${publicId
+        .split('/')
+        .map((segment) => encodeURIComponent(segment))
+        .join('/')}`,
   },
 };

@@ -251,6 +251,50 @@ async function runAllTests() {
   }
 
   // -------------------------------------------------------------------------
+  // 4. KIỂM THỬ PHỤC HỒI P2003 KHI PHÁT SINH BẢN GHI CON CHƯA TRACK
+  // -------------------------------------------------------------------------
+  console.log('\n4. Kiểm thử Phục Hồi P2003 (Orphaned Child Cascade) khi Room/User còn phụ thuộc:');
+  {
+    const tracker = new ResourceTracker();
+    tracker.trackRoom(77);
+    let roomDeleted = false;
+    let orphanedInvoicesCleared = false;
+    let deleteAttempt = 0;
+
+    const mockPrismaP2003: any = {
+      payment: { delete: async () => {}, deleteMany: async () => ({ count: 0 }) },
+      invoice: {
+        delete: async () => {},
+        deleteMany: async ({ where }: any) => {
+          if (where?.roomId === 77) orphanedInvoicesCleared = true;
+          return { count: 1 };
+        },
+      },
+      mediaAsset: { delete: async () => {}, deleteMany: async () => ({ count: 0 }) },
+      ticket: { delete: async () => {}, deleteMany: async () => ({ count: 0 }) },
+      feedback: { delete: async () => {}, deleteMany: async () => ({ count: 0 }) },
+      notification: { delete: async () => {} },
+      user: { delete: async () => {}, deleteMany: async () => ({ count: 0 }) },
+      room: {
+        delete: async ({ where }: any) => {
+          deleteAttempt++;
+          if (deleteAttempt === 1 && !orphanedInvoicesCleared) {
+            const err: any = new Error('Foreign key constraint failed on Invoice_roomId_fkey');
+            err.code = 'P2003';
+            throw err;
+          }
+          if (where.id === 77) roomDeleted = true;
+          return { id: where.id };
+        },
+      },
+    };
+
+    const summary = await tracker.cleanup(mockPrismaP2003);
+    assert(orphanedInvoicesCleared, 'P2003 trên Room kích hoạt dọn dẹp Invoice thuộc roomId đó');
+    assert(roomDeleted && summary.cleanedRooms === 1 && summary.failed.length === 0, 'Room được xóa sạch sau khi dọn bản ghi con P2003');
+  }
+
+  // -------------------------------------------------------------------------
   // TỔNG KẾT
   // -------------------------------------------------------------------------
   console.log('\n======================================================');

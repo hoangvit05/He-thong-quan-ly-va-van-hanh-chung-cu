@@ -12,6 +12,8 @@ import { Router, Request, Response } from 'express';
 import { Role, RoomStatus } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireAuth, requireRoles } from '../../common/middleware/auth';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
+import { sensitiveActionRateLimiter } from '../../common/middleware/rate-limit';
 import { hashPassword } from '../../common/utils/security';
 import {
   validateAdminUsersQuery,
@@ -20,7 +22,7 @@ import {
   validateUserIdParam,
   validateAssignRoomInput,
 } from './users.validator';
-import { updateUserSocketRoom } from '../notifications/notifications.socket';
+import { disconnectUserSockets, updateUserSocketRoom } from '../notifications/notifications.socket';
 
 // =========================================================================
 // SERVICE FUNCTION CHUNG CHO THAO TÁC DUYỆT TÀI KHOẢN CƯ DÂN
@@ -274,7 +276,10 @@ export async function approveResidentHandler(req: Request, res: Response) {
       });
     }
 
-    console.error('[Users Controller Error - approveResidentHandler]:', error?.message || error);
+    console.error(
+      '[Users Controller Error - approveResidentHandler]:',
+      sanitizeForLog(String(error?.message || 'Unknown error'))
+    );
     return res.status(500).json({
       success: false,
       data: null,
@@ -401,6 +406,7 @@ export async function assignResidentRoomHandler(req: Request, res: Response) {
           role: true,
           roomId: true,
           isApproved: true,
+          isActive: true,
           createdAt: true,
           updatedAt: true,
           room: {
@@ -470,28 +476,27 @@ export async function assignResidentRoomHandler(req: Request, res: Response) {
       });
     }
 
-    // ĐỒNG BỘ REALTIME: Cập nhật Socket.IO room membership cho các socket đang kết nối của cư dân
-    // Giúp cư dân lập tức rời room cũ và gia nhập room mới mà không cần ngắt kết nối (Data Isolation)
+    // ĐỒNG BỘ REALTIME: Cập nhật Socket.IO room membership tuần tự (await) trước khi trả kết quả
     if (result.data.room?.roomNumber) {
-      updateUserSocketRoom(
-        userId,
-        result.oldRoomNumber,
-        result.data.room.roomNumber,
-        targetRoomId
-      )
-        .then((syncRes) => {
-          if (!syncRes.success) {
-            console.warn(
-              `[Users Controller - Socket Sync Warning]: User [${userId}] cập nhật room thất bại, đã kích hoạt disconnect fallback: ${syncRes.error}`
-            );
-          }
-        })
-        .catch((syncErr) => {
-          console.error(
-            `[Users Controller - Socket Sync Error]: User [${userId}] gặp lỗi khi đồng bộ socket room:`,
-            syncErr?.message || syncErr
+      try {
+        const syncRes = await updateUserSocketRoom(
+          userId,
+          result.oldRoomNumber,
+          result.data.room.roomNumber,
+          targetRoomId,
+          result.oldRoomId
+        );
+        if (!syncRes.success) {
+          console.warn(
+            `[Users Controller - Socket Sync Warning]: User [${userId}] cập nhật room thất bại, đã kích hoạt disconnect fallback: ${syncRes.error}`
           );
-        });
+        }
+      } catch (syncErr: any) {
+        console.error(
+          `[Users Controller - Socket Sync Error]: User [${userId}] gặp lỗi khi đồng bộ socket room:`,
+          sanitizeForLog(String(syncErr?.message || 'Unknown error'))
+        );
+      }
     }
 
     return res.status(200).json({
@@ -533,7 +538,10 @@ export async function assignResidentRoomHandler(req: Request, res: Response) {
       });
     }
 
-    console.error('[Users Controller Error - assignResidentRoomHandler]:', error?.message || error);
+    console.error(
+      '[Users Controller Error - assignResidentRoomHandler]:',
+      sanitizeForLog(String(error?.message || 'Unknown error'))
+    );
     return res.status(500).json({
       success: false,
       data: null,
@@ -614,6 +622,7 @@ adminUsersRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
           role: true,
           roomId: true,
           isApproved: true,
+          isActive: true,
           createdAt: true,
           room: {
             select: {
@@ -640,7 +649,10 @@ adminUsersRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
       },
     });
   } catch (error: any) {
-    console.error('[Admin Users Error - GET /]:', error?.message || error);
+    console.error(
+      '[Admin Users Error - GET /]:',
+      sanitizeForLog(String(error?.message || 'Unknown error'))
+    );
     return res.status(500).json({
       success: false,
       data: null,
@@ -653,7 +665,7 @@ adminUsersRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
  * POST /api/admin/users
  * Admin tạo tài khoản nhân viên BQL hoặc Thợ kỹ thuật mới
  */
-adminUsersRouter.post('/', requireRoles(Role.ADMIN), async (req: Request, res: Response) => {
+adminUsersRouter.post('/', requireRoles(Role.ADMIN), sensitiveActionRateLimiter, async (req: Request, res: Response) => {
   try {
     const validation = validateCreateStaffInput(req.body);
 
@@ -679,6 +691,7 @@ adminUsersRouter.post('/', requireRoles(Role.ADMIN), async (req: Request, res: R
         phone,
         email,
         isApproved: true, // Nhân viên nội bộ do Admin tạo được kích hoạt ngay
+        isActive: true,
         roomId: null,
       },
       select: {
@@ -689,6 +702,7 @@ adminUsersRouter.post('/', requireRoles(Role.ADMIN), async (req: Request, res: R
         phone: true,
         email: true,
         isApproved: true,
+        isActive: true,
         createdAt: true,
       },
     });
@@ -723,7 +737,10 @@ adminUsersRouter.post('/', requireRoles(Role.ADMIN), async (req: Request, res: R
       });
     }
 
-    console.error('[Admin Users Error - POST /]:', error?.message || error);
+    console.error(
+      '[Admin Users Error - POST /]:',
+      sanitizeForLog(String(error?.message || 'Unknown error'))
+    );
     return res.status(500).json({
       success: false,
       data: null,
@@ -737,6 +754,129 @@ adminUsersRouter.post('/', requireRoles(Role.ADMIN), async (req: Request, res: R
  * Compatibility Alias cho thao tác duyệt tài khoản cư dân
  */
 adminUsersRouter.put('/:id/approve', requireRoles(Role.ADMIN, Role.BQL), approveResidentHandler);
+
+/**
+ * PATCH /api/admin/users/:id/status
+ * Admin vô hiệu hóa hoặc kích hoạt lại tài khoản (thu hồi toàn bộ JWT & socket khi vô hiệu hóa)
+ */
+adminUsersRouter.patch(
+  '/:id/status',
+  requireRoles(Role.ADMIN),
+  sensitiveActionRateLimiter,
+  async (req: Request, res: Response) => {
+    try {
+      const paramValidation = validateUserIdParam(req.params.id);
+      if (!paramValidation.isValid || !paramValidation.userId) {
+        return res.status(400).json({
+          success: false,
+          data: null,
+          message: paramValidation.error || 'Mã định danh người dùng không hợp lệ.',
+        });
+      }
+
+      if (!req.body || typeof req.body !== 'object' || typeof req.body.isActive !== 'boolean') {
+        return res.status(400).json({
+          success: false,
+          data: null,
+          message: 'Trường isActive phải là giá trị boolean (true hoặc false).',
+        });
+      }
+
+      const targetUserId = paramValidation.userId;
+      const targetIsActive = req.body.isActive;
+      const actingAdminId = req.user!.id;
+
+      if (!targetIsActive && targetUserId === actingAdminId) {
+        return res.status(400).json({
+          success: false,
+          data: null,
+          message: 'Quản trị viên không thể tự vô hiệu hóa chính tài khoản đang đăng nhập.',
+        });
+      }
+
+      const updatedUser = await prisma.$transaction(async (tx) => {
+        const existing = await tx.user.findUnique({
+          where: { id: targetUserId },
+          select: { id: true, role: true, isActive: true },
+        });
+
+        if (!existing) {
+          return null;
+        }
+
+        if (!targetIsActive && existing.role === Role.ADMIN && existing.isActive !== false) {
+          const remainingActiveAdmins = await tx.user.count({
+            where: {
+              role: Role.ADMIN,
+              isActive: true,
+              id: { not: targetUserId },
+            },
+          });
+          if (remainingActiveAdmins === 0) {
+            throw new Error('LAST_ACTIVE_ADMIN: Không thể vô hiệu hóa tài khoản Quản trị viên hoạt động cuối cùng.');
+          }
+        }
+
+        return tx.user.update({
+          where: { id: targetUserId },
+          data: {
+            isActive: targetIsActive,
+            ...(targetIsActive ? {} : { tokenVersion: { increment: 1 } }),
+          },
+          select: {
+            id: true,
+            username: true,
+            fullName: true,
+            role: true,
+            phone: true,
+            email: true,
+            roomId: true,
+            isApproved: true,
+            isActive: true,
+            updatedAt: true,
+          },
+        });
+      });
+
+      if (!updatedUser) {
+        return res.status(404).json({
+          success: false,
+          data: null,
+          message: 'Không tìm thấy tài khoản người dùng trên hệ thống.',
+        });
+      }
+
+      if (!targetIsActive) {
+        await disconnectUserSockets(targetUserId, 'ACCOUNT_DEACTIVATED');
+      }
+
+      return res.status(200).json({
+        success: true,
+        data: updatedUser,
+        message: targetIsActive
+          ? 'Kích hoạt lại tài khoản thành công.'
+          : 'Vô hiệu hóa tài khoản thành công và đã thu hồi toàn bộ phiên đăng nhập.',
+      });
+    } catch (error: any) {
+      if (error?.message?.startsWith('LAST_ACTIVE_ADMIN:')) {
+        return res.status(400).json({
+          success: false,
+          data: null,
+          message: error.message.split(': ')[1],
+        });
+      }
+      console.error(
+        '[Admin Users Error - PATCH /:id/status]:',
+        sanitizeForLog(String(error?.message || 'Unknown error'))
+      );
+      return res.status(500).json({
+        success: false,
+        data: null,
+        message: 'Lỗi máy chủ khi cập nhật trạng thái hoạt động tài khoản.',
+      });
+    }
+  }
+);
 
 // =========================================================================
 // ROUTER 2: RESIDENTS ROUTER (/api/apartments/residents)
@@ -818,6 +958,7 @@ residentsRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request
           role: true,
           roomId: true,
           isApproved: true,
+          isActive: true,
           createdAt: true,
           room: {
             select: {
@@ -845,7 +986,10 @@ residentsRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request
       },
     });
   } catch (error: any) {
-    console.error('[Residents Router Error - GET /]:', error?.message || error);
+    console.error(
+      '[Residents Router Error - GET /]:',
+      sanitizeForLog(String(error?.message || 'Unknown error'))
+    );
     return res.status(500).json({
       success: false,
       data: null,

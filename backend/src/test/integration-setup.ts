@@ -164,7 +164,17 @@ export class ResourceTracker {
         await prisma.ticket.delete({ where: { id } });
         cleanedTickets++;
       } catch (err: any) {
-        if (err.code !== 'P2025') {
+        if (err.code === 'P2003' && typeof prisma.mediaAsset?.deleteMany === 'function') {
+          try {
+            await prisma.mediaAsset.deleteMany({ where: { ticketId: id } });
+            await prisma.ticket.delete({ where: { id } });
+            cleanedTickets++;
+          } catch (retryErr: any) {
+            if (retryErr.code !== 'P2025') {
+              failed.push({ type: 'Ticket', id, error: retryErr.message });
+            }
+          }
+        } else if (err.code !== 'P2025') {
           failed.push({ type: 'Ticket', id, error: err.message });
         }
       }
@@ -194,13 +204,48 @@ export class ResourceTracker {
       }
     }
 
+    // 5.5 Xóa IdempotencyRecord gắn với các User đã tạo
+    if (this.userIds.length > 0 && typeof prisma.idempotencyRecord?.deleteMany === 'function') {
+      try {
+        await prisma.idempotencyRecord.deleteMany({
+          where: { userId: { in: this.userIds } },
+        });
+      } catch (err: any) {
+        failed.push({ type: 'IdempotencyRecord', id: 'batch', error: err.message });
+      }
+    }
+
     // 6. Xóa Users
     for (const id of [...this.userIds].reverse()) {
       try {
         await prisma.user.delete({ where: { id } });
         cleanedUsers++;
       } catch (err: any) {
-        if (err.code !== 'P2025') {
+        if (err.code === 'P2003') {
+          try {
+            if (typeof prisma.idempotencyRecord?.deleteMany === 'function') {
+              await prisma.idempotencyRecord.deleteMany({ where: { userId: id } });
+            }
+            if (typeof prisma.mediaAsset?.deleteMany === 'function') {
+              await prisma.mediaAsset.deleteMany({ where: { OR: [{ uploaderId: id }, { ticket: { residentId: id } }] } });
+            }
+            if (typeof prisma.ticket?.deleteMany === 'function') {
+              await prisma.ticket.deleteMany({ where: { residentId: id } });
+            }
+            if (typeof prisma.feedback?.deleteMany === 'function') {
+              await prisma.feedback.deleteMany({ where: { residentId: id } });
+            }
+            if (typeof prisma.notification?.deleteMany === 'function') {
+              await prisma.notification.deleteMany({ where: { authorId: id } });
+            }
+            await prisma.user.delete({ where: { id } });
+            cleanedUsers++;
+          } catch (retryErr: any) {
+            if (retryErr.code !== 'P2025') {
+              failed.push({ type: 'User', id, error: retryErr.message });
+            }
+          }
+        } else if (err.code !== 'P2025') {
           failed.push({ type: 'User', id, error: err.message });
         }
       }
@@ -212,7 +257,34 @@ export class ResourceTracker {
         await prisma.room.delete({ where: { id } });
         cleanedRooms++;
       } catch (err: any) {
-        if (err.code !== 'P2025') {
+        if (err.code === 'P2003') {
+          try {
+            if (typeof prisma.payment?.deleteMany === 'function') {
+              await prisma.payment.deleteMany({ where: { invoice: { roomId: id } } });
+            }
+            if (typeof prisma.invoice?.deleteMany === 'function') {
+              await prisma.invoice.deleteMany({ where: { roomId: id } });
+            }
+            if (typeof prisma.mediaAsset?.deleteMany === 'function') {
+              await prisma.mediaAsset.deleteMany({ where: { ticket: { roomId: id } } });
+            }
+            if (typeof prisma.ticket?.deleteMany === 'function') {
+              await prisma.ticket.deleteMany({ where: { roomId: id } });
+            }
+            if (typeof prisma.feedback?.deleteMany === 'function') {
+              await prisma.feedback.deleteMany({ where: { roomId: id } });
+            }
+            if (typeof prisma.user?.deleteMany === 'function') {
+              await prisma.user.deleteMany({ where: { roomId: id } });
+            }
+            await prisma.room.delete({ where: { id } });
+            cleanedRooms++;
+          } catch (retryErr: any) {
+            if (retryErr.code !== 'P2025') {
+              failed.push({ type: 'Room', id, error: retryErr.message });
+            }
+          }
+        } else if (err.code !== 'P2025') {
           failed.push({ type: 'Room', id, error: err.message });
         }
       }
@@ -275,9 +347,10 @@ export async function runSafetyGuard(): Promise<any> {
   }
 
   // 3. Rà soát nghiêm ngặt từng thành phần kết nối (Không in mật khẩu ra log)
+  const expectedPort = (process.env.POSTGRES_PORT || '5432').trim();
   const isProtocolValid = parsed.protocol === 'postgresql:' || parsed.protocol === 'postgres:';
   const isHostValid = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
-  const isPortValid = parsed.port === '5432';
+  const isPortValid = parsed.port === expectedPort;
   const isDatabaseValid = parsed.pathname === '/apartment_test';
   const isUserValid = parsed.username === 'test_app_user';
 
@@ -292,7 +365,7 @@ export async function runSafetyGuard(): Promise<any> {
     console.error('❌ [SAFETY GUARD FAILED]: Cấu hình kết nối KHÔNG khớp với PostgreSQL test container được phê duyệt!');
     console.error(`   - Protocol hợp lệ: ${isProtocolValid}`);
     console.error(`   - Hostname hợp lệ (127.0.0.1/localhost): ${isHostValid} [${parsed.hostname}]`);
-    console.error(`   - Port hợp lệ (5432): ${isPortValid} [${parsed.port}]`);
+    console.error(`   - Port hợp lệ (${expectedPort}): ${isPortValid} [${parsed.port}]`);
     console.error(`   - Database hợp lệ (/apartment_test): ${isDatabaseValid} [${parsed.pathname}]`);
     console.error(`   - Username hợp lệ (test_app_user - Least Privilege): ${isUserValid} [${parsed.username}]`);
     console.error(`   - Schema hợp lệ (duy nhất schema=public, không có tham số lạ): ${isSchemaValid} [params: ${searchKeys.join(',')}]`);

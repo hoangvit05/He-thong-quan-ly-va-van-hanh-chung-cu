@@ -130,6 +130,20 @@ export const FeedbackManagementPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  // Đóng modal bằng phím Escape (WCAG Keyboard Navigation)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (replyingFeedback && !replySubmitting) {
+        setReplyingFeedback(null);
+      } else if (viewingFeedback) {
+        setViewingFeedback(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [replyingFeedback, replySubmitting, viewingFeedback]);
+
   // Debounce tìm kiếm 350ms
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -320,7 +334,7 @@ export const FeedbackManagementPage: React.FC = () => {
     setStatusUpdatingId(feedback.id);
 
     try {
-      await axiosClient.patch(`/api/feedback/${feedback.id}/status`, {
+      await axiosClient.patch(API_ENDPOINTS.FEEDBACK.UPDATE_STATUS(feedback.id), {
         isResolved: nextStatus,
       });
 
@@ -958,7 +972,7 @@ export const FeedbackManagementPage: React.FC = () => {
       </section>
 
       {/* 4. MAIN LIST */}
-      <main>
+      <div className="feedback-list-container">
         {loading ? (
           <div className="state-empty-box">
             <div style={{ fontSize: '2rem' }}>⏳</div>
@@ -1125,7 +1139,7 @@ export const FeedbackManagementPage: React.FC = () => {
             </div>
           </nav>
         )}
-      </main>
+      </div>
 
       {/* ========================================================================= */}
       {/* MODAL 1: SOẠN & GỬI CÂU TRẢ LỜI PHẢN HỒI (POST /reply)                   */}

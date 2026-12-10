@@ -218,7 +218,7 @@ runTest('3.6 Hóa đơn UNPAID tuyệt đối không có bất kỳ Payment nào
 });
 
 runTest('3.7 Kiểm tra định dạng Decimal scale tối đa 2 chữ số và không vượt Decimal(12,2)', () => {
-  const maxDecimalLimit = new Prisma.Decimal('999999999.99');
+  const maxDecimalLimit = new Prisma.Decimal('9999999999.99');
 
   for (const inv of invoices) {
     assert.ok(inv.totalAmount.lessThanOrEqualTo(maxDecimalLimit), `totalAmount vượt quá Decimal(12,2)`);
@@ -336,6 +336,50 @@ runTest('5.4 Hóa đơn có totalAmount <= 0 khi sinh Payment phải ném lỗi'
       generatePayments([invalidInvoice]);
     },
     /có totalAmount không hợp lệ/
+  );
+});
+
+runTest('5.5 Giá trị trên ngưỡng cũ 999,999,999.99 nhưng trong giới hạn DECIMAL(12,2) không bị từ chối', () => {
+  const highAreaRooms: GeneratedRoom[] = [
+    {
+      id: 1,
+      roomNumber: '901',
+      floor: 9,
+      area: 100000, // 100,000 * 12,000 = 1,200,000,000.00 (> 999,999,999.99, <= 9,999,999,999.99)
+      status: 'OCCUPIED',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  ];
+  const res = generateInvoicesAndPayments(highAreaRooms, { count: 1, months: ['2026-10'], seed: 20261111 });
+  assert.strictEqual(res.invoices.length, 1);
+  assert.ok(
+    res.invoices[0].totalAmount.greaterThan(new Prisma.Decimal('999999999.99')),
+    'totalAmount phải lớn hơn ngưỡng sai cũ 999,999,999.99'
+  );
+  assert.ok(
+    res.invoices[0].totalAmount.lessThanOrEqualTo(new Prisma.Decimal('9999999999.99')),
+    'totalAmount phải nằm trong giới hạn DECIMAL(12,2) 9,999,999,999.99'
+  );
+});
+
+runTest('5.6 Giá trị vượt quá giới hạn thực DECIMAL(12,2) (9,999,999,999.99) bị từ chối', () => {
+  const overflowRooms: GeneratedRoom[] = [
+    {
+      id: 1,
+      roomNumber: '902',
+      floor: 9,
+      area: 833334, // 833,334 * 12,000 = 10,000,008,000.00 > 9,999,999,999.99
+      status: 'OCCUPIED',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  ];
+  assert.throws(
+    () => {
+      generateInvoicesAndPayments(overflowRooms, { count: 1, months: ['2026-10'], seed: 20261111 });
+    },
+    /vượt quá giới hạn Decimal\(12,2\)/
   );
 });
 

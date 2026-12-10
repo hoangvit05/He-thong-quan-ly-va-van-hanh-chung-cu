@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import { Role, TicketStatus } from '@prisma/client';
 import prisma from '../../database/prisma';
+import { getJwtSecret } from '../../common/middleware/auth';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
 import {
   requireCloudinaryConfig,
   getCloudinaryConfig,
@@ -10,7 +12,12 @@ import {
   DELIVERY_TYPE_BY_PURPOSE,
   MEDIA_LIMITS,
 } from './media.config';
-import { SignatureRequestInput, ConfirmRequestInput, extractPublicIdFromCloudinaryUrl } from './media.validator';
+import {
+  SignatureRequestInput,
+  ConfirmRequestInput,
+  extractPublicIdFromCloudinaryUrl,
+  isValidCloudinaryUrl,
+} from './media.validator';
 
 export interface UploadIntentPayload {
   userId: number;
@@ -52,15 +59,22 @@ export interface ConfirmedAssetData {
   bytes: number;
   purpose: MediaPurpose;
   ticketId?: number;
+  uploaderId?: number;
   width?: number;
   height?: number;
   duration?: number;
   confirmedAt: string;
 }
 
-// Bộ lưu trữ tài sản đã được xác nhận kiểm duyệt (In-memory Verified Store)
+// Bộ lưu trữ tài sản tạm thời chỉ dùng làm cache / unit test fallback khi được bật tường minh
 export const confirmedAssetsStore = new Map<string, ConfirmedAssetData>();
 
+export function isInMemoryMediaFallbackAllowed(): boolean {
+  return (
+    process.env.NODE_ENV === 'test' &&
+    process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK === 'true'
+  );
+}
 
 /**
  * Lấy khóa bí mật dùng để ký và xác minh Intent Token nội bộ máy chủ
@@ -70,7 +84,7 @@ function getIntentSigningSecret(): string {
   if (cloudConfig?.apiSecret) {
     return cloudConfig.apiSecret;
   }
-  return process.env.JWT_SECRET || 'apartment-internal-media-intent-secret';
+  return getJwtSecret();
 }
 
 /**
@@ -113,11 +127,136 @@ export function verifyIntentToken(token: string): UploadIntentPayload {
   }
 
   const now = Math.floor(Date.now() / 1000);
-  if (payload.exp && payload.exp < now) {
+  if (typeof payload.exp !== 'number' || payload.exp < now) {
     throw new Error('EXPIRED_INTENT_TOKEN: Phiên cấp phép tải lên đã hết hạn (quá 15 phút). Vui lòng yêu cầu cấp chữ ký mới.');
   }
 
   return payload;
+}
+
+/**
+ * Kiểm tra quyền hạn hiện tại theo Purpose, vai trò principal và trạng thái Ticket trong CSDL.
+ * Dùng chung cho cả createUploadSignature và confirmUploadedAsset để mọi thay đổi quyền sau
+ * thời điểm ký intent có hiệu lực ngay tại bước confirm.
+ */
+async function validateMediaPermission(
+  currentUser: { id: number; role: Role; roomId?: number | null },
+  params: { purpose: MediaPurpose; ticketId?: number },
+  options?: { revalidatingConfirm?: boolean }
+): Promise<void> {
+  const { purpose, ticketId } = params;
+
+  // 1. Kiểm tra quyền hạn theo Purpose (RBAC Whitelist dựa trên vai trò hiện tại của principal)
+  const allowedRoles = PURPOSE_ROLE_PERMISSIONS[purpose];
+  if (!allowedRoles || !allowedRoles.includes(currentUser.role)) {
+    throw new Error(
+      `FORBIDDEN_PURPOSE: Vai trò [${currentUser.role}] không có quyền ${
+        options?.revalidatingConfirm ? 'xác nhận' : 'yêu cầu'
+      } tải lên cho mục đích [${purpose}]. Các vai trò được phép: [${(allowedRoles || []).join(', ')}].`
+    );
+  }
+
+  // 2. Kiểm tra ràng buộc nghiệp vụ khi gắn với Ticket cụ thể
+  if (ticketId) {
+    let ticket: {
+      id: number;
+      residentId: number;
+      roomId: number | null;
+      technicianId: number | null;
+      status: TicketStatus;
+    } | null;
+
+    try {
+      ticket = await prisma.ticket.findUnique({
+        where: { id: ticketId },
+        select: {
+          id: true,
+          residentId: true,
+          roomId: true,
+          technicianId: true,
+          status: true,
+        },
+      });
+    } catch (dbErr: any) {
+      console.error(
+        '[Media Permission DB Verification Error]:',
+        sanitizeForLog(String(dbErr?.message || 'Database verification failed'))
+      );
+      throw new Error(
+        'MEDIA_PERMISSION_DB_ERROR: Không thể xác minh quyền truy cập phiếu sự cố với cơ sở dữ liệu.'
+      );
+    }
+
+    if (!ticket) {
+      throw new Error(`NOT_FOUND_TICKET: Không tìm thấy phiếu sự cố #${ticketId} trong hệ thống.`);
+    }
+
+    if (purpose === 'tickets') {
+      if (currentUser.role === Role.RESIDENT) {
+        // Cư dân chỉ được tải/xác nhận ảnh cho phiếu của chính mình hoặc cùng căn hộ hiện tại
+        const isCreator = ticket.residentId === currentUser.id;
+        const isSameRoom = !!(
+          ticket.roomId &&
+          currentUser.roomId &&
+          ticket.roomId === currentUser.roomId
+        );
+        const roomStillValid =
+          ticket.roomId === null
+            ? isCreator
+            : isSameRoom || (isCreator && currentUser.roomId === undefined);
+
+        if ((!isCreator && !isSameRoom) || !roomStillValid) {
+          throw new Error(
+            'FORBIDDEN_TICKET_ACCESS: Bạn không có quyền tải ảnh sự cố cho phiếu của căn hộ khác.'
+          );
+        }
+
+        if (ticket.status === TicketStatus.CLOSED) {
+          throw new Error(
+            `INVALID_TICKET_STATUS: Không thể tải hoặc xác nhận ảnh sự cố cho phiếu đã đóng (${ticket.status}).`
+          );
+        }
+      } else if (currentUser.role === Role.TECHNICIAN) {
+        throw new Error(
+          'FORBIDDEN_TECH_PURPOSE: Thợ kỹ thuật không được tải ảnh báo hỏng sự cố. Vui lòng sử dụng mục đích materials.'
+        );
+      } else if (ticket.status === TicketStatus.CLOSED) {
+        throw new Error(
+          `INVALID_TICKET_STATUS: Không thể tải hoặc xác nhận ảnh sự cố cho phiếu đã đóng (${ticket.status}).`
+        );
+      }
+    } else if (purpose === 'materials') {
+      if (currentUser.role === Role.TECHNICIAN) {
+        // Thợ kỹ thuật bắt buộc phải là người được phân công phụ trách phiếu này hiện tại
+        if (ticket.technicianId !== currentUser.id) {
+          throw new Error(
+            'FORBIDDEN_TECH_TICKET: Bạn không được chỉ định phụ trách phiếu sự cố này nên không thể tải ảnh vật tư/nghiệm thu.'
+          );
+        }
+        // Phiếu phải đang sửa hoặc vừa sửa xong
+        if (ticket.status !== TicketStatus.IN_PROGRESS && ticket.status !== TicketStatus.COMPLETED) {
+          throw new Error(
+            `INVALID_TICKET_STATUS: Chỉ có thể tải ảnh vật tư/nghiệm thu khi phiếu đang ở trạng thái [IN_PROGRESS] hoặc [COMPLETED] (Hiện tại: ${ticket.status}).`
+          );
+        }
+      } else if (currentUser.role === Role.RESIDENT) {
+        throw new Error(
+          'FORBIDDEN_RESIDENT_MATERIALS: Cư dân không có quyền tải ảnh kê khai vật tư kỹ thuật.'
+        );
+      } else if (ticket.status === TicketStatus.CLOSED) {
+        throw new Error(
+          `INVALID_TICKET_STATUS: Không thể tải ảnh vật tư/nghiệm thu cho phiếu đã đóng (${ticket.status}).`
+        );
+      }
+    }
+  } else {
+    // Nếu purpose là materials mà không có ticketId thì từ chối vì vật tư bắt buộc phải gắn với phiếu
+    if (purpose === 'materials') {
+      throw new Error(
+        'MISSING_TICKET_ID: Ảnh vật tư kỹ thuật (materials) bắt buộc phải chỉ định mã phiếu sự cố (ticketId).'
+      );
+    }
+  }
 }
 
 /**
@@ -129,64 +268,8 @@ export async function createUploadSignature(
 ): Promise<SignatureResponseData> {
   const { purpose, resourceType, ticketId } = input;
 
-  // 1. Kiểm tra quyền hạn theo Purpose (RBAC Whitelist)
-  const allowedRoles = PURPOSE_ROLE_PERMISSIONS[purpose];
-  if (!allowedRoles || !allowedRoles.includes(currentUser.role)) {
-    throw new Error(
-      `FORBIDDEN_PURPOSE: Vai trò [${currentUser.role}] không có quyền yêu cầu tải lên cho mục đích [${purpose}]. Các vai trò được phép: [${allowedRoles.join(', ')}].`
-    );
-  }
-
-  // 2. Kiểm tra ràng buộc nghiệp vụ khi gắn với Ticket cụ thể
-  if (ticketId) {
-    const ticket = await prisma.ticket.findUnique({
-      where: { id: ticketId },
-      select: {
-        id: true,
-        residentId: true,
-        roomId: true,
-        technicianId: true,
-        status: true,
-      },
-    });
-
-    if (!ticket) {
-      throw new Error(`NOT_FOUND_TICKET: Không tìm thấy phiếu sự cố #${ticketId} trong hệ thống.`);
-    }
-
-    if (purpose === 'tickets') {
-      if (currentUser.role === Role.RESIDENT) {
-        // Cư dân chỉ được tải ảnh cho phiếu của chính mình hoặc cùng căn hộ
-        const isOwner = ticket.residentId === currentUser.id;
-        const isRoomResident = !!(ticket.roomId && currentUser.roomId && ticket.roomId === currentUser.roomId);
-        if (!isOwner && !isRoomResident) {
-          throw new Error('FORBIDDEN_TICKET_ACCESS: Bạn không có quyền tải ảnh sự cố cho phiếu của căn hộ khác.');
-        }
-      } else if (currentUser.role === Role.TECHNICIAN) {
-        throw new Error('FORBIDDEN_TECH_PURPOSE: Thợ kỹ thuật không được tải ảnh báo hỏng sự cố. Vui lòng sử dụng mục đích materials.');
-      }
-    } else if (purpose === 'materials') {
-      if (currentUser.role === Role.TECHNICIAN) {
-        // Thợ kỹ thuật bắt buộc phải là người được phân công phụ trách phiếu này
-        if (ticket.technicianId !== currentUser.id) {
-          throw new Error('FORBIDDEN_TECH_TICKET: Bạn không được chỉ định phụ trách phiếu sự cố này nên không thể tải ảnh vật tư/nghiệm thu.');
-        }
-        // Phiếu phải đang sửa hoặc vừa sửa xong
-        if (ticket.status !== TicketStatus.IN_PROGRESS && ticket.status !== TicketStatus.COMPLETED) {
-          throw new Error(
-            `INVALID_TICKET_STATUS: Chỉ có thể tải ảnh vật tư/nghiệm thu khi phiếu đang ở trạng thái [IN_PROGRESS] hoặc [COMPLETED] (Hiện tại: ${ticket.status}).`
-          );
-        }
-      } else if (currentUser.role === Role.RESIDENT) {
-        throw new Error('FORBIDDEN_RESIDENT_MATERIALS: Cư dân không có quyền tải ảnh kê khai vật tư kỹ thuật.');
-      }
-    }
-  } else {
-    // Nếu purpose là materials mà không có ticketId thì từ chối vì vật tư bắt buộc phải gắn với phiếu
-    if (purpose === 'materials') {
-      throw new Error('MISSING_TICKET_ID: Ảnh vật tư kỹ thuật (materials) bắt buộc phải chỉ định mã phiếu sự cố (ticketId).');
-    }
-  }
+  // 1-2. Kiểm tra quyền hạn RBAC theo purpose & Ticket từ CSDL
+  await validateMediaPermission(currentUser, { purpose, ticketId });
 
   // 3. Chuẩn bị cấu hình Cloudinary (Yêu cầu biến môi trường khi chạy thực tế)
   const config = requireCloudinaryConfig();
@@ -267,7 +350,7 @@ export async function createUploadSignature(
  * 2. XÁC NHẬN VÀ KIỂM DUYỆT TÀI SẢN ĐÃ TẢI LÊN (CONFIRM UPLOADED ASSET)
  */
 export async function confirmUploadedAsset(
-  currentUser: { id: number; role: Role },
+  currentUser: { id: number; role: Role; roomId?: number | null },
   input: ConfirmRequestInput
 ): Promise<ConfirmedAssetData> {
   const { publicId, intentToken, resourceType } = input;
@@ -279,7 +362,12 @@ export async function confirmUploadedAsset(
     throw new Error('FORBIDDEN_OWNERSHIP: Bạn không có quyền xác nhận tài sản do người dùng khác yêu cầu tải lên.');
   }
 
-  if (intent.publicId !== publicId) {
+  const expectedFullPublicId =
+    intent.folder && !intent.publicId.startsWith(`${intent.folder}/`)
+      ? `${intent.folder}/${intent.publicId}`
+      : intent.publicId;
+
+  if (publicId !== intent.publicId && publicId !== expectedFullPublicId) {
     throw new Error('MISMATCHED_PUBLIC_ID: publicId được yêu cầu xác nhận không khớp với thông tin cấp phép của Intent Token.');
   }
 
@@ -287,30 +375,38 @@ export async function confirmUploadedAsset(
     throw new Error('MISMATCHED_RESOURCE_TYPE: resourceType không khớp với thông tin đã đăng ký trong phiên tải lên.');
   }
 
+  // 1B. Revalidate quyền hạn hiện tại đối với purpose và Ticket từ principal + CSDL
+  // Mọi thay đổi về role, gán thợ, đổi phòng hoặc trạng thái phiếu sau thời điểm ký intent phải có hiệu lực ngay
+  await validateMediaPermission(
+    currentUser,
+    { purpose: intent.purpose, ticketId: intent.ticketId },
+    { revalidatingConfirm: true }
+  );
+
   // 2. Khởi tạo Cloudinary Client để truy vấn Admin API
   const cloudinary = initCloudinaryClient();
 
-  // 3. Truy vấn trực tiếp Cloudinary Admin API để lấy thông tin kích thước và định dạng thực tế
-  const deliveryType = intent.deliveryType || 'upload';
+  // 3. Truy vấn trực tiếp Cloudinary Admin API theo đúng deliveryType đã ký (FAIL-CLOSED: không hạ cấp authenticated xuống upload)
+  const verifiedDeliveryType = intent.deliveryType || 'upload';
   let resource: any;
   try {
     resource = await cloudinary.api.resource(publicId, {
       resource_type: resourceType,
-      type: deliveryType,
+      type: verifiedDeliveryType,
     });
   } catch (apiError: any) {
-    // Fallback thử type 'upload' nếu môi trường chưa bật strict authenticated
-    try {
-      resource = await cloudinary.api.resource(publicId, {
-        resource_type: resourceType,
-        type: 'upload',
-      });
-    } catch {
-      if (apiError?.error?.http_code === 404 || apiError?.http_code === 404 || apiError?.message?.includes('not found')) {
-        throw new Error('ASSET_NOT_FOUND: Tệp chưa được tải lên máy chủ Cloudinary hoặc publicId không tồn tại.');
-      }
-      throw new Error(`CLOUDINARY_API_ERROR: Lỗi khi truy vấn thông tin tệp từ Cloudinary: ${apiError.message || 'Lỗi kết nối máy chủ Cloudinary'}`);
+    if (
+      apiError?.error?.http_code === 404 ||
+      apiError?.http_code === 404 ||
+      apiError?.message?.includes('not found')
+    ) {
+      throw new Error(
+        'ASSET_NOT_FOUND: Tệp chưa được tải lên máy chủ Cloudinary đúng chế độ bảo mật hoặc publicId không tồn tại.'
+      );
     }
+    throw new Error(
+      `CLOUDINARY_API_ERROR: Lỗi khi truy vấn thông tin tệp từ Cloudinary: ${apiError.message || 'Lỗi kết nối máy chủ Cloudinary'}`
+    );
   }
 
   if (!resource) {
@@ -322,11 +418,11 @@ export async function confirmUploadedAsset(
 
   // 4. Kiểm tra giới hạn dung lượng thực tế
   if (actualBytes > intent.maxBytes) {
-    // Thu hồi / Xóa ngay lập tức tài sản vi phạm để giải phóng dung lượng và chống lạm dụng
+    // Thu hồi / Xóa ngay lập tức tài sản vi phạm theo đúng verifiedDeliveryType
     try {
-      await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, type: deliveryType });
+      await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, type: verifiedDeliveryType });
     } catch (cleanupErr: any) {
-      console.error(`[Cloudinary Cleanup Warning] Không thể xóa tài sản vượt dung lượng (${publicId}):`, cleanupErr.message);
+      console.error(`[Cloudinary Cleanup Warning] Không thể xóa tài sản vượt dung lượng (${publicId}):`, sanitizeForLog(String(cleanupErr?.message || '')));
     }
 
     const actualMb = (actualBytes / (1024 * 1024)).toFixed(2);
@@ -336,42 +432,63 @@ export async function confirmUploadedAsset(
 
   // 5. Kiểm tra định dạng thực tế từ Cloudinary
   if (!intent.allowedFormats.includes(actualFormat)) {
-    // Thu hồi tệp sai định dạng
+    // Thu hồi tệp sai định dạng theo đúng verifiedDeliveryType
     try {
-      await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, type: deliveryType });
+      await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, type: verifiedDeliveryType });
     } catch (cleanupErr: any) {
-      console.error(`[Cloudinary Cleanup Warning] Không thể xóa tài sản sai định dạng (${publicId}):`, cleanupErr.message);
+      console.error(`[Cloudinary Cleanup Warning] Không thể xóa tài sản sai định dạng (${publicId}):`, sanitizeForLog(String(cleanupErr?.message || '')));
     }
     throw new Error(
       `INVALID_FORMAT: Định dạng tệp thực tế (.${actualFormat}) không nằm trong danh sách cho phép: [${intent.allowedFormats.join(', ')}]. Tệp đã bị hủy bỏ.`
     );
   }
 
-  // 6. Ghi nhận tài sản đã được xác nhận kiểm duyệt vào Verified Store & Database PostgreSQL
+  // 6. Lưu bền vững vào PostgreSQL (MediaAsset) TRƯỚC khi ghi nhận cache (fail-closed)
+  const persistedPublicId = resource.public_id || publicId;
   const confirmedData: ConfirmedAssetData = {
-    publicId: resource.public_id,
+    publicId: persistedPublicId,
     secureUrl: resource.secure_url,
     resourceType,
     format: actualFormat,
     bytes: actualBytes,
     purpose: intent.purpose,
     ticketId: intent.ticketId,
+    uploaderId: currentUser.id,
     width: resource.width,
     height: resource.height,
     duration: resource.duration,
     confirmedAt: new Date().toISOString(),
   };
 
-  confirmedAssetsStore.set(resource.public_id, confirmedData);
-
-  // Ghi nhận bền vững vào bảng MediaAsset trên PostgreSQL (vượt qua mọi lần restart Node.js)
+  let persistedOk = false;
   try {
+    const existingAsset = await prisma.mediaAsset.findUnique({
+      where: { publicId: persistedPublicId },
+      select: { id: true, uploaderId: true, ticketId: true },
+    });
+
+    if (existingAsset) {
+      if (existingAsset.uploaderId !== currentUser.id) {
+        throw new Error(
+          'FORBIDDEN_OWNERSHIP: Tài sản này đã được xác nhận bởi người dùng khác.'
+        );
+      }
+      if (
+        existingAsset.ticketId &&
+        (!intent.ticketId || existingAsset.ticketId !== intent.ticketId)
+      ) {
+        throw new Error(
+          'FORBIDDEN_TICKET_CONFLICT: Tài sản này đã được liên kết với một phiếu sự cố khác.'
+        );
+      }
+    }
+
     await prisma.mediaAsset.upsert({
-      where: { publicId: resource.public_id },
+      where: { publicId: persistedPublicId },
       update: {
         url: resource.secure_url,
         resourceType,
-        deliveryType,
+        deliveryType: verifiedDeliveryType,
         purpose: intent.purpose,
         bytes: actualBytes,
         format: actualFormat,
@@ -379,15 +496,15 @@ export async function confirmUploadedAsset(
         height: resource.height || null,
         duration: resource.duration ? Number(resource.duration) : null,
         uploaderId: currentUser.id,
-        ticketId: intent.ticketId || null,
+        ...(intent.ticketId ? { ticketId: intent.ticketId } : {}),
         isConfirmed: true,
         confirmedAt: new Date(),
       },
       create: {
-        publicId: resource.public_id,
+        publicId: persistedPublicId,
         url: resource.secure_url,
         resourceType,
-        deliveryType,
+        deliveryType: verifiedDeliveryType,
         purpose: intent.purpose,
         bytes: actualBytes,
         format: actualFormat,
@@ -400,9 +517,23 @@ export async function confirmUploadedAsset(
         confirmedAt: new Date(),
       },
     });
+    persistedOk = true;
   } catch (dbErr: any) {
-    // Trong môi trường Unit test thuần không có DB connection, fallback in-memory store
-    console.warn('[MediaAsset DB Persistence Warning]:', dbErr.message);
+    const msg = String(dbErr?.message || '');
+    if (msg.startsWith('FORBIDDEN_')) {
+      throw dbErr;
+    }
+    console.error('[MediaAsset DB Persistence Error]:', sanitizeForLog(msg));
+    if (!isInMemoryMediaFallbackAllowed()) {
+      throw new Error(
+        'MEDIA_PERSISTENCE_FAILED: Không thể lưu thông tin tài sản vào cơ sở dữ liệu.'
+      );
+    }
+  }
+
+  // Production KHÔNG lưu bộ nhớ đệm vô hạn; chỉ dùng confirmedAssetsStore khi fallback test được bật và DB không ghi
+  if (!persistedOk && isInMemoryMediaFallbackAllowed()) {
+    confirmedAssetsStore.set(persistedPublicId, confirmedData);
   }
 
   return confirmedData;
@@ -415,14 +546,24 @@ export async function confirmUploadedAsset(
 export function generateSignedAccessUrl(
   publicId: string,
   resourceType: 'image' | 'video' = 'image',
-  expiresInSeconds = 3600
+  expiresInSeconds = 3600,
+  format?: string | null,
+  deliveryType?: 'upload' | 'authenticated' | 'private'
 ): string {
-  const config = requireCloudinaryConfig();
+  requireCloudinaryConfig();
   const cloudinary = initCloudinaryClient();
 
+  const resolvedFormat =
+    typeof format === 'string' && format.trim().length > 0
+      ? format.trim().toLowerCase()
+      : resourceType === 'video'
+        ? 'mp4'
+        : 'jpg';
+
   const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
-  return cloudinary.utils.private_download_url(publicId, 'jpg', {
+  return cloudinary.utils.private_download_url(publicId, resolvedFormat, {
     resource_type: resourceType,
+    ...(deliveryType ? { type: deliveryType } : {}),
     expires_at: expiresAt,
   });
 }
@@ -442,12 +583,17 @@ export async function verifyTicketMediaOwnership(options: {
     return { isValid: true };
   }
 
-  // 1. Tương thích ngược: Cho qua các URL không phải Cloudinary (Mock / S3 / legacy test URLs)
-  if (!mediaUrl.includes('res.cloudinary.com')) {
-    return { isValid: true };
+  // 1. Bắt buộc URL thuộc Cloudinary hợp lệ (và khớp cloud_name nếu máy chủ đã cấu hình)
+  const configuredCloudName = getCloudinaryConfig()?.cloudName;
+  if (!isValidCloudinaryUrl(mediaUrl, configuredCloudName)) {
+    return {
+      isValid: false,
+      error: 'Đường dẫn tệp đính kèm không hợp lệ hoặc không thuộc máy chủ Cloudinary của hệ thống.',
+    };
   }
 
   // 2. Tra cứu trong cơ sở dữ liệu bền vững (MediaAsset model trong PostgreSQL)
+  let dbQuerySucceeded = false;
   try {
     const asset = await prisma.mediaAsset.findFirst({
       where: {
@@ -455,6 +601,7 @@ export async function verifyTicketMediaOwnership(options: {
         isConfirmed: true,
       },
     });
+    dbQuerySucceeded = true;
 
     if (asset) {
       // Xác minh quyền sở hữu: Người gắn phải chính là người đã xác minh tệp
@@ -490,32 +637,46 @@ export async function verifyTicketMediaOwnership(options: {
       return { isValid: true, assetId: asset.id };
     }
   } catch (err: any) {
-    console.warn('[verifyTicketMediaOwnership DB Warning]:', err.message);
+    console.warn('[verifyTicketMediaOwnership DB Error]:', sanitizeForLog(String(err?.message || 'Unknown error')));
+    if (!isInMemoryMediaFallbackAllowed()) {
+      return {
+        isValid: false,
+        error: 'Không thể xác minh quyền sở hữu tệp đính kèm với cơ sở dữ liệu.',
+      };
+    }
   }
 
-  // 3. Fallback bộ nhớ cache in-memory (hỗ trợ môi trường unit test mock)
-  const publicId = extractPublicIdFromCloudinaryUrl(mediaUrl);
-  if (publicId && confirmedAssetsStore.has(publicId)) {
-    const memoryAsset = confirmedAssetsStore.get(publicId)!;
-    if (memoryAsset.purpose !== purpose) {
-      return {
-        isValid: false,
-        error: `Tệp đính kèm không đúng mục đích (${purpose}). Không được phép tráo đổi tệp giữa các phân hệ.`,
-      };
+  // 3. Fallback bộ nhớ cache in-memory CHỈ khi bật tường minh trong unit test
+  if (isInMemoryMediaFallbackAllowed() || (!dbQuerySucceeded && isInMemoryMediaFallbackAllowed())) {
+    const publicId = extractPublicIdFromCloudinaryUrl(mediaUrl);
+    if (publicId && confirmedAssetsStore.has(publicId)) {
+      const memoryAsset = confirmedAssetsStore.get(publicId)!;
+      if (memoryAsset.uploaderId !== userId) {
+        return {
+          isValid: false,
+          error: 'Tệp đính kèm thuộc quyền sở hữu của người dùng khác. Không được phép gắn chéo tài sản.',
+        };
+      }
+      if (memoryAsset.purpose !== purpose) {
+        return {
+          isValid: false,
+          error: `Tệp đính kèm không đúng mục đích (${purpose}). Không được phép tráo đổi tệp giữa các phân hệ.`,
+        };
+      }
+      if (!ticketId && memoryAsset.ticketId) {
+        return {
+          isValid: false,
+          error: `Tệp đính kèm đã được liên kết với phiếu sự cố #${memoryAsset.ticketId}. Không được phép tái sử dụng cùng một tệp cho phiếu mới.`,
+        };
+      }
+      if (ticketId && memoryAsset.ticketId && memoryAsset.ticketId !== ticketId) {
+        return {
+          isValid: false,
+          error: `Tệp đính kèm được cấp cho phiếu sự cố #${memoryAsset.ticketId}, không khớp với phiếu #${ticketId}.`,
+        };
+      }
+      return { isValid: true };
     }
-    if (!ticketId && memoryAsset.ticketId) {
-      return {
-        isValid: false,
-        error: `Tệp đính kèm đã được liên kết với phiếu sự cố #${memoryAsset.ticketId}. Không được phép tái sử dụng cùng một tệp cho phiếu mới.`,
-      };
-    }
-    if (ticketId && memoryAsset.ticketId && memoryAsset.ticketId !== ticketId) {
-      return {
-        isValid: false,
-        error: `Tệp đính kèm được cấp cho phiếu sự cố #${memoryAsset.ticketId}, không khớp với phiếu #${ticketId}.`,
-      };
-    }
-    return { isValid: true };
   }
 
   // 4. BẢO MẬT: Bất kỳ tệp Cloudinary nào chưa qua /api/media/confirm hoặc không tồn tại trong DB đều bị từ chối

@@ -2,6 +2,7 @@ import React from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
 import { AppNavigator } from './src/navigation/AppNavigator';
 import { AuthScreen } from './src/screens/AuthScreen';
@@ -20,5 +21,5 @@ function SessionGate() {
     : <View style={s.page}><AuthScreen /></View>;
 }
 export default function App() {
-  return <SafeAreaProvider><AuthProvider><SessionGate /></AuthProvider></SafeAreaProvider>;
+  return <SafeAreaProvider><StatusBar style="dark" /><AuthProvider><SessionGate /></AuthProvider></SafeAreaProvider>;
 }

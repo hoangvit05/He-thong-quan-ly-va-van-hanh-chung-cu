@@ -42,6 +42,7 @@ export function getApiBaseUrl(customEnvUrl?: string, customIsDev?: boolean): str
 
 export const axiosClient = axios.create({
   baseURL: getApiBaseUrl(),
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
   },

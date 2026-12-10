@@ -14,6 +14,17 @@ import {
   validateMaterialsInput,
   isSafeMediaUrl,
 } from '../utils/technicianTaskValidation';
+import {
+  ConfirmedMediaAsset,
+  MediaResourceType,
+  MediaWorkflowStageError,
+  PendingMediaConfirm,
+  UploadStage,
+  executeDirectSignedUpload,
+  formatMediaWorkflowError,
+  validateMediaCandidateFile,
+} from '../utils/mediaUpload';
+import { SecureMediaViewer } from '../components/common';
 
 // -------------------------------------------------------------------------
 // KIỂU DỮ LIỆU CHUẨN XÁC THEO BACKEND PRISMA (STRICT TYPESCRIPT)
@@ -150,23 +161,50 @@ export const TechnicianTasksPage: React.FC = () => {
 
   const [completingTicket, setCompletingTicket] = useState<TechnicianTicketItem | null>(null);
   const [completingMaterials, setCompletingMaterials] = useState<string>('');
-  const [completingMediaUrl, setCompletingMediaUrl] = useState<string>('');
   const [completeSubmitting, setCompleteSubmitting] = useState<boolean>(false);
   const [completeError, setCompleteError] = useState<string>('');
 
+  // State Direct Signed Upload Cloudinary cho Modal hoàn thành
+  const [uploadStage, setUploadStage] = useState<UploadStage>('idle');
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const [uploadError, setUploadError] = useState<string>('');
+  const [selectedMediaFile, setSelectedMediaFile] = useState<File | null>(null);
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string>('');
+  const [localPreviewType, setLocalPreviewType] = useState<MediaResourceType>('image');
+  const [confirmedUploadAsset, setConfirmedUploadAsset] = useState<ConfirmedMediaAsset | null>(null);
+  const [pendingUploadConfirm, setPendingUploadConfirm] = useState<PendingMediaConfirm | null>(null);
+  const pendingConfirmRef = useRef<PendingMediaConfirm | null>(null);
+  const uploadAbortControllerRef = useRef<AbortController | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [viewingDetailTicket, setViewingDetailTicket] = useState<TechnicianTicketItem | null>(null);
-  const [previewMedia, setPreviewMedia] = useState<{ url: string; title: string } | null>(null);
+  const [previewMedia, setPreviewMedia] = useState<{
+    url: string;
+    title: string;
+    resourceType: MediaResourceType;
+  } | null>(null);
 
   // Thông báo toast phản hồi toàn cục
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  // Dọn dẹp mount ref
+  // Dọn dẹp mount ref và hủy upload dở dang nếu component unmount
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      uploadAbortControllerRef.current?.abort();
+      uploadAbortControllerRef.current = null;
     };
   }, []);
+
+  // Thu hồi object URL tạm khi thay đổi hoặc unmount
+  useEffect(() => {
+    return () => {
+      if (localPreviewUrl) {
+        URL.revokeObjectURL(localPreviewUrl);
+      }
+    };
+  }, [localPreviewUrl]);
 
   // Tự động tắt Toast sau 5 giây
   useEffect(() => {
@@ -399,17 +437,219 @@ export const TechnicianTasksPage: React.FC = () => {
   };
 
   // -------------------------------------------------------------------------
-  // HÀNH ĐỘNG 3: BÁO HOÀN THÀNH SỬA CHỮA (IN_PROGRESS -> COMPLETED)
+  // HÀNH ĐỘNG 3: BÁO HOÀN THÀNH SỬA CHỮA (IN_PROGRESS -> COMPLETED + DIRECT SIGNED UPLOAD)
   // -------------------------------------------------------------------------
+  const resetSignedUploadState = useCallback(() => {
+    uploadAbortControllerRef.current?.abort();
+    uploadAbortControllerRef.current = null;
+    pendingConfirmRef.current = null;
+    setUploadStage('idle');
+    setUploadProgress(0);
+    setUploadError('');
+    setSelectedMediaFile(null);
+    setLocalPreviewUrl('');
+    setLocalPreviewType('image');
+    setConfirmedUploadAsset(null);
+    setPendingUploadConfirm(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  }, []);
+
+  const closeCompleteModal = useCallback(() => {
+    if (completeSubmitting) return;
+    resetSignedUploadState();
+    setCompletingTicket(null);
+    setCompleteError('');
+  }, [completeSubmitting, resetSignedUploadState]);
+
+  const startSignedUploadForFile = useCallback(
+    async (file: File, ticketId: number, existingPending: PendingMediaConfirm | null = null) => {
+      uploadAbortControllerRef.current?.abort();
+      const controller = new AbortController();
+      uploadAbortControllerRef.current = controller;
+
+      const reusablePending =
+        existingPending && existingPending.ticketId === ticketId ? existingPending : null;
+      pendingConfirmRef.current = reusablePending;
+      setPendingUploadConfirm(reusablePending);
+      setUploadError('');
+      setCompleteError('');
+      setConfirmedUploadAsset(null);
+      setUploadProgress(reusablePending ? 100 : 0);
+
+      try {
+        const confirmed = await executeDirectSignedUpload(file, {
+          purpose: 'materials',
+          ticketId,
+          signal: controller.signal,
+          pendingConfirm: reusablePending,
+          onPendingConfirm: (pending) => {
+            if (!isMountedRef.current) return;
+            pendingConfirmRef.current = pending;
+            setPendingUploadConfirm(pending);
+          },
+          apiClient: axiosClient,
+          endpoints: API_ENDPOINTS.MEDIA,
+          onStageChange: (stage) => {
+            if (isMountedRef.current && !controller.signal.aborted) {
+              setUploadStage(stage);
+            }
+          },
+          onProgress: (pct) => {
+            if (isMountedRef.current && !controller.signal.aborted) {
+              setUploadProgress(pct);
+            }
+          },
+        });
+
+        if (!isMountedRef.current || controller.signal.aborted) return;
+        pendingConfirmRef.current = null;
+        setPendingUploadConfirm(null);
+        setConfirmedUploadAsset(confirmed);
+        setUploadStage('confirmed');
+        setUploadProgress(100);
+      } catch (err: unknown) {
+        if (!isMountedRef.current) return;
+        const nextPending =
+          err instanceof MediaWorkflowStageError && err.retryableConfirm && err.pendingConfirm
+            ? err.pendingConfirm
+            : null;
+        pendingConfirmRef.current = nextPending;
+        setPendingUploadConfirm(nextPending);
+        if (controller.signal.aborted) {
+          if (nextPending) {
+            setUploadStage('error');
+            setUploadError(
+              formatMediaWorkflowError(
+                err,
+                'Đã dừng chờ xác nhận tệp trên trình duyệt (máy chủ không tự động hoàn tác). Bạn có thể thử xác nhận lại hoặc xóa tệp.'
+              )
+            );
+          } else {
+            setUploadStage('idle');
+            setUploadProgress(0);
+          }
+          return;
+        }
+        setUploadStage('error');
+        setUploadError(
+          formatMediaWorkflowError(
+            err,
+            'Tải lên hoặc xác nhận tệp nghiệm thu thất bại. Vui lòng thử lại hoặc xóa tệp.'
+          )
+        );
+      } finally {
+        if (uploadAbortControllerRef.current === controller) {
+          uploadAbortControllerRef.current = null;
+        }
+      }
+    },
+    []
+  );
+
+  const handleMediaFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    if (!file || !completingTicket) return;
+
+    uploadAbortControllerRef.current?.abort();
+    uploadAbortControllerRef.current = null;
+    pendingConfirmRef.current = null;
+    setPendingUploadConfirm(null);
+    setConfirmedUploadAsset(null);
+    setUploadProgress(0);
+    setCompleteError('');
+
+    const validation = validateMediaCandidateFile(file);
+    if (!validation.isValid || !validation.resourceType) {
+      setSelectedMediaFile(file);
+      setLocalPreviewUrl('');
+      setUploadStage('error');
+      setUploadError(validation.error || 'Tệp được chọn không hợp lệ.');
+      return;
+    }
+
+    const previewObjectUrl = URL.createObjectURL(file);
+    setSelectedMediaFile(file);
+    setLocalPreviewType(validation.resourceType);
+    setLocalPreviewUrl(previewObjectUrl);
+    void startSignedUploadForFile(file, completingTicket.id, null);
+  };
+
+  const handleCancelUpload = () => {
+    resetSignedUploadState();
+  };
+
+  const handleRetryUpload = () => {
+    if (!completingTicket || !selectedMediaFile) return;
+    const validation = validateMediaCandidateFile(selectedMediaFile);
+    if (!validation.isValid) {
+      pendingConfirmRef.current = null;
+      setPendingUploadConfirm(null);
+      setUploadStage('error');
+      setUploadError(validation.error || 'Tệp không hợp lệ.');
+      return;
+    }
+    const existingPending =
+      pendingConfirmRef.current?.ticketId === completingTicket.id ? pendingConfirmRef.current : null;
+    void startSignedUploadForFile(selectedMediaFile, completingTicket.id, existingPending);
+  };
+
+  // Đóng các modal bằng phím Escape (dọn dẹp an toàn nếu đang upload)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (previewMedia) {
+        setPreviewMedia(null);
+      } else if (viewingDetailTicket) {
+        setViewingDetailTicket(null);
+      } else if (completingTicket && !completeSubmitting) {
+        closeCompleteModal();
+      } else if (materialsTicket && !materialsSubmitting) {
+        setMaterialsTicket(null);
+      } else if (acceptingTicket && !acceptSubmitting) {
+        setAcceptingTicket(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    previewMedia,
+    viewingDetailTicket,
+    completingTicket,
+    completeSubmitting,
+    closeCompleteModal,
+    materialsTicket,
+    materialsSubmitting,
+    acceptingTicket,
+    acceptSubmitting,
+  ]);
+
   const openCompleteModal = (ticket: TechnicianTicketItem) => {
+    resetSignedUploadState();
     setCompletingTicket(ticket);
     setCompletingMaterials(ticket.materials || '');
-    setCompletingMediaUrl(ticket.completedMediaUrl || '');
     setCompleteError('');
   };
 
+  const isUploadInProgress =
+    uploadStage === 'signing' || uploadStage === 'uploading' || uploadStage === 'confirming';
+
   const confirmCompleteTask = async () => {
-    if (!completingTicket) return;
+    if (!completingTicket || completeSubmitting) return;
+
+    // Chặn tuyệt đối chuyển COMPLETED nếu upload/confirm đang chạy hoặc đang thất bại
+    if (isUploadInProgress) {
+      setCompleteError('Đang tải và xác nhận tệp lên máy chủ. Vui lòng đợi hoàn tất hoặc bấm Hủy tệp.');
+      return;
+    }
+
+    if (uploadStage === 'error') {
+      setCompleteError(
+        'Tệp nghiệm thu tải lên hoặc xác nhận thất bại. Vui lòng bấm "Thử lại" hoặc "Xóa tệp đính kèm" trước khi hoàn thành.'
+      );
+      return;
+    }
 
     // Thẩm định bước chuyển trạng thái sang COMPLETED
     const check = validateTechnicianTransition(completingTicket.status, 'COMPLETED');
@@ -419,18 +659,14 @@ export const TechnicianTasksPage: React.FC = () => {
     }
 
     // Thẩm định vật tư nếu có nhập
+    let sanitizedMaterials: string | undefined;
     if (completingMaterials.trim()) {
       const matResult = validateMaterialsInput(completingMaterials);
       if (!matResult.isValid) {
         setCompleteError(matResult.error || 'Danh mục vật tư không hợp lệ.');
         return;
       }
-    }
-
-    // Thẩm định URL ảnh nghiệm thu nếu có nhập
-    if (completingMediaUrl.trim() && !isSafeMediaUrl(completingMediaUrl)) {
-      setCompleteError('Đường dẫn ảnh nghiệm thu không hợp lệ hoặc chứa mã Base64!');
-      return;
+      sanitizedMaterials = matResult.sanitized;
     }
 
     setCompleteSubmitting(true);
@@ -438,19 +674,18 @@ export const TechnicianTasksPage: React.FC = () => {
 
     try {
       // 1. Cập nhật vật tư trước nếu thợ có nhập/chỉnh sửa
-      const trimmedMaterials = completingMaterials.trim();
-      if (trimmedMaterials && trimmedMaterials !== completingTicket.materials) {
+      if (sanitizedMaterials && sanitizedMaterials !== completingTicket.materials) {
         const matUrl = API_ENDPOINTS.TICKETS.SUBMIT_MATERIALS(completingTicket.id);
-        await axiosClient.post(matUrl, { materials: trimmedMaterials });
+        await axiosClient.post(matUrl, { materials: sanitizedMaterials });
       }
 
-      // 2. Chuyển trạng thái sang COMPLETED
+      // 2. Chuyển trạng thái sang COMPLETED (chỉ gửi completedMediaUrl nếu đã confirm với Backend)
       const statusUrl = API_ENDPOINTS.TICKETS.UPDATE_STATUS(completingTicket.id);
       const payload: { status: TicketStatusType; completedMediaUrl?: string } = {
         status: 'COMPLETED',
       };
-      if (completingMediaUrl.trim()) {
-        payload.completedMediaUrl = completingMediaUrl.trim();
+      if (confirmedUploadAsset?.secureUrl && uploadStage === 'confirmed') {
+        payload.completedMediaUrl = confirmedUploadAsset.secureUrl;
       }
 
       await axiosClient.put(statusUrl, payload);
@@ -460,6 +695,7 @@ export const TechnicianTasksPage: React.FC = () => {
         type: 'success',
         message: `Đã báo hoàn thành công việc #${completingTicket.id}! Phiếu đang chờ cư dân nghiệm thu.`,
       });
+      resetSignedUploadState();
       setCompletingTicket(null);
       fetchTickets(pagination.page);
       fetchOverviewStats();
@@ -1380,7 +1616,7 @@ export const TechnicianTasksPage: React.FC = () => {
       </section>
 
       {/* 4. MAIN TASK CARDS LIST */}
-      <main>
+      <div className="technician-tasks-list-container">
         {loading ? (
           <div className="state-empty-box">
             <div style={{ fontSize: '2rem' }}>⏳</div>
@@ -1494,27 +1730,24 @@ export const TechnicianTasksPage: React.FC = () => {
                       </p>
                     </div>
 
-                    {/* Ảnh hiện trạng cư dân gửi */}
+                    {/* Ảnh/Video hiện trạng cư dân gửi (Signed Access URL) */}
                     {hasMedia && (
                       <div>
                         <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#475569', marginBottom: '0.375rem' }}>
-                          📸 Ảnh sự cố cư dân chụp:
+                          📸 Tệp hiện trạng sự cố cư dân gửi:
                         </div>
-                        <div className="task-photos-row">
-                          <button
-                            type="button"
-                            className="photo-thumb-btn"
-                            onClick={() =>
-                              setPreviewMedia({
-                                url: ticket.mediaUrl!,
-                                title: `Ảnh hiện trạng sự cố #${ticket.id}`,
-                              })
-                            }
-                            title="Bấm để xem ảnh phóng to"
-                          >
-                            <img src={ticket.mediaUrl!} alt="Ảnh sự cố" className="photo-thumb-img" />
-                          </button>
-                        </div>
+                        <SecureMediaViewer
+                          mediaUrl={ticket.mediaUrl!}
+                          alt={`Tệp hiện trạng sự cố #${ticket.id}`}
+                          compact
+                          onOpenPreview={(resolvedUrl, resourceType) =>
+                            setPreviewMedia({
+                              url: resolvedUrl,
+                              resourceType,
+                              title: `Tệp hiện trạng sự cố #${ticket.id}`,
+                            })
+                          }
+                        />
                       </div>
                     )}
 
@@ -1529,28 +1762,24 @@ export const TechnicianTasksPage: React.FC = () => {
                       </div>
                     )}
 
-                    {/* Ảnh chụp hoàn thành nghiệm thu nếu có */}
+                    {/* Ảnh/Video chụp hoàn thành nghiệm thu nếu có (Signed Access URL) */}
                     {hasCompletedMedia && (
                       <div>
                         <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#047857', marginBottom: '0.375rem' }}>
-                          ✅ Ảnh chụp sau khi sửa xong:
+                          ✅ Tệp nghiệm thu sau khi sửa xong:
                         </div>
-                        <div className="task-photos-row">
-                          <button
-                            type="button"
-                            className="photo-thumb-btn"
-                            style={{ borderColor: '#a7f3d0' }}
-                            onClick={() =>
-                              setPreviewMedia({
-                                url: ticket.completedMediaUrl!,
-                                title: `Ảnh hoàn thành sửa chữa #${ticket.id}`,
-                              })
-                            }
-                            title="Bấm để xem ảnh phóng to"
-                          >
-                            <img src={ticket.completedMediaUrl!} alt="Ảnh nghiệm thu" className="photo-thumb-img" />
-                          </button>
-                        </div>
+                        <SecureMediaViewer
+                          mediaUrl={ticket.completedMediaUrl!}
+                          alt={`Tệp nghiệm thu sửa chữa #${ticket.id}`}
+                          compact
+                          onOpenPreview={(resolvedUrl, resourceType) =>
+                            setPreviewMedia({
+                              url: resolvedUrl,
+                              resourceType,
+                              title: `Tệp nghiệm thu sửa chữa #${ticket.id}`,
+                            })
+                          }
+                        />
                       </div>
                     )}
 
@@ -1703,7 +1932,7 @@ export const TechnicianTasksPage: React.FC = () => {
             </div>
           </nav>
         )}
-      </main>
+      </div>
 
       {/* ========================================================================= */}
       {/* MODAL 1: XÁC NHẬN NHẬN VIỆC (ASSIGNED -> IN_PROGRESS)                     */}
@@ -1851,7 +2080,8 @@ export const TechnicianTasksPage: React.FC = () => {
               <button
                 type="button"
                 className="modal-close-btn"
-                onClick={() => setCompletingTicket(null)}
+                onClick={closeCompleteModal}
+                disabled={completeSubmitting}
                 aria-label="Đóng cửa sổ"
               >
                 ×
@@ -1866,37 +2096,187 @@ export const TechnicianTasksPage: React.FC = () => {
               </p>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#0f172a', marginBottom: '0.375rem' }}>
+                <label
+                  htmlFor="complete-materials-input"
+                  style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#0f172a', marginBottom: '0.375rem' }}
+                >
                   Rà soát danh mục vật tư thay thế (nếu có):
                 </label>
                 <textarea
+                  id="complete-materials-input"
                   className="form-input"
                   style={{ minHeight: '90px', resize: 'vertical', fontFamily: 'inherit' }}
                   placeholder="Ghi rõ danh mục linh kiện đã dùng (nếu chưa kê khai trước đó)..."
                   value={completingMaterials}
                   onChange={(e) => setCompletingMaterials(e.target.value)}
+                  disabled={completeSubmitting}
                   maxLength={2000}
                 />
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#0f172a', marginBottom: '0.375rem' }}>
-                  Đường dẫn ảnh nghiệm thu kết quả (tùy chọn):
+                <label
+                  htmlFor="complete-media-file-input"
+                  style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#0f172a', marginBottom: '0.375rem' }}
+                >
+                  Tải ảnh / video nghiệm thu trực tiếp (Direct Signed Upload, tùy chọn):
                 </label>
+
+                {isSafeMediaUrl(completingTicket.completedMediaUrl) && !selectedMediaFile && (
+                  <div style={{ marginBottom: '0.75rem', padding: '0.625rem', background: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', marginBottom: '0.375rem' }}>
+                      Tệp nghiệm thu hiện đang lưu trên phiếu (có thể chọn tệp mới để thay thế):
+                    </div>
+                    <SecureMediaViewer
+                      mediaUrl={completingTicket.completedMediaUrl!}
+                      alt={`Ảnh nghiệm thu hiện có #${completingTicket.id}`}
+                      compact
+                    />
+                  </div>
+                )}
+
                 <input
-                  type="text"
-                  className="form-input"
-                  placeholder="https://... (Ảnh chụp thiết bị sau khi sửa xong)"
-                  value={completingMediaUrl}
-                  onChange={(e) => setCompletingMediaUrl(e.target.value)}
+                  ref={fileInputRef}
+                  id="complete-media-file-input"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
+                  disabled={completeSubmitting || isUploadInProgress}
+                  onChange={handleMediaFileChange}
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem',
+                    border: '1px dashed #94a3b8',
+                    borderRadius: '0.5rem',
+                    backgroundColor: '#f8fafc',
+                    fontSize: '0.875rem',
+                    minHeight: '44px',
+                    boxSizing: 'border-box',
+                  }}
                 />
-                <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                  Chỉ chấp nhận liên kết dạng http:// hoặc https://. Không dùng mã Base64.
-                </span>
+                <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.375rem' }}>
+                  Hỗ trợ ảnh JPG, PNG, WebP (tối đa 5 MB) hoặc video MP4, MOV (tối đa 20 MB). Tệp sẽ được tải trực tiếp lên Cloudinary qua chữ ký bảo mật và xác nhận với máy chủ trước khi hoàn thành.
+                </div>
+
+                {selectedMediaFile && (
+                  <div
+                    style={{
+                      marginTop: '0.75rem',
+                      padding: '0.75rem',
+                      borderRadius: '0.5rem',
+                      border: `1px solid ${
+                        uploadStage === 'error'
+                          ? '#fecaca'
+                          : uploadStage === 'confirmed'
+                          ? '#a7f3d0'
+                          : '#cbd5e1'
+                      }`,
+                      backgroundColor:
+                        uploadStage === 'error'
+                          ? '#fef2f2'
+                          : uploadStage === 'confirmed'
+                          ? '#ecfdf5'
+                          : '#f8fafc',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.5rem',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#0f172a' }}>
+                        📎 {selectedMediaFile.name} ({(selectedMediaFile.size / (1024 * 1024)).toFixed(2)} MB)
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCancelUpload}
+                        disabled={completeSubmitting}
+                        style={{
+                          minHeight: '36px',
+                          padding: '0.25rem 0.625rem',
+                          borderRadius: '0.375rem',
+                          border: '1px solid #cbd5e1',
+                          background: '#ffffff',
+                          color: '#475569',
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {isUploadInProgress ? 'Hủy tải' : 'Xóa tệp'}
+                      </button>
+                    </div>
+
+                    {localPreviewUrl && (
+                      <div style={{ maxHeight: '160px', overflow: 'hidden', borderRadius: '0.375rem', background: '#0f172a', display: 'flex', justifyContent: 'center' }}>
+                        {localPreviewType === 'video' ? (
+                          <video src={localPreviewUrl} controls style={{ maxWidth: '100%', maxHeight: '160px' }} />
+                        ) : (
+                          <img src={localPreviewUrl} alt="Xem trước tệp nghiệm thu" style={{ maxWidth: '100%', maxHeight: '160px', objectFit: 'contain' }} />
+                        )}
+                      </div>
+                    )}
+
+                    {isUploadInProgress && (
+                      <div role="status" aria-live="polite">
+                        <div style={{ fontSize: '0.8125rem', color: '#0369a1', fontWeight: 600, marginBottom: '0.25rem' }}>
+                          {uploadStage === 'signing' && '🔐 Đang xin chữ ký tải lên từ máy chủ...'}
+                          {uploadStage === 'uploading' && `☁️ Đang tải trực tiếp lên Cloudinary... ${uploadProgress}%`}
+                          {uploadStage === 'confirming' && '🛡️ Đang kiểm duyệt & xác nhận tài sản với máy chủ...'}
+                        </div>
+                        <div style={{ width: '100%', height: '8px', background: '#e2e8f0', borderRadius: '9999px', overflow: 'hidden' }}>
+                          <div
+                            style={{
+                              width: `${uploadStage === 'confirming' ? 100 : uploadProgress}%`,
+                              height: '100%',
+                              background: '#0284c7',
+                              transition: 'width 0.2s ease',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {uploadStage === 'confirmed' && confirmedUploadAsset && (
+                      <div style={{ fontSize: '0.8125rem', color: '#047857', fontWeight: 600 }}>
+                        ✅ Đã tải lên và xác nhận thành công ({confirmedUploadAsset.format.toUpperCase()},{' '}
+                        {(confirmedUploadAsset.bytes / 1024).toFixed(0)} KB). Sẵn sàng gửi nghiệm thu.
+                      </div>
+                    )}
+
+                    {uploadStage === 'error' && uploadError && (
+                      <div role="alert" style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
+                        <div style={{ fontSize: '0.8125rem', color: '#991b1b', fontWeight: 600 }}>
+                          ⚠️ {uploadError}
+                        </div>
+                        {validateMediaCandidateFile(selectedMediaFile).isValid && (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={handleRetryUpload}
+                              disabled={completeSubmitting}
+                              style={{
+                                minHeight: '36px',
+                                padding: '0.25rem 0.75rem',
+                                borderRadius: '0.375rem',
+                                border: '1px solid #fca5a5',
+                                background: '#ffffff',
+                                color: '#991b1b',
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {pendingUploadConfirm ? '🔄 Thử xác nhận lại' : '🔄 Thử tải lên lại'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {completeError && (
-                <div style={{ padding: '0.75rem', background: '#fee2e2', color: '#991b1b', borderRadius: '0.375rem', fontSize: '0.875rem' }}>
+                <div role="alert" style={{ padding: '0.75rem', background: '#fee2e2', color: '#991b1b', borderRadius: '0.375rem', fontSize: '0.875rem' }}>
                   ⚠️ {completeError}
                 </div>
               )}
@@ -1906,14 +2286,14 @@ export const TechnicianTasksPage: React.FC = () => {
                 type="button"
                 className="btn btn-secondary"
                 disabled={completeSubmitting}
-                onClick={() => setCompletingTicket(null)}
+                onClick={closeCompleteModal}
               >
                 Hủy bỏ
               </button>
               <button
                 type="button"
                 className="btn btn-success"
-                disabled={completeSubmitting}
+                disabled={completeSubmitting || isUploadInProgress || uploadStage === 'error'}
                 onClick={confirmCompleteTask}
               >
                 {completeSubmitting ? 'Đang cập nhật...' : 'Xác nhận hoàn thành'}
@@ -1999,6 +2379,30 @@ export const TechnicianTasksPage: React.FC = () => {
                 </div>
               )}
 
+              {isSafeMediaUrl(viewingDetailTicket.mediaUrl) && (
+                <div>
+                  <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#475569', marginBottom: '0.375rem' }}>
+                    📸 Tệp hiện trạng sự cố do cư dân gửi:
+                  </div>
+                  <SecureMediaViewer
+                    mediaUrl={viewingDetailTicket.mediaUrl!}
+                    alt={`Hiện trạng sự cố #${viewingDetailTicket.id}`}
+                  />
+                </div>
+              )}
+
+              {isSafeMediaUrl(viewingDetailTicket.completedMediaUrl) && (
+                <div>
+                  <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#047857', marginBottom: '0.375rem' }}>
+                    ✅ Tệp nghiệm thu sau sửa chữa:
+                  </div>
+                  <SecureMediaViewer
+                    mediaUrl={viewingDetailTicket.completedMediaUrl!}
+                    alt={`Nghiệm thu sửa chữa #${viewingDetailTicket.id}`}
+                  />
+                </div>
+              )}
+
               {viewingDetailTicket.rating && (
                 <div className="task-rating-box">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
@@ -2048,17 +2452,32 @@ export const TechnicianTasksPage: React.FC = () => {
               </button>
             </div>
             <div className="modal-body" style={{ alignItems: 'center' }}>
-              <img
-                src={previewMedia.url}
-                alt={previewMedia.title}
-                style={{
-                  maxWidth: '100%',
-                  maxHeight: '70vh',
-                  objectFit: 'contain',
-                  borderRadius: '0.5rem',
-                  border: '1px solid #e2e8f0',
-                }}
-              />
+              {previewMedia.resourceType === 'video' ? (
+                <video
+                  src={previewMedia.url}
+                  controls
+                  autoPlay={false}
+                  style={{
+                    maxWidth: '100%',
+                    maxHeight: '70vh',
+                    borderRadius: '0.5rem',
+                    border: '1px solid #e2e8f0',
+                    backgroundColor: '#0f172a',
+                  }}
+                />
+              ) : (
+                <img
+                  src={previewMedia.url}
+                  alt={previewMedia.title}
+                  style={{
+                    maxWidth: '100%',
+                    maxHeight: '70vh',
+                    objectFit: 'contain',
+                    borderRadius: '0.5rem',
+                    border: '1px solid #e2e8f0',
+                  }}
+                />
+              )}
             </div>
             <div className="modal-footer">
               <a

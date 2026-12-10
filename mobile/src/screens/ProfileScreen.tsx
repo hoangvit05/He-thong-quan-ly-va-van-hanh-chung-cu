@@ -1,5 +1,5 @@
 import { ScreenScroll } from '../components/ScreenScroll';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RefreshControl, Text, View } from 'react-native';
 import { useAuth } from '../auth/AuthContext';
 import { apiClient } from '../api/apiClient';
@@ -19,20 +19,41 @@ export function ProfileScreen() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
+  const mounted = useRef(true);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; controller.current?.abort(); };
+  }, []);
   async function changePassword() {
     if (pending.current) return;
     const invalid = validatePassword(current, next, confirm);
     if (invalid) { setError(invalid); return; }
     pending.current = true; setBusy(true); setError(''); setMessage('');
+    const abort = new AbortController();
+    controller.current = abort;
     try {
-      const response = await apiClient.post<Envelope<null>>(API_ENDPOINTS.AUTH.CHANGE_PASSWORD, {
-        currentPassword: current, newPassword: next, confirmPassword: confirm,
-      });
+      const response = await apiClient.post<Envelope<null>>(
+        API_ENDPOINTS.AUTH.CHANGE_PASSWORD,
+        { currentPassword: current, newPassword: next, confirmPassword: confirm },
+        { signal: abort.signal }
+      );
       unwrap(response.data);
-      setCurrent(''); setNext(''); setConfirm(''); setChanging(false);
-      setMessage('Đã đổi mật khẩu thành công.');
-    } catch (cause) { setError(errorMessage(cause)); }
-    finally { pending.current = false; setBusy(false); }
+      if (mounted.current && !abort.signal.aborted) {
+        setCurrent(''); setNext(''); setConfirm(''); setChanging(false);
+        setMessage('Đã đổi mật khẩu thành công. Phiên cũ đã được thu hồi, vui lòng đăng nhập lại.');
+        await auth.signOut({
+          skipServerLogout: true,
+          notice: 'Đã đổi mật khẩu thành công. Phiên cũ đã được thu hồi, vui lòng đăng nhập lại với mật khẩu mới.',
+        });
+      }
+    } catch (cause) {
+      if (mounted.current && !abort.signal.aborted) setError(errorMessage(cause));
+    } finally {
+      if (controller.current === abort) controller.current = null;
+      pending.current = false;
+      if (mounted.current) setBusy(false);
+    }
   }
   const user = profile.data;
   return <ScreenScroll keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}

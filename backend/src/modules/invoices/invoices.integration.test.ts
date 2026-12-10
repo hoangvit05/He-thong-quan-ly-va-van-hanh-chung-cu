@@ -24,14 +24,21 @@ function invokeInvoices(options: {
   method: 'GET' | 'POST' | 'PUT' | 'DELETE';
   url: string;
   token?: string;
+  headers?: Record<string, string>;
   body?: any;
   query?: Record<string, string>;
-}): Promise<{ statusCode: number; body: any }> {
+}): Promise<{ statusCode: number; body: any; headers: Record<string, string> }> {
   return new Promise((resolve) => {
     let statusCode = 200;
     let responseBody: any = null;
+    const responseHeaders: Record<string, string> = {};
 
     const headers: Record<string, string> = {};
+    if (options.headers) {
+      for (const [k, v] of Object.entries(options.headers)) {
+        headers[k.toLowerCase()] = v;
+      }
+    }
     if (options.token) {
       headers['authorization'] = `Bearer ${options.token}`;
     }
@@ -50,6 +57,9 @@ function invokeInvoices(options: {
 
     const res: any = {
       statusCode: 200,
+      setHeader(name: string, val: string | number) {
+        responseHeaders[name.toLowerCase()] = String(val);
+      },
       status(code: number) {
         statusCode = code;
         this.statusCode = code;
@@ -57,21 +67,21 @@ function invokeInvoices(options: {
       },
       json(data: any) {
         responseBody = data;
-        resolve({ statusCode, body: responseBody });
+        resolve({ statusCode, body: responseBody, headers: responseHeaders });
         return this;
       },
       send(data: any) {
         responseBody = data;
-        resolve({ statusCode, body: responseBody });
+        resolve({ statusCode, body: responseBody, headers: responseHeaders });
         return this;
       },
     };
 
     (invoicesRouter as any).handle(req, res, (err: any) => {
       if (err) {
-        resolve({ statusCode: 500, body: { error: err.message } });
+        resolve({ statusCode: 500, body: { error: err.message }, headers: responseHeaders });
       } else {
-        resolve({ statusCode: 404, body: { message: 'Not found' } });
+        resolve({ statusCode: 404, body: { message: 'Not found' }, headers: responseHeaders });
       }
     });
   });
@@ -293,6 +303,7 @@ export async function runInvoicesIntegrationTests(
         data: {
           roomId: testRoom1.id,
           month: '2026-10',
+          managementFee: new Prisma.Decimal('500000.00'),
           totalAmount: new Prisma.Decimal('500000.00'),
           status: InvoiceStatus.UNPAID,
         },
@@ -487,25 +498,41 @@ export async function runInvoicesIntegrationTests(
     // INV-INT-06: SINH MÃ VIETQR ĐỘNG & BẢO VỆ CHỐNG IDOR (ANTI-IDOR)
     // -----------------------------------------------------------------------
     console.log('\n7. Kiểm thử Sinh mã VietQR & Bảo vệ Room Isolation (INV-INT-06):');
+    const savedBankId06 = process.env.BQL_BANK_ID;
+    const savedAccNo06 = process.env.BQL_ACCOUNT_NO;
+    const savedAccName06 = process.env.BQL_ACCOUNT_NAME;
+    process.env.BQL_BANK_ID = 'VCB';
+    process.env.BQL_ACCOUNT_NO = '1020304050';
+    process.env.BQL_ACCOUNT_NAME = 'BAN QUAN LY TEST';
 
-    // 1. Cư dân phòng 1 xem mã VietQR hóa đơn còn nợ của phòng mình -> Thành công
-    const resident1QrRes = await invokeInvoices({
-      method: 'GET',
-      url: `/${invoiceOverRemaining.id}/vietqr`,
-      token: resident1Token,
-    });
+    try {
+      // 1. Cư dân phòng 1 xem mã VietQR hóa đơn còn nợ của phòng mình -> Thành công
+      const resident1QrRes = await invokeInvoices({
+        method: 'GET',
+        url: `/${invoiceOverRemaining.id}/vietqr`,
+        token: resident1Token,
+      });
 
-    assert(resident1QrRes.statusCode === 200, 'INV-INT-06: Cư dân xem mã VietQR phòng mình thành công (HTTP 200)');
-    assert(resident1QrRes.body?.data?.isFullyPaid === false, 'INV-INT-06: Cờ isFullyPaid trả về false');
-    assert(
-      typeof resident1QrRes.body?.data?.vietQrUrl === 'string' &&
-        resident1QrRes.body?.data?.vietQrUrl.startsWith('https://img.vietqr.io/image/'),
-      'INV-INT-06: URL VietQR được sinh chuẩn xác từ chuẩn quốc gia NAPAS 24/7'
-    );
-    assert(
-      new Prisma.Decimal(resident1QrRes.body?.data?.remainingAmount).toFixed(2) === '50000.00',
-      'INV-INT-06: Số tiền VietQR tính đúng bằng số dư nợ Decimal (50000.00 VND)'
-    );
+      assert(resident1QrRes.statusCode === 200, 'INV-INT-06: Cư dân xem mã VietQR phòng mình thành công (HTTP 200)');
+      assert(resident1QrRes.body?.data?.isFullyPaid === false, 'INV-INT-06: Cờ isFullyPaid trả về false');
+      assert(
+        typeof resident1QrRes.body?.data?.vietQrUrl === 'string' &&
+          resident1QrRes.body?.data?.vietQrUrl.startsWith('https://img.vietqr.io/image/'),
+        'INV-INT-06: URL VietQR được sinh chuẩn xác từ chuẩn quốc gia NAPAS 24/7'
+      );
+      assert(
+        resident1QrRes.body?.data?.remainingAmount !== undefined &&
+          new Prisma.Decimal(resident1QrRes.body.data.remainingAmount).toFixed(2) === '50000.00',
+        'INV-INT-06: Số tiền VietQR tính đúng bằng số dư nợ Decimal (50000.00 VND)'
+      );
+    } finally {
+      if (savedBankId06 !== undefined) process.env.BQL_BANK_ID = savedBankId06;
+      else delete process.env.BQL_BANK_ID;
+      if (savedAccNo06 !== undefined) process.env.BQL_ACCOUNT_NO = savedAccNo06;
+      else delete process.env.BQL_ACCOUNT_NO;
+      if (savedAccName06 !== undefined) process.env.BQL_ACCOUNT_NAME = savedAccName06;
+      else delete process.env.BQL_ACCOUNT_NAME;
+    }
 
     // 2. Cư dân phòng 2 xem trộm mã VietQR hóa đơn phòng 1 -> Bị chặn với HTTP 404 (Anti-IDOR)
     const resident2SpyRes = await invokeInvoices({
@@ -653,6 +680,232 @@ export async function runInvoicesIntegrationTests(
     assert(
       totalPaymentsSum?.toFixed(2) === finalConcInvoice?.paidAmount.toFixed(2),
       'INV-INT-07: Bất biến Toàn vẹn: Tổng các Payment trong CSDL khớp 100% với Invoice.paidAmount'
+    );
+
+    // -----------------------------------------------------------------------
+    // INV-INT-08: CHẶN MÂU THUẪN TRẠNG THÁI & TRÙNG MÃ GIAO DỊCH TRÊN POSTGRESQL THẬT
+    // -----------------------------------------------------------------------
+    console.log('\n9. Kiểm thử Chống mâu thuẫn trạng thái & trùng mã giao dịch (INV-INT-08):');
+    const secInvoice = await prisma.invoice.create({
+      data: {
+        roomId: testRoom2.id,
+        month: '2026-11',
+        managementFee: new Prisma.Decimal('400000.00'),
+        parkingFee: new Prisma.Decimal('0.00'),
+        waterFee: new Prisma.Decimal('0.00'),
+        otherFee: new Prisma.Decimal('0.00'),
+        totalAmount: new Prisma.Decimal('400000.00'),
+        paidAmount: new Prisma.Decimal('0.00'),
+        status: InvoiceStatus.UNPAID,
+      },
+    });
+    tracker.trackInvoice(secInvoice.id);
+
+    // Nộp 100k/400k nhưng đòi đặt status=PAID -> 400 STATUS_MISMATCH
+    const mismatchRes = await invokeInvoices({
+      method: 'PUT',
+      url: `/${secInvoice.id}/status`,
+      token: bqlToken,
+      body: {
+        paidAmount: '100000.00',
+        status: InvoiceStatus.PAID,
+        transactionCode: `TX_MISMATCH_${RUN_KEY}`,
+      },
+    });
+    assert(
+      mismatchRes.statusCode === 400,
+      'INV-INT-08A: Chặn đặt status=PAID khi mới nộp 100k/400k (400 Bad Request)'
+    );
+
+    // Nộp 100k hợp lệ với transactionCode unique -> 200 PARTIALLY_PAID
+    const validPartialRes = await invokeInvoices({
+      method: 'PUT',
+      url: `/${secInvoice.id}/status`,
+      token: bqlToken,
+      body: {
+        paidAmount: '100000.00',
+        transactionCode: `TX_DUP_CHK_${RUN_KEY}`,
+      },
+    });
+    assert(
+      validPartialRes.statusCode === 200 && validPartialRes.body?.data?.status === InvoiceStatus.PARTIALLY_PAID,
+      'INV-INT-08B: Thanh toán một phần hợp lệ tự suy ra status=PARTIALLY_PAID'
+    );
+
+    const paymentsSec = await prisma.payment.findMany({ where: { invoiceId: secInvoice.id } });
+    paymentsSec.forEach((p: any) => tracker.trackPayment(p.id));
+
+    // Nộp tiếp với cùng transactionCode trên cùng hóa đơn -> 409 Conflict
+    const dupTxRes = await invokeInvoices({
+      method: 'PUT',
+      url: `/${secInvoice.id}/status`,
+      token: bqlToken,
+      body: {
+        paidAmount: '50000.00',
+        transactionCode: `TX_DUP_CHK_${RUN_KEY}`,
+      },
+    });
+    assert(
+      dupTxRes.statusCode === 409,
+      'INV-INT-08C: Chặn 409 Conflict khi gửi trùng transactionCode trên cùng hóa đơn'
+    );
+
+    // -----------------------------------------------------------------------
+    // INV-INT-09 (P0 F-02): VIETQR FAIL-CLOSED & B01 STRUCTURED CONTRACT
+    // -----------------------------------------------------------------------
+    console.log('\n10. Kiểm thử P0 F-02: VietQR B01 Structured Bank Info & Production Fail-Closed:');
+    const prevBankId = process.env.BQL_BANK_ID;
+    const prevAccountNo = process.env.BQL_ACCOUNT_NO;
+    const prevAccountName = process.env.BQL_ACCOUNT_NAME;
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevJwtSecret = process.env.JWT_SECRET;
+    try {
+      process.env.BQL_BANK_ID = 'ICB';
+      process.env.BQL_ACCOUNT_NO = '112233445566';
+      process.env.BQL_ACCOUNT_NAME = 'BAN QUAN LY TEST';
+
+      const qrValidRes = await invokeInvoices({
+        method: 'GET',
+        url: `/${secInvoice.id}/vietqr`,
+        token: resident2Token,
+      });
+      assert(
+        qrValidRes.statusCode === 200 &&
+          qrValidRes.body?.data?.bankId === 'ICB' &&
+          qrValidRes.body?.data?.accountNo === '112233445566' &&
+          qrValidRes.body?.data?.accountName === 'BAN QUAN LY TEST' &&
+          typeof qrValidRes.body?.data?.transferContent === 'string' &&
+          qrValidRes.body?.data?.vietQrUrl?.includes('ICB-112233445566-'),
+        'INV-INT-09A: GET /:id/vietqr trả về đầy đủ bankId, accountNo, accountName, transferContent, vietQrUrl (B01)'
+      );
+
+      delete process.env.BQL_BANK_ID;
+      delete process.env.BQL_ACCOUNT_NO;
+      process.env.JWT_SECRET = 'ProdIntegrationSecretAtLeast32CharsLong987654';
+      process.env.NODE_ENV = 'production';
+      const prodResident2Token = createAuthToken(residentUser2);
+      const qrProdMissingRes = await invokeInvoices({
+        method: 'GET',
+        url: `/${secInvoice.id}/vietqr`,
+        token: prodResident2Token,
+      });
+      assert(
+        qrProdMissingRes.statusCode === 503,
+        'INV-INT-09B: Production thiếu BQL_BANK_ID/BQL_ACCOUNT_NO phải từ chối 503 (không dùng fallback MB/9999999999)'
+      );
+    } finally {
+      if (prevNodeEnv !== undefined) process.env.NODE_ENV = prevNodeEnv;
+      else delete process.env.NODE_ENV;
+      if (prevJwtSecret !== undefined) process.env.JWT_SECRET = prevJwtSecret;
+      else delete process.env.JWT_SECRET;
+      if (prevBankId !== undefined) process.env.BQL_BANK_ID = prevBankId;
+      else delete process.env.BQL_BANK_ID;
+      if (prevAccountNo !== undefined) process.env.BQL_ACCOUNT_NO = prevAccountNo;
+      else delete process.env.BQL_ACCOUNT_NO;
+      if (prevAccountName !== undefined) process.env.BQL_ACCOUNT_NAME = prevAccountName;
+      else delete process.env.BQL_ACCOUNT_NAME;
+    }
+
+    // -----------------------------------------------------------------------
+    // INV-INT-10 (F-06): PAYMENT PERSISTENT IDEMPOTENCY & CROSS-INVOICE TRANSACTION CODE
+    // -----------------------------------------------------------------------
+    console.log('\n11. Kiểm thử F-06: Thanh toán Idempotency bền vững & Chống tái sử dụng transactionCode chéo hóa đơn:');
+    const payIdemKey = `pay-idem-${RUN_KEY}`;
+    const payIdemBody = {
+      paidAmount: '50000.00',
+      paymentMethod: PaymentMethod.CASH,
+      note: 'Thanh toán tiền mặt có Idempotency-Key',
+    };
+    const firstPayRes = await invokeInvoices({
+      method: 'PUT',
+      url: `/${secInvoice.id}/status`,
+      token: bqlToken,
+      headers: { 'Idempotency-Key': payIdemKey },
+      body: payIdemBody,
+    });
+    const replayPayRes = await invokeInvoices({
+      method: 'PUT',
+      url: `/${secInvoice.id}/status`,
+      token: bqlToken,
+      headers: { 'Idempotency-Key': payIdemKey },
+      body: payIdemBody,
+    });
+    const secInvAfterReplay = await prisma.invoice.findUnique({
+      where: { id: secInvoice.id },
+      include: { payments: true },
+    });
+    secInvAfterReplay?.payments.forEach((p: any) => tracker.trackPayment(p.id));
+
+    assert(
+      firstPayRes.statusCode === 200 &&
+        replayPayRes.statusCode === 200 &&
+        replayPayRes.headers['idempotency-replayed'] === 'true' &&
+        secInvAfterReplay?.paidAmount.toFixed(2) === '150000.00' &&
+        secInvAfterReplay?.payments.length === 2,
+      `INV-INT-10A: Retry thanh toán cùng Idempotency-Key không cộng dồn 2 lần (paidAmount=${secInvAfterReplay?.paidAmount.toFixed(2)}, payments=${secInvAfterReplay?.payments.length})`
+    );
+
+    const mismatchPayIdemRes = await invokeInvoices({
+      method: 'PUT',
+      url: `/${secInvoice.id}/status`,
+      token: bqlToken,
+      headers: { 'Idempotency-Key': payIdemKey },
+      body: { ...payIdemBody, paidAmount: '60000.00' },
+    });
+    assert(
+      mismatchPayIdemRes.statusCode === 409,
+      'INV-INT-10B: Tái sử dụng Idempotency-Key thanh toán với số tiền khác trả về 409 Conflict'
+    );
+
+    // Dùng lại transactionCode của secInvoice (kể cả viết thường) trên hóa đơn KHÁC (createdInvoiceId) -> 409
+    if (createdInvoiceId) {
+      const crossInvoiceDupTxRes = await invokeInvoices({
+        method: 'PUT',
+        url: `/${createdInvoiceId}/status`,
+        token: bqlToken,
+        body: {
+          paidAmount: '50000.00',
+          paymentMethod: PaymentMethod.VIETQR,
+          transactionCode: `tx_dup_chk_${RUN_KEY}`.toLowerCase(),
+        },
+      });
+      assert(
+        crossInvoiceDupTxRes.statusCode === 409,
+        'INV-INT-10C: Chặn 409 Conflict khi tái sử dụng transactionCode trên một hóa đơn khác (không phân biệt hoa/thường)'
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // INV-INT-11 (F-07): RÀNG BUỘC POSTGRESQL CHECK CONSTRAINTS TRỰC TIẾP TRONG CSDL
+    // -----------------------------------------------------------------------
+    console.log('\n12. Kiểm thử F-07: PostgreSQL CHECK Constraints chặn dữ liệu tài chính sai lệch:');
+    let checkConstraintRejected = false;
+    let checkConstraintErrorDetail = '';
+    try {
+      const inserted = await prisma.$queryRaw<Array<{ id: number }>>`
+        INSERT INTO "Invoice" ("roomId", "month", "managementFee", "parkingFee", "waterFee", "otherFee", "totalAmount", "paidAmount", "status", "updatedAt")
+        VALUES (${testRoom2.id}, '2028-01', -100.00, 0, 0, 0, -100.00, 0, 'UNPAID', NOW())
+        RETURNING "id"
+      `;
+      if (Array.isArray(inserted)) {
+        for (const row of inserted) {
+          tracker.trackInvoice(row.id);
+        }
+      }
+    } catch (err: any) {
+      const pgCode = err?.meta?.code || err?.code;
+      const pgMessage = `${err?.meta?.message || ''} ${err?.message || ''}`;
+      checkConstraintRejected =
+        pgCode === '23514' && pgMessage.includes('Invoice_fees_non_negative_check');
+      if (!checkConstraintRejected) {
+        checkConstraintErrorDetail = `code=${String(pgCode)}, message=${pgMessage}`;
+      }
+    }
+    assert(
+      checkConstraintRejected,
+      `INV-INT-11: PostgreSQL CHECK constraint Invoice_fees_non_negative_check (23514) từ chối dữ liệu phí âm${
+        checkConstraintErrorDetail ? ` [${checkConstraintErrorDetail}]` : ''
+      }`
     );
   } finally {
     // Không cleanup ở đây; cleanup được Runner quản lý tập trung trong khối finally của tiến trình

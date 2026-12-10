@@ -2,23 +2,59 @@ import { Request, Response, NextFunction } from 'express';
 import { ApiResponse } from '../types/api-response';
 
 /**
- * Hàm khử nhạy cảm thông điệp log để không in secret, token hay dữ liệu nhạy cảm
+ * Hàm khử nhạy cảm thông điệp log:
+ * - Chặn CRLF log injection (\r, \n)
+ * - Ẩn mật khẩu DB URL, Bearer Token, bare JWT (eyJ...), JSON credentials, API secrets
  */
 export function sanitizeForLog(text: string): string {
   if (!text || typeof text !== 'string') return '';
   return text
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/(postgresql|postgres|mysql|mongodb|redis):\/\/[^:\s]+:[^@\s]+@/gi, '$1://[REDACTED]@')
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
-    .replace(/(token|password|secret|apikey)[=:\s]+[^\s&"'}]+/gi, '$1=[REDACTED]');
+    .replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9._-]+\.[A-Za-z0-9._-]+/g, '[JWT_REDACTED]')
+    .replace(
+      /("(?:password|currentPassword|newPassword|confirmPassword|token|jwt|secret|apiSecret|api[_-]?key|cloudinaryApiSecret|intentToken)"\s*:\s*)"[^"]*"/gi,
+      '$1"[REDACTED]"'
+    )
+    .replace(/(token|password|secret|api[_-]?key|secret[_-]?key)[=:\s]+[^\s&"'}]+/gi, '$1=[REDACTED]');
+}
+
+/**
+ * Ánh xạ mã lỗi Prisma Client sang HTTP status và thông điệp an toàn (không lộ chi tiết SQL)
+ */
+export function mapPrismaError(err: any): { statusCode: number; message: string } | null {
+  const code = err?.code;
+  if (typeof code !== 'string') return null;
+
+  switch (code) {
+    case 'P2002':
+      return {
+        statusCode: 409,
+        message: 'Dữ liệu bị trùng lặp hoặc vi phạm ràng buộc duy nhất.',
+      };
+    case 'P2003':
+      return {
+        statusCode: 400,
+        message: 'Tham chiếu dữ liệu liên kết không hợp lệ hoặc đang được sử dụng.',
+      };
+    case 'P2025':
+      return {
+        statusCode: 404,
+        message: 'Không tìm thấy bản ghi dữ liệu được yêu cầu.',
+      };
+    case 'P2034':
+      return {
+        statusCode: 409,
+        message: 'Xung đột giao dịch đồng thời trên cơ sở dữ liệu. Vui lòng thử lại.',
+      };
+    default:
+      return null;
+  }
 }
 
 /**
  * Global Express Error Handler Middleware
- * Bắt và chuẩn hóa toàn bộ lỗi phát sinh trong luồng xử lý HTTP Request của Express:
- * - JSON request sai cú pháp từ body-parser -> HTTP 400 chuẩn JSON API contract
- * - Payload vượt quá dung lượng cho phép -> HTTP 413 chuẩn JSON API contract
- * - Từ chối chính sách CORS -> HTTP 403 chuẩn JSON API contract
- * - Lỗi hệ thống / runtime không dự kiến -> HTTP 500 với thông báo chung, ngăn chặn rò rỉ stack trace, SQL, file path, hoặc credentials
- * - Nếu response headers đã được gửi -> ủy thác cho Express next(err) theo chuẩn Express
  */
 export function globalErrorHandler(
   err: any,
@@ -26,7 +62,6 @@ export function globalErrorHandler(
   res: Response,
   next: NextFunction
 ): void {
-  // 1. Nếu headers đã được gửi xuống client, bắt buộc phải ủy thác cho handler mặc định của Express
   if (res.headersSent) {
     return next(err);
   }
@@ -34,7 +69,6 @@ export function globalErrorHandler(
   let statusCode = 500;
   let clientMessage = 'Đã xảy ra lỗi nội bộ máy chủ. Vui lòng thử lại sau.';
 
-  // 2. Nhận diện các lớp lỗi cú pháp JSON và tải trọng (Body Parser)
   const isSyntaxError =
     (err instanceof SyntaxError || err?.name === 'SyntaxError') &&
     (err?.status === 400 || err?.statusCode === 400 || 'body' in (err || {}) || err?.type === 'entity.parse.failed');
@@ -43,7 +77,9 @@ export function globalErrorHandler(
     err?.type === 'entity.too.large' || err?.status === 413 || err?.statusCode === 413;
 
   const isCorsError =
-    err?.name === 'CorsError' || (typeof err?.message === 'string' && err.message.includes('CORS'));
+    err?.name === 'CorsError' || err?.code === 'CORS_NOT_ALLOWED';
+
+  const mappedPrisma = mapPrismaError(err);
 
   if (isSyntaxError) {
     statusCode = 400;
@@ -54,17 +90,21 @@ export function globalErrorHandler(
   } else if (isCorsError) {
     statusCode = 403;
     clientMessage = 'Yêu cầu bị từ chối bởi chính sách CORS.';
+  } else if (mappedPrisma) {
+    statusCode = mappedPrisma.statusCode;
+    clientMessage = mappedPrisma.message;
   }
 
-  // 3. Ghi log phía server phục vụ điều tra sự cố (Lọc bỏ token, mật khẩu, API secret)
-  const safeMethod = req.method;
+  const safeRequestId = req.requestId ? `[req:${sanitizeForLog(req.requestId)}] ` : '';
+  const safeMethod = sanitizeForLog(String(req.method || 'UNKNOWN'));
   const safeUrl = sanitizeForLog(req.originalUrl || req.url);
-  const safeErrName = err?.name || 'Error';
+  const safeErrName = sanitizeForLog(String(err?.name || 'Error'));
   const safeErrMsg = sanitizeForLog(typeof err?.message === 'string' ? err.message : 'Unknown error');
 
-  console.error(`[GlobalErrorHandler] [${safeMethod}] ${safeUrl} -> HTTP ${statusCode} | ${safeErrName}: ${safeErrMsg}`);
+  console.error(
+    `[GlobalErrorHandler] ${safeRequestId}[${safeMethod}] ${safeUrl} -> HTTP ${statusCode} | ${safeErrName}: ${safeErrMsg}`
+  );
 
-  // 4. Trả lời Client theo đúng cấu trúc ApiResponse chuẩn của toàn hệ thống
   const responseBody: ApiResponse<null> = {
     success: false,
     data: null,

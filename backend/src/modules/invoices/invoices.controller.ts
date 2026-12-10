@@ -8,7 +8,14 @@ import { Router, Request, Response } from 'express';
 import { Prisma, Role, InvoiceStatus } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireAuth, requireRoles } from '../../common/middleware/auth';
-import { generateVietQRUrl } from '../../common/utils/vietqr';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
+import { generateVietQRDetails, VietQRConfigError } from '../../common/utils/vietqr';
+import {
+  executeWithIdempotency,
+  extractIdempotencyKeyHeader,
+  IdempotencyValidationError,
+} from '../../common/utils/idempotency';
+import { parsePaginationParams, parsePositiveInt } from '../../common/utils/validation';
 import {
   normalizeMonth,
   validateCreateInvoiceInput,
@@ -40,9 +47,11 @@ router.get('/', async (req: Request, res: Response) => {
 
     const { month, status, roomId, page = '1', limit = '20' } = req.query;
 
-    const pageNum = Math.max(1, parseInt(String(page), 10) || 1);
-    const limitNum = Math.min(100, Math.max(1, parseInt(String(limit), 10) || 20));
-    const skip = (pageNum - 1) * limitNum;
+    const pag = parsePaginationParams(page, limit);
+    if (!pag.isValid) {
+      return res.status(400).json({ success: false, data: null, message: pag.error });
+    }
+    const { page: pageNum, limit: limitNum, skip } = pag;
 
     const where: any = {};
 
@@ -66,8 +75,16 @@ router.get('/', async (req: Request, res: Response) => {
       where.roomId = currentUser.roomId;
     } else if (currentUser.role === Role.ADMIN || currentUser.role === Role.BQL) {
       // BQL & Admin có toàn quyền tra cứu và lọc theo căn hộ
-      if (roomId && !isNaN(Number(roomId))) {
-        where.roomId = Number(roomId);
+      if (roomId !== undefined && roomId !== '') {
+        const parsedRoomFilter = parsePositiveInt(roomId);
+        if (!parsedRoomFilter) {
+          return res.status(400).json({
+            success: false,
+            data: null,
+            message: 'Tham số roomId không hợp lệ.',
+          });
+        }
+        where.roomId = parsedRoomFilter;
       }
     }
 
@@ -127,7 +144,7 @@ router.get('/', async (req: Request, res: Response) => {
       message: 'Danh sách hóa đơn phí dịch vụ tòa nhà.',
     });
   } catch (error: any) {
-    console.error('[Invoices Controller Error - GET /]:', error?.message || error);
+    console.error('[Invoices Controller Error - GET /]:', sanitizeForLog(String(error?.message || error)));
     res.status(500).json({
       success: false,
       data: null,
@@ -227,7 +244,7 @@ router.post('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, res: R
       throw err;
     }
   } catch (error: any) {
-    console.error('[Invoices Controller Error - POST /]:', error?.message || error);
+    console.error('[Invoices Controller Error - POST /]:', sanitizeForLog(String(error?.message || error)));
     res.status(500).json({
       success: false,
       data: null,
@@ -266,14 +283,24 @@ router.get('/my-invoice', async (req: Request, res: Response) => {
       effectiveRoomId = currentUser.roomId;
     } else {
       // BQL & Admin có thể tra cứu theo roomId truyền vào
-      if (!req.query.roomId || isNaN(Number(req.query.roomId))) {
+      const parsedRoomId = parsePositiveInt(req.query.roomId);
+      if (!parsedRoomId) {
         return res.status(400).json({
           success: false,
           data: null,
-          message: 'Vui lòng cung cấp tham số roomId của căn hộ cần tra cứu.',
+          message: 'Vui lòng cung cấp tham số roomId hợp lệ của căn hộ cần tra cứu.',
         });
       }
-      effectiveRoomId = Number(req.query.roomId);
+      effectiveRoomId = parsedRoomId;
+    }
+
+    const pag = parsePaginationParams(req.query.page, req.query.limit);
+    if (!pag.isValid) {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: pag.error,
+      });
     }
 
     const where: any = { roomId: effectiveRoomId };
@@ -291,19 +318,30 @@ router.get('/my-invoice', async (req: Request, res: Response) => {
       }
     }
 
-    const invoices = await prisma.invoice.findMany({
-      where,
-      include: { room: true, payments: true },
-      orderBy: { createdAt: 'desc' },
-    });
+    const [total, invoices] = await Promise.all([
+      prisma.invoice.count({ where }),
+      prisma.invoice.findMany({
+        where,
+        include: { room: true, payments: true },
+        orderBy: { createdAt: 'desc' },
+        skip: pag.skip,
+        take: pag.limit,
+      }),
+    ]);
 
     res.json({
       success: true,
       data: invoices,
+      pagination: {
+        page: pag.page,
+        limit: pag.limit,
+        total,
+        totalPages: Math.ceil(total / pag.limit),
+      },
       message: 'Chi tiết hóa đơn căn hộ.',
     });
   } catch (error: any) {
-    console.error('[Invoices Controller Error - GET /my-invoice]:', error?.message || error);
+    console.error('[Invoices Controller Error - GET /my-invoice]:', sanitizeForLog(String(error?.message || error)));
     res.status(500).json({
       success: false,
       data: null,
@@ -313,7 +351,7 @@ router.get('/my-invoice', async (req: Request, res: Response) => {
 });
 
 // =========================================================================
-// 4. SINH MÃ VIETQR CHUYỂN KHOẢN NGÂN HÀNG ĐỘNG (BẢO VỆ CHỐNG IDOR)
+// 4. SINH MÃ VIETQR CHUYỂN KHOẢN NGÂN HÀNG ĐỘNG (BẢO VỆ CHỐNG IDOR + B01 CONTRACT)
 // GET /api/invoices/:id/vietqr
 // =========================================================================
 router.get('/:id/vietqr', async (req: Request, res: Response) => {
@@ -328,8 +366,8 @@ router.get('/:id/vietqr', async (req: Request, res: Response) => {
       });
     }
 
-    const invoiceId = Number(req.params.id);
-    if (isNaN(invoiceId) || invoiceId <= 0) {
+    const invoiceId = parsePositiveInt(req.params.id);
+    if (!invoiceId) {
       return res.status(400).json({
         success: false,
         data: null,
@@ -343,8 +381,6 @@ router.get('/:id/vietqr', async (req: Request, res: Response) => {
     });
 
     // BẢO MẬT CHỐNG DÒ QUÉT IDOR (ANTI-ENUMERATION):
-    // Cư dân chỉ được xem mã VietQR của đúng căn hộ mình đang ở
-    // Nếu hóa đơn thuộc căn hộ khác, trả về 404 để không xác nhận sự tồn tại
     if (!invoice || (currentUser.role === Role.RESIDENT && invoice.roomId !== currentUser.roomId)) {
       return res.status(404).json({
         success: false,
@@ -369,6 +405,10 @@ router.get('/:id/vietqr', async (req: Request, res: Response) => {
           paidAmount: invoice.paidAmount,
           remainingAmount: new Prisma.Decimal(0),
           isFullyPaid: true,
+          bankId: null,
+          accountNo: null,
+          accountName: null,
+          transferContent: null,
           vietQrUrl: null,
         },
         message: 'Hóa đơn này đã được thanh toán đầy đủ 100%. Không cần sinh mã VietQR.',
@@ -378,9 +418,8 @@ router.get('/:id/vietqr', async (req: Request, res: Response) => {
     // Chuyển đổi an toàn sang VND số nguyên cho cổng VietQR
     const remainingVnd = Math.round(remainingDec.toNumber());
 
-    // Sinh link mã VietQR động trực tiếp từ chuẩn quốc gia NAPAS 24/7
-    // Cấu hình ngân hàng lấy từ biến môi trường của dự án (client không thể ghi đè)
-    const qrUrl = generateVietQRUrl({
+    // Sinh đầy đủ thông tin chuyển khoản ngân hàng & link VietQR động (fail-closed ở Prod nếu thiếu env)
+    const qrDetails = generateVietQRDetails({
       amount: remainingVnd,
       description: `HOA DON PHONG ${invoice.room.roomNumber} T${invoice.month}`,
     });
@@ -394,12 +433,24 @@ router.get('/:id/vietqr', async (req: Request, res: Response) => {
         paidAmount: invoice.paidAmount,
         remainingAmount: remainingDec,
         isFullyPaid: false,
-        vietQrUrl: qrUrl,
+        bankId: qrDetails.bankId,
+        accountNo: qrDetails.accountNo,
+        accountName: qrDetails.accountName,
+        transferContent: qrDetails.transferContent,
+        vietQrUrl: qrDetails.vietQrUrl,
       },
       message: 'Sinh mã VietQR thanh toán thành công.',
     });
   } catch (error: any) {
-    console.error('[Invoices Controller Error - GET /:id/vietqr]:', error?.message || error);
+    if (error instanceof VietQRConfigError) {
+      const status = error.code === 'VIETQR_INVALID_INPUT' ? 400 : 503;
+      return res.status(status).json({
+        success: false,
+        data: null,
+        message: error.message,
+      });
+    }
+    console.error('[Invoices Controller Error - GET /:id/vietqr]:', sanitizeForLog(String(error?.message || error)));
     res.status(500).json({
       success: false,
       data: null,
@@ -414,8 +465,10 @@ router.get('/:id/vietqr', async (req: Request, res: Response) => {
 // =========================================================================
 router.put('/:id/status', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, res: Response) => {
   try {
-    const invoiceId = Number(req.params.id);
-    if (isNaN(invoiceId) || invoiceId <= 0) {
+    const idempotencyKey = extractIdempotencyKeyHeader(req.headers['idempotency-key']);
+
+    const invoiceId = parsePositiveInt(req.params.id);
+    if (!invoiceId) {
       return res.status(400).json({
         success: false,
         data: null,
@@ -433,118 +486,176 @@ router.put('/:id/status', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
     }
 
     const { status, paymentMethod, paidAmount, transactionCode, note } = validation.parsed;
+    const actingUserId = req.user!.id;
 
-    // Bọc trong Prisma Transaction để đảm bảo tính nguyên tử (Atomicity)
-    const result = await prisma.$transaction(async (tx) => {
-      // Row-Level Lock trên PostgreSQL để tuần tự hóa các giao dịch đồng thời (Concurrency Safety)
-      // Sử dụng $queryRaw thay vì $executeRaw vì câu lệnh SELECT ... FOR UPDATE trả về tập kết quả
-      try {
-        await tx.$queryRaw`SELECT "id" FROM "Invoice" WHERE "id" = ${invoiceId} FOR UPDATE`;
-      } catch (lockError: any) {
-        console.error('[Invoices Controller - Concurrency Lock Error]:', lockError?.message || lockError);
-        throw new Error('LOCK_FAILED: Không thể thiết lập khóa an toàn cho hóa đơn. Vui lòng thử lại.');
-      }
+    const idempotentOutcome = await executeWithIdempotency({
+      userId: actingUserId,
+      endpoint: `PUT /api/invoices/${invoiceId}/status`,
+      idempotencyKey,
+      requestPayload: {
+        invoiceId,
+        status: status ?? null,
+        paymentMethod,
+        paidAmount: paidAmount ? paidAmount.toString() : null,
+        transactionCode,
+        note,
+      },
+      runInTransaction: async (tx) => {
+        try {
+          await tx.$queryRaw`SELECT "id" FROM "Invoice" WHERE "id" = ${invoiceId} FOR UPDATE`;
+        } catch (lockError: any) {
+          console.error('[Invoices Controller - Concurrency Lock Error]:', sanitizeForLog(String(lockError?.message || lockError)));
+          throw new Error('LOCK_FAILED: Không thể thiết lập khóa an toàn cho hóa đơn. Vui lòng thử lại.');
+        }
 
-      const invoice = await tx.invoice.findUnique({
-        where: { id: invoiceId },
-        include: { room: true },
-      });
-
-      if (!invoice) {
-        return null;
-      }
-
-      const totalAmount = new Prisma.Decimal(invoice.totalAmount);
-      const currentPaid = new Prisma.Decimal(invoice.paidAmount || 0);
-      const remainingAmount = Prisma.Decimal.max(new Prisma.Decimal(0), totalAmount.minus(currentPaid));
-
-      // 1. Kiểm tra trạng thái chuyển đổi hợp lệ
-      if (status === InvoiceStatus.UNPAID && currentPaid.greaterThan(0)) {
-        throw new Error('INVALID_TRANSITION: Không thể chuyển trạng thái về UNPAID khi hóa đơn đã có khoản thanh toán được ghi nhận.');
-      }
-
-      // 2. Kiểm tra hóa đơn đã thanh toán đủ 100%
-      if (remainingAmount.isZero() && paidAmount && !paidAmount.isZero()) {
-        throw new Error('ALREADY_PAID: Hóa đơn này đã được thanh toán đầy đủ 100%. Không thể nộp thêm tiền.');
-      }
-
-      // 3. Chặn thanh toán vượt quá số tiền còn lại (Overpayment Prevention)
-      if (paidAmount && paidAmount.greaterThan(remainingAmount)) {
-        throw new Error(
-          `OVERPAYMENT: Số tiền thanh toán (${paidAmount.toString()} VND) vượt quá số tiền còn lại cần nộp (${remainingAmount.toString()} VND).`
-        );
-      }
-
-      // 4. Nếu BQL chọn đánh dấu PAID mà không nhập paidAmount, tự động bù đủ số tiền còn lại
-      let effectivePaidAmount = paidAmount;
-      if (!effectivePaidAmount && status === InvoiceStatus.PAID && remainingAmount.greaterThan(0)) {
-        effectivePaidAmount = remainingAmount;
-      }
-
-      let paymentRecord = null;
-      let newPaidAmount = currentPaid;
-
-      // Nếu có số tiền thanh toán thực tế được ghi nhận
-      if (effectivePaidAmount && !effectivePaidAmount.isZero()) {
-        paymentRecord = await tx.payment.create({
-          data: {
-            invoiceId,
-            amount: effectivePaidAmount,
-            paymentMethod,
-            transactionCode,
-            note,
-          },
+        const invoice = await tx.invoice.findUnique({
+          where: { id: invoiceId },
+          include: { room: true },
         });
-        newPaidAmount = currentPaid.plus(effectivePaidAmount);
-      }
 
-      // Xác định trạng thái thanh toán mới
-      let calculatedStatus: InvoiceStatus;
-      if (status) {
-        calculatedStatus = status;
-      } else {
-        if (newPaidAmount.greaterThanOrEqualTo(totalAmount)) {
-          calculatedStatus = InvoiceStatus.PAID;
-        } else if (newPaidAmount.greaterThan(0)) {
+        if (!invoice) {
+          return {
+            statusCode: 404,
+            persistIdempotency: false,
+            body: {
+              success: false,
+              data: null,
+              message: 'Không tìm thấy hóa đơn cần cập nhật thanh toán.',
+            },
+          };
+        }
+
+        const totalAmount = new Prisma.Decimal(invoice.totalAmount);
+        const currentPaid = new Prisma.Decimal(invoice.paidAmount || 0);
+        const remainingAmount = Prisma.Decimal.max(new Prisma.Decimal(0), totalAmount.minus(currentPaid));
+
+        // 1. Kiểm tra trạng thái chuyển đổi hợp lệ
+        if (status === InvoiceStatus.UNPAID && currentPaid.greaterThan(0)) {
+          throw new Error('INVALID_TRANSITION: Không thể chuyển trạng thái về UNPAID khi hóa đơn đã có khoản thanh toán được ghi nhận.');
+        }
+
+        // 2. Chống ghi nhận trùng mã giao dịch ngân hàng trên TOÀN HỆ THỐNG (cross-invoice protection)
+        if (transactionCode) {
+          const duplicateTx = await tx.payment.findFirst({
+            where: { transactionCode },
+            select: { id: true, invoiceId: true },
+          });
+          if (duplicateTx) {
+            throw new Error(
+              duplicateTx.invoiceId === invoiceId
+                ? `DUPLICATE_TRANSACTION_CODE: Mã giao dịch [${transactionCode}] đã được ghi nhận cho hóa đơn này.`
+                : `DUPLICATE_TRANSACTION_CODE: Mã giao dịch [${transactionCode}] đã được sử dụng cho một hóa đơn khác.`
+            );
+          }
+        }
+
+        // 3. Kiểm tra hóa đơn đã thanh toán đủ 100%
+        if (remainingAmount.isZero() && paidAmount && !paidAmount.isZero()) {
+          throw new Error('ALREADY_PAID: Hóa đơn này đã được thanh toán đầy đủ 100%. Không thể nộp thêm tiền.');
+        }
+
+        // 4. Chặn thanh toán vượt quá số tiền còn lại (Overpayment Prevention)
+        if (paidAmount && paidAmount.greaterThan(remainingAmount)) {
+          throw new Error(
+            `OVERPAYMENT: Số tiền thanh toán (${paidAmount.toString()} VND) vượt quá số tiền còn lại cần nộp (${remainingAmount.toString()} VND).`
+          );
+        }
+
+        // 5. Nếu BQL chọn đánh dấu PAID mà không nhập paidAmount, tự động bù đủ số tiền còn lại
+        let effectivePaidAmount = paidAmount;
+        if (!effectivePaidAmount && status === InvoiceStatus.PAID && remainingAmount.greaterThan(0)) {
+          effectivePaidAmount = remainingAmount;
+        }
+
+        const paymentIncrement =
+          effectivePaidAmount && !effectivePaidAmount.isZero()
+            ? effectivePaidAmount
+            : new Prisma.Decimal(0);
+        const newPaidAmount = currentPaid.plus(paymentIncrement);
+
+        // 6. Tính trạng thái kế toán duy nhất hợp lệ từ newPaidAmount & totalAmount (Prisma.Decimal)
+        let calculatedStatus: InvoiceStatus;
+        if (newPaidAmount.isZero()) {
+          calculatedStatus = InvoiceStatus.UNPAID;
+        } else if (newPaidAmount.lessThan(totalAmount)) {
           calculatedStatus = InvoiceStatus.PARTIALLY_PAID;
         } else {
-          calculatedStatus = InvoiceStatus.UNPAID;
+          calculatedStatus = InvoiceStatus.PAID;
         }
-      }
 
-      const updatedInvoice = await tx.invoice.update({
-        where: { id: invoiceId },
-        data: {
-          status: calculatedStatus,
-          paidAmount: newPaidAmount,
-        },
-        include: {
-          room: true,
-          payments: true,
-        },
-      });
+        // Từ chối nghiêm ngặt nếu client gửi status mâu thuẫn với tổng tiền thanh toán thực tế
+        if (status && status !== calculatedStatus) {
+          throw new Error(
+            `STATUS_MISMATCH: Trạng thái yêu cầu (${status}) không khớp với tổng tiền đã thanh toán (${newPaidAmount.toString()} / ${totalAmount.toString()} VND; trạng thái hợp lệ là ${calculatedStatus}).`
+          );
+        }
 
-      return { updatedInvoice, paymentRecord };
+        if (!paymentIncrement.isZero()) {
+          await tx.payment.create({
+            data: {
+              invoiceId,
+              amount: paymentIncrement,
+              paymentMethod,
+              transactionCode,
+              note,
+            },
+          });
+        }
+
+        const updatedInvoice = await tx.invoice.update({
+          where: { id: invoiceId },
+          data: {
+            status: calculatedStatus,
+            paidAmount: newPaidAmount,
+          },
+          include: {
+            room: true,
+            payments: true,
+          },
+        });
+
+        return {
+          statusCode: 200,
+          body: {
+            success: true,
+            data: updatedInvoice,
+            message: 'Cập nhật trạng thái thanh toán và ghi nhận giao dịch thành công.',
+          },
+        };
+      },
     });
 
-    if (!result) {
-      return res.status(404).json({
+    if (idempotentOutcome.replayed) {
+      res.setHeader?.('Idempotency-Replayed', 'true');
+    } else if (idempotentOutcome.retryAfterSeconds) {
+      res.setHeader?.('Retry-After', String(idempotentOutcome.retryAfterSeconds));
+    }
+
+    return res.status(idempotentOutcome.statusCode).json(idempotentOutcome.body);
+  } catch (error: any) {
+    if (error instanceof IdempotencyValidationError) {
+      return res.status(error.statusCode).json({ success: false, data: null, message: error.message });
+    }
+    if (error?.code === 'P2002') {
+      return res.status(409).json({
         success: false,
         data: null,
-        message: 'Không tìm thấy hóa đơn cần cập nhật thanh toán.',
+        message: 'Mã giao dịch (transactionCode) đã tồn tại trên hệ thống.',
+      });
+    }
+    if (error.message?.startsWith('DUPLICATE_TRANSACTION_CODE:')) {
+      return res.status(409).json({
+        success: false,
+        data: null,
+        message: error.message.replace(/^[A-Z_]+:\s*/, ''),
       });
     }
 
-    res.json({
-      success: true,
-      data: result.updatedInvoice,
-      message: 'Cập nhật trạng thái thanh toán và ghi nhận giao dịch thành công.',
-    });
-  } catch (error: any) {
     if (
       error.message?.startsWith('INVALID_TRANSITION:') ||
       error.message?.startsWith('ALREADY_PAID:') ||
-      error.message?.startsWith('OVERPAYMENT:')
+      error.message?.startsWith('OVERPAYMENT:') ||
+      error.message?.startsWith('STATUS_MISMATCH:')
     ) {
       return res.status(400).json({
         success: false,
@@ -561,7 +672,7 @@ router.put('/:id/status', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
       });
     }
 
-    console.error('[Invoices Controller Error - PUT /:id/status]:', error?.message || error);
+    console.error('[Invoices Controller Error - PUT /:id/status]:', sanitizeForLog(String(error?.message || error)));
     res.status(500).json({
       success: false,
       data: null,

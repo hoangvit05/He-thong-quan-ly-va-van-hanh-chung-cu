@@ -5,7 +5,19 @@ import { Router, Request, Response } from 'express';
 import { TicketStatus, Role } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireAuth, requireRoles } from '../../common/middleware/auth';
-import { isValidMediaUrl, sanitizeMaterials } from '../../common/utils/validation';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
+import { ticketCreateRateLimiter } from '../../common/middleware/rate-limit';
+import {
+  executeWithIdempotency,
+  extractIdempotencyKeyHeader,
+  IdempotencyValidationError,
+} from '../../common/utils/idempotency';
+import {
+  isValidMediaUrl,
+  parsePaginationParams,
+  parsePositiveInt,
+  sanitizeMaterials,
+} from '../../common/utils/validation';
 import {
   isValidTicketStatus,
   canTransitionTicketStatus,
@@ -18,6 +30,10 @@ const router = Router();
 
 // Bộ nhớ đệm Debounce chống gửi lặp đồng thời (Concurrent Double-Click / Race Condition Prevention)
 const recentSubmissions = new Map<string, number>();
+
+export function resetTicketDebounce(): void {
+  recentSubmissions.clear();
+}
 
 function cleanOldSubmissions(): void {
   const now = Date.now();
@@ -36,7 +52,7 @@ router.use(requireAuth);
 // 1. LẤY DANH SÁCH PHIẾU BÁO HỎNG (Có phân trang, bộ lọc và phân quyền xem)
 // GET /api/tickets hoặc GET /api/technician/tickets
 // =========================================================================
-router.get('/', async (req: Request, res: Response) => {
+async function listTicketsHandler(req: Request, res: Response) {
   try {
     const {
       status,
@@ -50,9 +66,11 @@ router.get('/', async (req: Request, res: Response) => {
       limit = '20',
     } = req.query;
 
-    const pageNum = Math.max(1, parseInt(String(page), 10) || 1);
-    const limitNum = Math.min(100, Math.max(1, parseInt(String(limit), 10) || 20));
-    const skip = (pageNum - 1) * limitNum;
+    const pag = parsePaginationParams(page, limit);
+    if (!pag.isValid) {
+      return res.status(400).json({ success: false, data: null, message: pag.error });
+    }
+    const { page: pageNum, limit: limitNum, skip } = pag;
 
     const where: any = {};
     const currentUser = req.user!; // Đã được bảo vệ bởi requireAuth
@@ -75,11 +93,13 @@ router.get('/', async (req: Request, res: Response) => {
       where.technicianId = currentUser.id;
     } else if (currentUser.role === Role.ADMIN || currentUser.role === Role.BQL) {
       // BQL & Admin có quyền lọc theo cư dân hoặc thợ cụ thể (kể cả trên /api/tickets và route alias /api/technician/tickets)
-      if (residentId && !isNaN(Number(residentId))) {
-        where.residentId = Number(residentId);
+      const parsedResidentId = parsePositiveInt(residentId);
+      if (parsedResidentId) {
+        where.residentId = parsedResidentId;
       }
-      if (technicianId && !isNaN(Number(technicianId))) {
-        where.technicianId = Number(technicianId);
+      const parsedTechnicianId = parsePositiveInt(technicianId);
+      if (parsedTechnicianId) {
+        where.technicianId = parsedTechnicianId;
       }
     }
 
@@ -88,16 +108,17 @@ router.get('/', async (req: Request, res: Response) => {
       where.status = status;
     }
     if (category) {
-      where.category = { contains: String(category).trim(), mode: 'insensitive' };
+      where.category = { contains: String(category).trim().slice(0, 50), mode: 'insensitive' };
     }
-    if (roomId && !isNaN(Number(roomId))) {
-      where.roomId = Number(roomId);
+    const parsedRoomId = parsePositiveInt(roomId);
+    if (parsedRoomId) {
+      where.roomId = parsedRoomId;
     }
     if (isDuplicate !== undefined) {
       where.isDuplicate = isDuplicate === 'true';
     }
     if (search && typeof search === 'string' && search.trim().length > 0) {
-      const trimmedSearch = search.trim();
+      const trimmedSearch = search.trim().slice(0, 100);
       where.OR = [
         { title: { contains: trimmedSearch, mode: 'insensitive' } },
         { description: { contains: trimmedSearch, mode: 'insensitive' } },
@@ -133,9 +154,10 @@ router.get('/', async (req: Request, res: Response) => {
       message: 'Lấy danh sách phiếu sự cố thành công',
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi lấy danh sách phiếu' });
+    console.error('[Tickets Controller Error - GET /]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lấy danh sách phiếu sự cố.' });
   }
-});
+}
 
 // =========================================================================
 // 2. CƯ DÂN XEM DANH SÁCH PHIẾU CỦA CHÍNH MÌNH
@@ -160,13 +182,23 @@ router.get('/my-tickets', async (req: Request, res: Response) => {
       targetResidentId = currentUser.id;
     } else {
       // BQL hoặc Admin có thể tra cứu theo residentId nếu truyền
-      targetResidentId = req.query.residentId ? Number(req.query.residentId) : currentUser.id;
+      if (req.query.residentId !== undefined && req.query.residentId !== '') {
+        const parsedQueryResident = parsePositiveInt(req.query.residentId);
+        if (!parsedQueryResident) {
+          return res.status(400).json({ success: false, data: null, message: 'Mã cư dân (residentId) không hợp lệ.' });
+        }
+        targetResidentId = parsedQueryResident;
+      } else {
+        targetResidentId = currentUser.id;
+      }
     }
 
     const { status, page = '1', limit = '20' } = req.query;
-    const pageNum = Math.max(1, parseInt(String(page), 10) || 1);
-    const limitNum = Math.min(100, Math.max(1, parseInt(String(limit), 10) || 20));
-    const skip = (pageNum - 1) * limitNum;
+    const pag = parsePaginationParams(page, limit);
+    if (!pag.isValid) {
+      return res.status(400).json({ success: false, data: null, message: pag.error });
+    }
+    const { page: pageNum, limit: limitNum, skip } = pag;
 
     const where: any = { residentId: targetResidentId };
     if (status && isValidTicketStatus(status)) {
@@ -199,7 +231,8 @@ router.get('/my-tickets', async (req: Request, res: Response) => {
       message: 'Danh sách phiếu sự cố của căn hộ',
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi tra cứu phiếu cá nhân' });
+    console.error('[Tickets Controller Error - GET /my-tickets]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi tra cứu phiếu sự cố cá nhân.' });
   }
 });
 
@@ -207,10 +240,10 @@ router.get('/my-tickets', async (req: Request, res: Response) => {
 // 3. XEM CHI TIẾT VÀ TIẾN ĐỘ XỬ LÝ CỦA MỘT PHIẾU
 // GET /api/tickets/:id
 // =========================================================================
-router.get('/:id', async (req: Request, res: Response) => {
+async function getTicketDetailHandler(req: Request, res: Response) {
   try {
-    const ticketId = parseInt(req.params.id, 10);
-    if (isNaN(ticketId)) {
+    const ticketId = parsePositiveInt(req.params.id);
+    if (!ticketId) {
       return res.status(400).json({ success: false, data: null, message: 'ID phiếu không hợp lệ.' });
     }
 
@@ -253,16 +286,26 @@ router.get('/:id', async (req: Request, res: Response) => {
 
     res.json({ success: true, data: ticket, message: 'Chi tiết phiếu sự cố và tiến độ xử lý' });
   } catch (error: any) {
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi lấy chi tiết phiếu' });
+    console.error('[Tickets Controller Error - GET /:id]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lấy chi tiết phiếu sự cố.' });
   }
-});
+}
+
+router.get('/', listTicketsHandler);
+router.get('/:id', getTicketDetailHandler);
 
 // =========================================================================
-// 4. CƯ DÂN TẠO PHIẾU BÁO HỎNG MỚI (Lọc trùng 24h & Chống giả mạo phòng)
+// 4. CƯ DÂN TẠO PHIẾU BÁO HỎNG MỚI (Lọc trùng 24h, Idempotency bền vững & Chống giả mạo phòng)
 // POST /api/tickets
 // =========================================================================
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', ticketCreateRateLimiter, async (req: Request, res: Response) => {
+  let idempotencyKey: string | null = null;
+  let debounceKey: string | null = null;
+  let registeredDebounce = false;
+
   try {
+    idempotencyKey = extractIdempotencyKeyHeader(req.headers['idempotency-key']);
+
     const validation = validateTicketInput(req.body);
     if (!validation.isValid) {
       return res.status(400).json({
@@ -285,6 +328,7 @@ router.post('/', async (req: Request, res: Response) => {
 
     let effectiveResidentId: number;
     let effectiveRoomId: number | null = null;
+    const actingUserId = currentUser.id; // Người thực hiện request (tách biệt với resident được đại diện)
 
     if (currentUser.role === Role.RESIDENT) {
       // 1. Cư dân BẮT BUỘC dùng ID của chính mình (chống giả mạo danh tính)
@@ -292,8 +336,8 @@ router.post('/', async (req: Request, res: Response) => {
 
       // 2. BẢO MẬT PHÒNG: Cư dân chỉ có thể báo hỏng cho phòng của chính mình, hoặc khu vực chung (roomId = null)
       if (roomId !== undefined && roomId !== null && roomId !== '') {
-        const reqRoomId = Number(roomId);
-        if (isNaN(reqRoomId) || reqRoomId <= 0) {
+        const reqRoomId = parsePositiveInt(roomId);
+        if (!reqRoomId) {
           return res.status(400).json({
             success: false,
             data: null,
@@ -316,163 +360,231 @@ router.post('/', async (req: Request, res: Response) => {
         }
         effectiveRoomId = currentUser.roomId;
       } else if (roomId === null || roomId === '') {
-        // Cư dân chủ động báo sự cố khu vực chung
         effectiveRoomId = null;
       } else {
-        // roomId không được gửi (undefined): mặc định phòng của cư dân nếu có, hoặc khu vực chung nếu chưa gán phòng
         effectiveRoomId = currentUser.roomId || null;
       }
     } else {
       // BQL hoặc Admin tạo phiếu thay cư dân
-      if (!req.body.residentId || isNaN(Number(req.body.residentId))) {
+      const parsedResidentId = parsePositiveInt(req.body.residentId);
+      if (!parsedResidentId) {
         return res.status(400).json({
           success: false,
           data: null,
-          message: 'Ban quản lý cần cung cấp mã cư dân (residentId) khi lập phiếu báo hỏng hộ.',
+          message: 'Ban quản lý cần cung cấp mã cư dân (residentId) hợp lệ khi lập phiếu báo hỏng hộ.',
         });
       }
-      effectiveResidentId = Number(req.body.residentId);
-      effectiveRoomId = roomId ? Number(roomId) : null;
+      effectiveResidentId = parsedResidentId;
+
+      if (roomId !== undefined && roomId !== null && roomId !== '') {
+        const parsedRoom = parsePositiveInt(roomId);
+        if (!parsedRoom) {
+          return res.status(400).json({
+            success: false,
+            data: null,
+            message: 'Mã căn hộ (roomId) không hợp lệ.',
+          });
+        }
+        effectiveRoomId = parsedRoom;
+      } else {
+        effectiveRoomId = null;
+      }
     }
 
-    // 3. XÁC MINH QUYỀN SỞ HỮU TỆP ĐÍNH KÈM NẾU LÀ CLOUDINARY
-    let mediaAssetId: number | undefined;
-    if (mediaUrl) {
-      const mediaOwnership = await verifyTicketMediaOwnership({
-        mediaUrl,
-        userId: effectiveResidentId,
-        purpose: 'tickets',
-      });
-      if (!mediaOwnership.isValid) {
-        return res.status(403).json({
+    const normalizedCategory = category.trim().toLowerCase();
+
+    // Khi không có Idempotency-Key, giữ debounce 5 giây để chống double-click tương thích ngược.
+    // Khi có Idempotency-Key, cho phép retry ngay để replay kết quả đã commit an toàn sau mất phản hồi HTTP.
+    if (!idempotencyKey) {
+      cleanOldSubmissions();
+      debounceKey = `${effectiveResidentId}:${effectiveRoomId || 'common'}:${normalizedCategory}`;
+      const lastSubmitTime = recentSubmissions.get(debounceKey);
+      const now = Date.now();
+      if (lastSubmitTime && now - lastSubmitTime < 5000) {
+        return res.status(409).json({
           success: false,
           data: null,
-          message: mediaOwnership.error || 'Tệp đính kèm không hợp lệ hoặc không thuộc quyền sở hữu của bạn.',
+          message: 'Yêu cầu báo hỏng cùng hạng mục vừa được gửi cách đây ít giây. Vui lòng không gửi liên tục!',
         });
       }
-      mediaAssetId = mediaOwnership.assetId;
+      recentSubmissions.set(debounceKey, now);
+      registeredDebounce = true;
     }
 
-    // CHỐNG DOUBLE-CLICK CONCURRENT REQUEST (5 giây debounce gate)
-    cleanOldSubmissions();
-    const debounceKey = `${effectiveResidentId}:${effectiveRoomId || 'common'}:${category.trim().toLowerCase()}`;
-    const lastSubmitTime = recentSubmissions.get(debounceKey);
-    const now = Date.now();
-    if (lastSubmitTime && now - lastSubmitTime < 5000) {
-      return res.status(409).json({
-        success: false,
-        data: null,
-        message: 'Yêu cầu báo hỏng cùng hạng mục vừa được gửi cách đây ít giây. Vui lòng không gửi liên tục!',
-      });
-    }
-    recentSubmissions.set(debounceKey, now);
-
-    // Bọc trong Database Transaction để đảm bảo tính nguyên tử giữa kiểm tra trùng và tạo bản ghi
-    const newTicket = await prisma.$transaction(async (tx) => {
-      // Acquire Advisory Lock trên PostgreSQL để xếp hàng các transaction đồng thời (Concurrency Safety)
-      // Sử dụng $queryRaw với tagged template và tham số hóa thay vì ghép chuỗi $executeRawUnsafe
-      // Bọc ngoài bằng SELECT 1 AS locked FROM (...) để tránh lỗi deserialize kiểu void trong Prisma Client
-      try {
-        const lockStr = `ticket_dup:${effectiveRoomId || effectiveResidentId}:${category.trim()}`;
-        let hash = 0;
-        for (let i = 0; i < lockStr.length; i++) {
-          hash = (hash << 5) - hash + lockStr.charCodeAt(i);
-          hash |= 0;
-        }
-        const lockKey = BigInt(Math.abs(hash));
-        await tx.$queryRaw<Array<{ locked: number }>>`
-          SELECT 1 AS locked
-          FROM (
-            SELECT pg_advisory_xact_lock(${lockKey}::bigint)
-          ) AS advisory_lock
-        `;
-      } catch (lockError: any) {
-        console.error('[Tickets Controller - Concurrency Advisory Lock Error]:', lockError?.message || lockError);
-        throw new Error('LOCK_FAILED: Không thể thiết lập khóa an toàn cho sự cố. Vui lòng thử lại.');
-      }
-
-      // Xác minh resident tồn tại
-      const resident = await tx.user.findUnique({ where: { id: effectiveResidentId } });
-      if (!resident) {
-        throw new Error('NOT_FOUND_RESIDENT: Tài khoản cư dân không tồn tại trên hệ thống.');
-      }
-
-      // Xác minh room tồn tại nếu có
-      if (effectiveRoomId) {
-        const room = await tx.room.findUnique({ where: { id: effectiveRoomId } });
-        if (!room) {
-          throw new Error('NOT_FOUND_ROOM: Căn hộ chỉ định không tồn tại trên hệ thống.');
-        }
-      }
-
-      // THUẬT TOÁN LỌC PHIẾU TRÙNG LẶP TRONG 24 GIỜ (Scope chuẩn theo Căn hộ / Khu chung và Category):
-      const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const duplicateCondition: any = {
+    const idempotentOutcome = await executeWithIdempotency({
+      userId: actingUserId,
+      endpoint: 'POST /api/tickets',
+      idempotencyKey,
+      requestPayload: {
+        residentId: effectiveResidentId,
+        roomId: effectiveRoomId,
+        title: title ? String(title).trim() : null,
         category: category.trim(),
-        status: { in: [TicketStatus.PENDING, TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS] },
-        createdAt: { gte: oneDayAgo },
-      };
-
-      if (effectiveRoomId) {
-        duplicateCondition.roomId = effectiveRoomId;
-      } else {
-        duplicateCondition.residentId = effectiveResidentId;
-        duplicateCondition.roomId = null;
-      }
-
-      const existingSimilarTicket = await tx.ticket.findFirst({
-        where: duplicateCondition,
-        orderBy: { createdAt: 'desc' },
-      });
-
-      const isDuplicate = !!existingSimilarTicket;
-
-      const createdTicket = await tx.ticket.create({
-        data: {
-          title: title ? String(title).trim() : `${category} - ${effectiveRoomId ? `Phòng ${effectiveRoomId}` : 'Khu vực chung'}`,
-          category: category.trim(),
-          description: description.trim(),
-          mediaUrl: mediaUrl || null,
-          roomId: effectiveRoomId,
-          residentId: effectiveResidentId,
-          isDuplicate,
-          status: TicketStatus.PENDING,
-        },
-        include: {
-          room: true,
-          resident: { select: { id: true, fullName: true, phone: true } },
-        },
-      });
-
-      // Liên kết bền vững MediaAsset với Ticket vừa tạo trong cùng transaction (Atomic Conditional Claim)
-      if (mediaAssetId) {
-        const claimResult = await tx.mediaAsset.updateMany({
-          where: {
-            id: mediaAssetId,
-            uploaderId: effectiveResidentId,
+        description: description.trim(),
+        mediaUrl: mediaUrl || null,
+      },
+      runInTransaction: async (tx) => {
+        // 3. XÁC MINH QUYỀN SỞ HỮU TỆP ĐÍNH KÈM (nằm trong nhánh thực thi chính để replay không bị chặn sai)
+        let mediaAssetId: number | undefined;
+        if (mediaUrl) {
+          const mediaOwnership = await verifyTicketMediaOwnership({
+            mediaUrl,
+            userId: actingUserId,
             purpose: 'tickets',
-            isConfirmed: true,
-            ticketId: null, // ĐIỀU KIỆN TIÊN QUYẾT: Asset chưa bị claim bởi bất kỳ Ticket nào
-          },
-          data: { ticketId: createdTicket.id },
+          });
+          if (!mediaOwnership.isValid) {
+            return {
+              statusCode: 403,
+              persistIdempotency: false,
+              body: {
+                success: false,
+                data: null,
+                message: mediaOwnership.error || 'Tệp đính kèm không hợp lệ hoặc không thuộc quyền sở hữu của bạn.',
+              },
+            };
+          }
+          mediaAssetId = mediaOwnership.assetId;
+        }
+
+        // Acquire Advisory Lock trên PostgreSQL với category chuẩn hóa nhất quán
+        try {
+          const lockStr = `ticket_dup:${effectiveRoomId || effectiveResidentId}:${normalizedCategory}`;
+          let hash = 0;
+          for (let i = 0; i < lockStr.length; i++) {
+            hash = (hash << 5) - hash + lockStr.charCodeAt(i);
+            hash |= 0;
+          }
+          const lockKey = BigInt(Math.abs(hash));
+          await tx.$queryRaw<Array<{ locked: number }>>`
+            SELECT 1 AS locked
+            FROM (
+              SELECT pg_advisory_xact_lock(${lockKey}::bigint)
+            ) AS advisory_lock
+          `;
+        } catch (lockError: any) {
+          console.error('[Tickets Controller - Concurrency Advisory Lock Error]:', sanitizeForLog(String(lockError?.message || lockError)));
+          throw new Error('LOCK_FAILED: Không thể thiết lập khóa an toàn cho sự cố. Vui lòng thử lại.');
+        }
+
+        // Xác minh resident tồn tại và bắt buộc mang vai trò RESIDENT
+        const resident = await tx.user.findUnique({ where: { id: effectiveResidentId } });
+        if (!resident) {
+          throw new Error('NOT_FOUND_RESIDENT: Tài khoản cư dân không tồn tại trên hệ thống.');
+        }
+        if (resident.role !== Role.RESIDENT) {
+          throw new Error(
+            `INVALID_RESIDENT_ROLE: Tài khoản được chọn mang vai trò [${resident.role}], không phải RESIDENT.`
+          );
+        }
+
+        // Xác minh căn hộ tồn tại và khớp với căn hộ của cư dân nếu báo sự cố căn hộ
+        if (effectiveRoomId !== null) {
+          const room = await tx.room.findUnique({ where: { id: effectiveRoomId } });
+          if (!room) {
+            throw new Error('NOT_FOUND_ROOM: Căn hộ chỉ định không tồn tại trên hệ thống.');
+          }
+          if (resident.roomId === null) {
+            throw new Error(
+              'ROOM_MISMATCH: Cư dân được chọn chưa được gán căn hộ nên chỉ có thể báo sự cố khu vực chung (roomId = null).'
+            );
+          }
+          if (resident.roomId !== effectiveRoomId) {
+            throw new Error(
+              `ROOM_MISMATCH: Căn hộ chỉ định (#${effectiveRoomId}) không khớp với căn hộ thực tế của cư dân (#${resident.roomId}).`
+            );
+          }
+        }
+
+        // THUẬT TOÁN LỌC PHIẾU TRÙNG LẶP TRONG 24 GIỜ (không phân biệt hoa/thường category):
+        const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const duplicateCondition: any = {
+          category: { equals: category.trim(), mode: 'insensitive' },
+          status: { in: [TicketStatus.PENDING, TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS] },
+          createdAt: { gte: oneDayAgo },
+        };
+
+        if (effectiveRoomId) {
+          duplicateCondition.roomId = effectiveRoomId;
+        } else {
+          duplicateCondition.residentId = effectiveResidentId;
+          duplicateCondition.roomId = null;
+        }
+
+        const existingSimilarTicket = await tx.ticket.findFirst({
+          where: duplicateCondition,
+          orderBy: { createdAt: 'desc' },
         });
 
-        if (claimResult.count === 0) {
-          throw new Error('ASSET_CLAIM_FAILED: Tệp đính kèm đã được liên kết với một phiếu sự cố khác hoặc không còn khả dụng.');
+        const isDuplicate = !!existingSimilarTicket;
+
+        const createdTicket = await tx.ticket.create({
+          data: {
+            title: title ? String(title).trim() : `${category.trim()} - ${effectiveRoomId ? `Phòng ${effectiveRoomId}` : 'Khu vực chung'}`,
+            category: category.trim(),
+            description: description.trim(),
+            mediaUrl: mediaUrl || null,
+            roomId: effectiveRoomId,
+            residentId: effectiveResidentId,
+            isDuplicate,
+            status: TicketStatus.PENDING,
+          },
+          include: {
+            room: true,
+            resident: { select: { id: true, fullName: true, phone: true } },
+          },
+        });
+
+        // Liên kết bền vững MediaAsset với Ticket vừa tạo trong cùng transaction (Atomic Conditional Claim)
+        if (mediaAssetId) {
+          const claimResult = await tx.mediaAsset.updateMany({
+            where: {
+              id: mediaAssetId,
+              uploaderId: actingUserId,
+              purpose: 'tickets',
+              isConfirmed: true,
+              ticketId: null,
+            },
+            data: { ticketId: createdTicket.id },
+          });
+
+          if (claimResult.count === 0) {
+            throw new Error('ASSET_CLAIM_FAILED: Tệp đính kèm đã được liên kết với một phiếu sự cố khác hoặc không còn khả dụng.');
+          }
         }
-      }
 
-      return createdTicket;
+        return {
+          statusCode: 201,
+          body: {
+            success: true,
+            data: createdTicket,
+            message: createdTicket.isDuplicate
+              ? 'Phiếu đã được tiếp nhận (Hệ thống ghi nhận có sự cố tương tự cùng căn hộ đang được xử lý trong 24h qua).'
+              : 'Gửi phiếu báo hỏng thành công.',
+          },
+        };
+      },
     });
 
-    res.status(201).json({
-      success: true,
-      data: newTicket,
-      message: newTicket.isDuplicate
-        ? 'Phiếu đã được tiếp nhận (Hệ thống ghi nhận có sự cố tương tự cùng căn hộ đang được xử lý trong 24h qua).'
-        : 'Gửi phiếu báo hỏng thành công.',
-    });
+    if (idempotentOutcome.replayed) {
+      res.setHeader?.('Idempotency-Replayed', 'true');
+    } else if (idempotentOutcome.retryAfterSeconds) {
+      res.setHeader?.('Retry-After', String(idempotentOutcome.retryAfterSeconds));
+    }
+    if (registeredDebounce && idempotentOutcome.statusCode >= 400 && debounceKey) {
+      recentSubmissions.delete(debounceKey);
+    }
+
+    return res.status(idempotentOutcome.statusCode).json(idempotentOutcome.body);
   } catch (error: any) {
+    if (registeredDebounce && debounceKey) {
+      recentSubmissions.delete(debounceKey);
+    }
+    if (error instanceof IdempotencyValidationError) {
+      return res.status(error.statusCode).json({ success: false, data: null, message: error.message });
+    }
+    if (error.message?.startsWith('INVALID_RESIDENT_ROLE:') || error.message?.startsWith('ROOM_MISMATCH:')) {
+      return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] });
+    }
     if (error.message?.startsWith('ASSET_CLAIM_FAILED:')) {
       return res.status(409).json({ success: false, data: null, message: error.message.split(': ')[1] });
     }
@@ -486,29 +598,32 @@ router.post('/', async (req: Request, res: Response) => {
         message: 'Hệ thống đang xử lý yêu cầu báo sự cố tương tự. Vui lòng thử lại sau ít giây.',
       });
     }
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi gửi phiếu sự cố' });
+    console.error('[Tickets Controller Error - POST /]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi gửi phiếu sự cố.' });
   }
 });
 
 // =========================================================================
-// 5. BAN QUẢN LÝ GÁN VIỆC CHO THỢ KỸ THUẬT (ACID Transaction)
+// 5. BAN QUẢN LÝ GÁN VIỆC CHO THỢ KỸ THUẬT (ACID Transaction + FOR UPDATE)
 // PUT /api/tickets/:id/assign
 // =========================================================================
 router.put('/:id/assign', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, res: Response) => {
   try {
-    const ticketId = parseInt(req.params.id, 10);
-    const { technicianId } = req.body;
+    const ticketId = parsePositiveInt(req.params.id);
+    const technicianIdNum = parsePositiveInt(req.body.technicianId);
 
-    if (isNaN(ticketId)) {
+    if (!ticketId) {
       return res.status(400).json({ success: false, data: null, message: 'ID phiếu không hợp lệ.' });
     }
 
-    if (!technicianId || isNaN(Number(technicianId))) {
+    if (!technicianIdNum) {
       return res.status(400).json({ success: false, data: null, message: 'Vui lòng chọn Thợ kỹ thuật (technicianId hợp lệ).' });
     }
 
     const updated = await prisma.$transaction(async (tx) => {
-      // 1. Kiểm tra phiếu có tồn tại và chưa đóng
+      await tx.$queryRaw`SELECT "id" FROM "Ticket" WHERE "id" = ${ticketId} FOR UPDATE`;
+
+      // 1. Kiểm tra phiếu có tồn tại và ở trạng thái cho phép phân công
       const ticket = await tx.ticket.findUnique({ where: { id: ticketId } });
       if (!ticket) {
         throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
@@ -516,20 +631,26 @@ router.put('/:id/assign', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
       if (ticket.status === TicketStatus.CLOSED) {
         throw new Error('CLOSED_TICKET: Phiếu này đã đóng hoàn tất (CLOSED). Không thể gán việc lại.');
       }
+      if (ticket.status === TicketStatus.COMPLETED) {
+        throw new Error('INVALID_STATUS: Phiếu đã hoàn thành sửa chữa (COMPLETED). Không thể phân công lùi về ASSIGNED.');
+      }
 
-      // 2. Kiểm tra tài khoản thợ có đúng Role TECHNICIAN không
-      const technician = await tx.user.findUnique({ where: { id: Number(technicianId) } });
+      // 2. Kiểm tra tài khoản thợ có đúng Role TECHNICIAN và đang hoạt động không
+      const technician = await tx.user.findUnique({ where: { id: technicianIdNum } });
       if (!technician) {
         throw new Error('NOT_FOUND_TECH: Không tìm thấy tài khoản thợ kỹ thuật.');
       }
       if (technician.role !== Role.TECHNICIAN) {
         throw new Error(`INVALID_ROLE: Tài khoản [${technician.fullName}] có vai trò là [${technician.role}], không phải [TECHNICIAN].`);
       }
+      if (technician.isActive === false) {
+        throw new Error(`INVALID_ROLE: Tài khoản thợ [${technician.fullName}] hiện đã bị vô hiệu hóa.`);
+      }
 
       return tx.ticket.update({
         where: { id: ticketId },
         data: {
-          technicianId: Number(technicianId),
+          technicianId: technicianIdNum,
           status: TicketStatus.ASSIGNED,
         },
         include: {
@@ -549,23 +670,28 @@ router.put('/:id/assign', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
     if (error.message?.startsWith('NOT_FOUND')) {
       return res.status(404).json({ success: false, data: null, message: error.message.split(': ')[1] || error.message });
     }
-    if (error.message?.startsWith('CLOSED_TICKET:') || error.message?.startsWith('INVALID_ROLE:')) {
+    if (
+      error.message?.startsWith('CLOSED_TICKET:') ||
+      error.message?.startsWith('INVALID_ROLE:') ||
+      error.message?.startsWith('INVALID_STATUS:')
+    ) {
       return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] || error.message });
     }
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi gán việc cho thợ' });
+    console.error('[Tickets Controller Error - PUT /:id/assign]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi gán việc cho thợ kỹ thuật.' });
   }
 });
 
 // =========================================================================
-// 6. CẬP NHẬT TRẠNG THÁI TIẾN ĐỘ XỬ LÝ (Kiểm soát nghiêm ngặt State Machine)
+// 6. CẬP NHẬT TRẠNG THÁI TIẾN ĐỘ XỬ LÝ (Kiểm soát nghiêm ngặt Record-Level Access + State Machine)
 // PUT /api/tickets/:id/status hoặc PUT /api/technician/tickets/:id/status
 // =========================================================================
-router.put('/:id/status', async (req: Request, res: Response) => {
+async function updateTicketStatusHandler(req: Request, res: Response) {
   try {
-    const ticketId = parseInt(req.params.id, 10);
+    const ticketId = parsePositiveInt(req.params.id);
     const { status, completedMediaUrl } = req.body;
 
-    if (isNaN(ticketId)) {
+    if (!ticketId) {
       return res.status(400).json({ success: false, data: null, message: 'ID phiếu không hợp lệ.' });
     }
 
@@ -588,26 +714,9 @@ router.put('/:id/status', async (req: Request, res: Response) => {
 
     const currentUser = req.user!;
 
-    // Xác minh quyền sở hữu ảnh nghiệm thu nếu là Cloudinary
-    let completedMediaAssetId: number | undefined;
-    if (completedMediaUrl) {
-      const mediaOwnership = await verifyTicketMediaOwnership({
-        mediaUrl: completedMediaUrl,
-        userId: currentUser.id,
-        purpose: 'materials',
-        ticketId,
-      });
-      if (!mediaOwnership.isValid) {
-        return res.status(403).json({
-          success: false,
-          data: null,
-          message: mediaOwnership.error || 'Ảnh nghiệm thu không hợp lệ hoặc không thuộc quyền sở hữu của bạn.',
-        });
-      }
-      completedMediaAssetId = mediaOwnership.assetId;
-    }
-
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Ticket" WHERE "id" = ${ticketId} FOR UPDATE`;
+
       const ticket = await tx.ticket.findUnique({ where: { id: ticketId } });
       if (!ticket) {
         throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
@@ -616,19 +725,50 @@ router.put('/:id/status', async (req: Request, res: Response) => {
       const isAssignedTech = ticket.technicianId === currentUser.id;
       const isCreator = ticket.residentId === currentUser.id;
 
+      // 1. KIỂM TRA PHÂN QUYỀN & STATE MACHINE TRƯỚC MỌI THAO TÁC KHÁC (P0 F-01)
       const transitionCheck = canTransitionTicketStatus(
         ticket.status,
         status as TicketStatus,
         currentUser.role,
         isAssignedTech,
-        isCreator
+        isCreator,
+        {
+          hasTechnician: ticket.technicianId !== null,
+          hasCompletedMediaUrl: Boolean(completedMediaUrl),
+        }
       );
 
       if (!transitionCheck.allowed) {
+        if (transitionCheck.errorType === 'FORBIDDEN') {
+          throw new Error(`FORBIDDEN: ${transitionCheck.reason || 'Bạn không có quyền thao tác trên phiếu sự cố này.'}`);
+        }
         throw new Error(`INVALID_TRANSITION: ${transitionCheck.reason || 'Bước chuyển trạng thái không hợp lệ.'}`);
       }
 
+      // 2. Xác minh quyền sở hữu ảnh nghiệm thu sau khi đã qua kiểm tra quyền bản ghi
+      let completedMediaAssetId: number | undefined;
+      if (completedMediaUrl) {
+        const mediaOwnership = await verifyTicketMediaOwnership({
+          mediaUrl: completedMediaUrl,
+          userId: currentUser.id,
+          purpose: 'materials',
+          ticketId,
+        });
+        if (!mediaOwnership.isValid) {
+          throw new Error(
+            `FORBIDDEN: ${mediaOwnership.error || 'Ảnh nghiệm thu không hợp lệ hoặc không thuộc quyền sở hữu của bạn.'}`
+          );
+        }
+        completedMediaAssetId = mediaOwnership.assetId;
+      }
+
       const updateData: any = { status: status as TicketStatus };
+
+      // Thu hồi phân công về PENDING -> xóa sạch technicianId cũ để không còn quyền truy cập dư thừa
+      if (ticket.status === TicketStatus.ASSIGNED && status === TicketStatus.PENDING) {
+        updateData.technicianId = null;
+      }
+
       if (completedMediaUrl) {
         updateData.completedMediaUrl = completedMediaUrl;
       }
@@ -643,7 +783,7 @@ router.put('/:id/status', async (req: Request, res: Response) => {
         },
       });
 
-      // Liên kết bền vững MediaAsset nghiệm thu với Ticket trong cùng transaction (Atomic Conditional Claim)
+      // Liên kết bền vững MediaAsset nghiệm thu với Ticket trong cùng transaction
       if (completedMediaAssetId) {
         const claimResult = await tx.mediaAsset.updateMany({
           where: {
@@ -653,7 +793,7 @@ router.put('/:id/status', async (req: Request, res: Response) => {
             isConfirmed: true,
             OR: [
               { ticketId: null },
-              { ticketId: ticketId }, // Cho phép idempotent nếu chính ticket này đã liên kết
+              { ticketId: ticketId },
             ],
           },
           data: { ticketId },
@@ -669,6 +809,9 @@ router.put('/:id/status', async (req: Request, res: Response) => {
 
     res.json({ success: true, data: updated, message: `Cập nhật trạng thái thành công: ${status}` });
   } catch (error: any) {
+    if (error.message?.startsWith('FORBIDDEN:')) {
+      return res.status(403).json({ success: false, data: null, message: error.message.split(': ')[1] });
+    }
     if (error.message?.startsWith('ASSET_CLAIM_FAILED:')) {
       return res.status(409).json({ success: false, data: null, message: error.message.split(': ')[1] });
     }
@@ -678,21 +821,28 @@ router.put('/:id/status', async (req: Request, res: Response) => {
     if (error.message?.startsWith('INVALID_TRANSITION:')) {
       return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] });
     }
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi cập nhật trạng thái' });
+    console.error('[Tickets Controller Error - PUT /:id/status]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi cập nhật trạng thái phiếu.' });
   }
-});
+}
+
+router.put('/:id/status', updateTicketStatusHandler);
 
 // =========================================================================
 // 7. THỢ KỸ THUẬT KÊ KHAI VẬT TƯ THAY THẾ (Chặn Base64, Khóa khi đã CLOSED)
 // POST /api/tickets/:id/materials hoặc POST /api/technician/tickets/:id/materials
 // =========================================================================
-router.post('/:id/materials', async (req: Request, res: Response) => {
+async function addTicketMaterialsHandler(req: Request, res: Response) {
   try {
-    const ticketId = parseInt(req.params.id, 10);
+    const ticketId = parsePositiveInt(req.params.id);
     const { materials } = req.body;
 
-    if (isNaN(ticketId)) {
+    if (!ticketId) {
       return res.status(400).json({ success: false, data: null, message: 'ID phiếu không hợp lệ.' });
+    }
+
+    if (materials === undefined || materials === null || (typeof materials === 'string' && !materials.trim())) {
+      return res.status(400).json({ success: false, data: null, message: 'Vui lòng nhập nội dung vật tư thay thế (materials).' });
     }
 
     const validation = sanitizeMaterials(materials);
@@ -703,6 +853,8 @@ router.post('/:id/materials', async (req: Request, res: Response) => {
     const currentUser = req.user!;
 
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Ticket" WHERE "id" = ${ticketId} FOR UPDATE`;
+
       const ticket = await tx.ticket.findUnique({ where: { id: ticketId } });
       if (!ticket) {
         throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
@@ -741,9 +893,12 @@ router.post('/:id/materials', async (req: Request, res: Response) => {
     if (error.message?.startsWith('LOCKED:') || error.message?.startsWith('INVALID_STATUS:')) {
       return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] });
     }
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi kê khai vật tư' });
+    console.error('[Tickets Controller Error - POST /:id/materials]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi kê khai vật tư thay thế.' });
   }
-});
+}
+
+router.post('/:id/materials', addTicketMaterialsHandler);
 
 // =========================================================================
 // 8. CƯ DÂN NGHIỆM THU VÀ CHẤM ĐIỂM (1 - 5 Sao) -> ĐÓNG PHIẾU (CLOSED)
@@ -751,10 +906,10 @@ router.post('/:id/materials', async (req: Request, res: Response) => {
 // =========================================================================
 router.post('/:id/rate', async (req: Request, res: Response) => {
   try {
-    const ticketId = parseInt(req.params.id, 10);
+    const ticketId = parsePositiveInt(req.params.id);
     const { rating, ratingComment } = req.body;
 
-    if (isNaN(ticketId)) {
+    if (!ticketId) {
       return res.status(400).json({ success: false, data: null, message: 'ID phiếu không hợp lệ.' });
     }
 
@@ -765,27 +920,29 @@ router.post('/:id/rate', async (req: Request, res: Response) => {
 
     const currentUser = req.user!;
 
-    // Bọc trong ACID Transaction để đảm bảo chỉ có 1 request nghiệm thu đóng phiếu thành công duy nhất
+    // Bọc trong ACID Transaction với Row-Level Lock FOR UPDATE để chống concurrent double-rating
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Ticket" WHERE "id" = ${ticketId} FOR UPDATE`;
+
       const ticket = await tx.ticket.findUnique({ where: { id: ticketId } });
       if (!ticket) {
         throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
       }
 
-      // 1. Kiểm tra trạng thái: Phải là COMPLETED (thợ sửa xong) mới được nghiệm thu
-      if (ticket.status === TicketStatus.CLOSED) {
-        throw new Error('ALREADY_CLOSED: Phiếu này đã được nghiệm thu và đóng trước đó rồi.');
-      }
-      if (ticket.status !== TicketStatus.COMPLETED) {
-        throw new Error(`INVALID_STATUS: Chỉ có thể nghiệm thu chấm điểm khi Thợ đã hoàn thành sửa chữa (COMPLETED). Hiện tại: ${ticket.status}.`);
-      }
-
-      // 2. Phân quyền: Chỉ cư dân tạo phiếu hoặc BQL mới có quyền nghiệm thu đóng phiếu
+      // 1. Phân quyền trước: Chỉ cư dân tạo phiếu hoặc BQL mới có quyền nghiệm thu đóng phiếu
       if (currentUser.role === Role.RESIDENT && ticket.residentId !== currentUser.id) {
         throw new Error('FORBIDDEN: Chỉ cư dân gửi phiếu này mới có quyền nghiệm thu và chấm điểm.');
       }
       if (currentUser.role === Role.TECHNICIAN) {
         throw new Error('FORBIDDEN: Thợ kỹ thuật không thể tự nghiệm thu và chấm điểm công việc của chính mình.');
+      }
+
+      // 2. Kiểm tra trạng thái: Phải là COMPLETED (thợ sửa xong) mới được nghiệm thu
+      if (ticket.status === TicketStatus.CLOSED) {
+        throw new Error('ALREADY_CLOSED: Phiếu này đã được nghiệm thu và đóng trước đó rồi.');
+      }
+      if (ticket.status !== TicketStatus.COMPLETED) {
+        throw new Error(`INVALID_STATUS: Chỉ có thể nghiệm thu chấm điểm khi Thợ đã hoàn thành sửa chữa (COMPLETED). Hiện tại: ${ticket.status}.`);
       }
 
       return tx.ticket.update({
@@ -813,8 +970,18 @@ router.post('/:id/rate', async (req: Request, res: Response) => {
     if (error.message?.startsWith('ALREADY_CLOSED:') || error.message?.startsWith('INVALID_STATUS:')) {
       return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] });
     }
-    res.status(500).json({ success: false, data: null, message: error.message || 'Lỗi lưu đánh giá nghiệm thu' });
+    console.error('[Tickets Controller Error - POST /:id/rate]:', sanitizeForLog(String(error?.message || error)));
+    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lưu đánh giá nghiệm thu.' });
   }
 });
+
+// Router chuyên biệt cho /api/technician/tickets (chỉ lộ diện đúng các endpoint thợ cần, giảm over-exposure)
+export const technicianTicketsRouter = Router();
+technicianTicketsRouter.use(extractUser);
+technicianTicketsRouter.use(requireAuth);
+technicianTicketsRouter.get('/', listTicketsHandler);
+technicianTicketsRouter.get('/:id', getTicketDetailHandler);
+technicianTicketsRouter.put('/:id/status', updateTicketStatusHandler);
+technicianTicketsRouter.post('/:id/materials', addTicketMaterialsHandler);
 
 export default router;

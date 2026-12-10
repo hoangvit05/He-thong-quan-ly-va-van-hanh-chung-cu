@@ -2,9 +2,13 @@ name: CI Pipeline
 
 'on':
   push:
-    branches: [ "main", "Hiếu", "Đăng-Hoàng", "Đức", "Oanh", "fix/**", "integrate/**" ]
+    branches: [ "main", "Hiếu", "Đăng-Hoàng", "Đức", "Oanh", "Việt-Hoàng", "Nguyệt", "fix/**", "integrate/**" ]
   pull_request:
-    branches: [ "main", "Hiếu" ]
+    branches: [ "main", "Hiếu", "Đăng-Hoàng", "Đức", "Oanh", "Việt-Hoàng", "Nguyệt" ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -92,6 +96,34 @@ jobs:
           fi
           echo "Git whitespace check passed for the selected comparison range."
 
+      - name: 3. Check Repository Hygiene & Secret Leakage
+        run: |
+          set -euo pipefail
+          # Ngăn chặn commit file .env thật hoặc file riêng tư ngoài template .example
+          TRACKED_ENV=$(git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.example$' || true)
+          if [ -n "$TRACKED_ENV" ]; then
+            echo "::error::Tracked non-example env file(s) detected: $TRACKED_ENV"
+            exit 1
+          fi
+
+          # Đảm bảo shell scripts Docker/CI giữ line ending LF
+          SH_EOL=$(git ls-files --eol -- '*.sh' | grep -v 'i/lf' || true)
+          if [ -n "$SH_EOL" ]; then
+            echo "::error::Non-LF shell script detected in Git index: $SH_EOL"
+            exit 1
+          fi
+
+          # Kiểm tra không chứa private key hoặc CLOUDINARY_API_SECRET / unsigned preset ở frontend
+          if git grep -nE 'BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY' -- ':!backend/dataset/**'; then
+            echo "::error::Private key material found in tracked source!"
+            exit 1
+          fi
+          if git grep -nE 'CLOUDINARY_API_SECRET|upload_preset' -- 'web/src/**' 'mobile/src/**' 'mobile/App.tsx'; then
+            echo "::error::Sensitive Cloudinary config or unsigned upload_preset found in frontend source!"
+            exit 1
+          fi
+          echo "Repository hygiene and source secret scan passed."
+
   backend:
     name: Backend Typecheck, Unit & Integration Tests
     runs-on: ubuntu-latest
@@ -118,13 +150,22 @@ jobs:
         working-directory: backend
         run: npm ci
 
-      - name: 4. Generate Prisma Client
+      - name: 4. Validate Prisma Schema & Generate Client
         working-directory: backend
-        run: npm run prisma:generate
+        env:
+          # Placeholder URL phục vụ Prisma CLI validate schema mà không cần kết nối database thật.
+          DATABASE_URL: "postgresql://ci_schema_check:ci_schema_check@127.0.0.1:5432/ci_schema_check?schema=public"
+        run: |
+          set -euo pipefail
+          npx prisma validate --schema=src/database/schema.prisma
+          npm run prisma:generate
 
-      - name: 5. TypeScript Compile Check
+      - name: 5. TypeScript Compile & Build Check
         working-directory: backend
-        run: npx tsc --noEmit
+        run: |
+          set -euo pipefail
+          npx tsc --noEmit
+          npm run build
 
       - name: 6. Run Unit Tests (Mocked)
         working-directory: backend
@@ -176,12 +217,32 @@ jobs:
           CONTAINER_ID=$(docker compose -f docker-compose.test.yml -p "$COMPOSE_PROJECT_NAME" ps -q postgres-test)
           docker logs "$CONTAINER_ID" 2>&1 | grep "Least privilege role 'test_app_user' successfully initialized."
 
-      - name: 10. Push Schema via Admin Role
+      - name: 9b. Verify Prisma Migrations Match Schema (Shadow DB)
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test -c "DROP DATABASE IF EXISTS apartment_shadow;"
+          PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test -c "CREATE DATABASE apartment_shadow;"
+          SHADOW_URL="postgresql://test_user:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/apartment_shadow?schema=public"
+          npx prisma migrate diff \
+            --from-migrations src/database/migrations \
+            --to-schema-datamodel src/database/schema.prisma \
+            --shadow-database-url "$SHADOW_URL" \
+            --exit-code
+          PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test -c "DROP DATABASE IF EXISTS apartment_shadow;"
+          PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test -c "CREATE DATABASE apartment_shadow;"
+          DATABASE_URL="$SHADOW_URL" npx prisma migrate deploy --schema=src/database/schema.prisma
+          DATABASE_URL="$SHADOW_URL" npx prisma migrate status --schema=src/database/schema.prisma
+          PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test -c "DROP DATABASE IF EXISTS apartment_shadow;"
+
+      - name: 10. Deploy Migrations via Admin Role
         working-directory: backend
         run: |
           set -euo pipefail
           DATABASE_URL="postgresql://test_user:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
-            npx prisma db push --schema=src/database/schema.prisma
+            npx prisma migrate deploy --schema=src/database/schema.prisma
+          PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test \
+            -c 'REVOKE ALL ON TABLE public."_prisma_migrations" FROM test_app_user;'
 
       - name: 11. Run PL/pgSQL ACL Assertions (Fail-Closed)
         run: |
@@ -192,15 +253,29 @@ jobs:
             rec RECORD;
             table_count INT;
             seq_count INT;
+            check_count INT;
             extra_tables INT;
             extra_seqs INT;
             inbound_members INT;
             outbound_members INT;
-            expected_tables TEXT[] := ARRAY['Feedback', 'Invoice', 'MediaAsset', 'Notification', 'Payment', 'Room', 'Ticket', 'User'];
-            expected_seqs TEXT[] := ARRAY['Feedback_id_seq', 'Invoice_id_seq', 'MediaAsset_id_seq', 'Notification_id_seq', 'Payment_id_seq', 'Room_id_seq', 'Ticket_id_seq', 'User_id_seq'];
+            expected_tables TEXT[] := ARRAY['Feedback', 'IdempotencyRecord', 'Invoice', 'MediaAsset', 'Notification', 'Payment', 'Room', 'Ticket', 'User'];
+            expected_seqs TEXT[] := ARRAY['Feedback_id_seq', 'IdempotencyRecord_id_seq', 'Invoice_id_seq', 'MediaAsset_id_seq', 'Notification_id_seq', 'Payment_id_seq', 'Room_id_seq', 'Ticket_id_seq', 'User_id_seq'];
+            expected_checks TEXT[] := ARRAY[
+              'Room_area_positive_check',
+              'Ticket_rating_range_check',
+              'Invoice_fees_non_negative_check',
+              'Invoice_total_matches_fees_check',
+              'Invoice_paid_bounds_check',
+              'Invoice_month_format_check',
+              'Payment_amount_positive_check',
+              'MediaAsset_bytes_positive_check',
+              'MediaAsset_resourceType_check',
+              'MediaAsset_deliveryType_check'
+            ];
             elem TEXT;
             tbl_owner TEXT;
             seq_owner TEXT;
+            migrations_owner TEXT;
             schema_owner TEXT;
             db_owner TEXT;
             has_invalid_direct_grant BOOLEAN;
@@ -292,13 +367,38 @@ jobs:
 
             -- 7. Application Tables catalog & privilege checks
             SELECT COUNT(*) INTO table_count FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY(expected_tables);
-            IF table_count <> 8 THEN
-              RAISE EXCEPTION 'ACL CHECK FAILED: expected 8 application tables, found %', table_count;
+            IF table_count <> 9 THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: expected 9 application tables, found %', table_count;
             END IF;
 
-            SELECT COUNT(*) INTO extra_tables FROM pg_tables WHERE schemaname = 'public' AND NOT (tablename = ANY(expected_tables));
+            SELECT COUNT(*) INTO extra_tables
+            FROM pg_tables
+            WHERE schemaname = 'public'
+              AND tablename <> '_prisma_migrations'
+              AND NOT (tablename = ANY(expected_tables));
             IF extra_tables > 0 THEN
               RAISE EXCEPTION 'ACL CHECK FAILED: found % unexpected table(s) in schema public', extra_tables;
+            END IF;
+
+            -- 7b. Verify _prisma_migrations exists, is owned by test_user, and test_app_user has ZERO privileges on it
+            IF to_regclass('public."_prisma_migrations"') IS NULL THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: missing public._prisma_migrations table after prisma migrate deploy';
+            END IF;
+            SELECT pg_get_userbyid(relowner) INTO migrations_owner
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relname = '_prisma_migrations';
+            IF migrations_owner <> 'test_user' THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: _prisma_migrations expected owner test_user, found %', migrations_owner;
+            END IF;
+            IF has_table_privilege('test_app_user', 'public."_prisma_migrations"', 'SELECT')
+               OR has_table_privilege('test_app_user', 'public."_prisma_migrations"', 'INSERT')
+               OR has_table_privilege('test_app_user', 'public."_prisma_migrations"', 'UPDATE')
+               OR has_table_privilege('test_app_user', 'public."_prisma_migrations"', 'DELETE')
+               OR has_table_privilege('test_app_user', 'public."_prisma_migrations"', 'TRUNCATE')
+               OR has_table_privilege('test_app_user', 'public."_prisma_migrations"', 'REFERENCES')
+               OR has_table_privilege('test_app_user', 'public."_prisma_migrations"', 'TRIGGER') THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must have ZERO privileges on public._prisma_migrations';
             END IF;
 
             FOREACH elem IN ARRAY expected_tables LOOP
@@ -335,8 +435,8 @@ jobs:
 
             -- 8. Application Sequences catalog & privilege checks
             SELECT COUNT(*) INTO seq_count FROM pg_sequences WHERE schemaname = 'public' AND sequencename = ANY(expected_seqs);
-            IF seq_count <> 8 THEN
-              RAISE EXCEPTION 'ACL CHECK FAILED: expected 8 application sequences, found %', seq_count;
+            IF seq_count <> 9 THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: expected 9 application sequences, found %', seq_count;
             END IF;
 
             SELECT COUNT(*) INTO extra_seqs FROM pg_sequences WHERE schemaname = 'public' AND NOT (sequencename = ANY(expected_seqs));
@@ -364,7 +464,19 @@ jobs:
               END IF;
             END LOOP;
 
-            RAISE NOTICE 'SUCCESS: All PostgreSQL Least-Privilege ACL Assertions PASSED.';
+            -- 9. Domain Integrity PostgreSQL CHECK Constraints Verification
+            SELECT COUNT(*) INTO check_count
+            FROM pg_constraint c
+            JOIN pg_class cl ON cl.oid = c.conrelid
+            JOIN pg_namespace n ON n.oid = cl.relnamespace
+            WHERE n.nspname = 'public'
+              AND c.contype = 'c'
+              AND c.conname = ANY(expected_checks);
+            IF check_count <> array_length(expected_checks, 1) THEN
+              RAISE EXCEPTION 'SCHEMA CHECK FAILED: expected % custom CHECK constraints in public schema, found %', array_length(expected_checks, 1), check_count;
+            END IF;
+
+            RAISE NOTICE 'SUCCESS: All PostgreSQL Least-Privilege ACL Assertions & CHECK Constraints PASSED.';
           END $$;
           EOSQL
 
@@ -414,6 +526,40 @@ jobs:
           docker compose -f docker-compose.test.yml -p "$COMPOSE_PROJECT_NAME" down -v --remove-orphans
           echo "Teardown completed successfully for project '$COMPOSE_PROJECT_NAME'."
 
+  dataset:
+    name: Dataset Validation & Generator Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: 1. Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: 2. Setup Node.js 24 LTS
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: 3. Install Backend Dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: 4. Generate Prisma Client
+        working-directory: backend
+        run: npm run prisma:generate
+
+      - name: 5. Run Dataset Unit & Validation Suites (In-Memory)
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          npm run test:dataset
+          npm run validate:dataset
+
   web:
     name: Web Frontend Typecheck, Test & Build
     runs-on: ubuntu-latest
@@ -441,10 +587,20 @@ jobs:
         working-directory: web
         run: npx tsc --noEmit
 
-      - name: 5. Run Web Tests (Auth & RBAC)
+      - name: 5. Run Web Unit & Contract Tests
         working-directory: web
         run: npm test
 
       - name: 6. Web Production Build
         working-directory: web
         run: npm run build
+
+      - name: 7. Scan Web Build Artifacts for Secret Leakage
+        working-directory: web
+        run: |
+          set -euo pipefail
+          if grep -rnE 'CLOUDINARY_API_SECRET|upload_preset|JWT_SECRET|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY' dist/; then
+            echo "::error::Sensitive pattern found in built web/dist artifacts!"
+            exit 1
+          fi
+          echo "Web dist artifact secret scan passed."

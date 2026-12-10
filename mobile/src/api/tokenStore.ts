@@ -4,13 +4,14 @@ export interface TokenStorage {
   setItem(key: string, value: string): Promise<void>;
   removeItem(key: string): Promise<void>;
 }
+export type TokenChangeEvent = 'set' | 'clear';
 export function createTokenStore(storage: TokenStorage) {
   const key = '@apartment-management/auth-token';
   let version = 0;
   let token: string | null = null;
   let loaded = false;
   let queue: Promise<unknown> = Promise.resolve();
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(event: TokenChangeEvent) => void>();
   function serial<T>(job: () => Promise<T>): Promise<T> {
     const next = queue.then(job);
     queue = next.catch(() => undefined);
@@ -28,6 +29,7 @@ export function createTokenStore(storage: TokenStorage) {
       token = next;
       loaded = true;
       version++;
+      listeners.forEach(listener => listener('set'));
     }),
     clear: (expectedVersion?: number) => serial(async () => {
       if (expectedVersion !== undefined && expectedVersion !== version) return false;
@@ -35,11 +37,11 @@ export function createTokenStore(storage: TokenStorage) {
       loaded = true;
       version++;
       // Revoke in-memory access even if persistence fails; surface that failure.
-      listeners.forEach(listener => listener());
+      listeners.forEach(listener => listener('clear'));
       await storage.removeItem(key);
       return true;
     }),
-    subscribe: (listener: () => void) => {
+    subscribe: (listener: (event: TokenChangeEvent) => void) => {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },

@@ -2,7 +2,7 @@
 // TIỆN ÍCH KIỂM TRA HỢP LỆ VÀ XÁC THỰC DỮ LIỆU PHÂN HỆ PHẢN ÁNH / GÓP Ý
 // Phụ trách: Hiếu (Bảo vệ tính toàn vẹn dữ liệu và an toàn thông tin)
 // =========================================================================
-import { containsBase64Payload } from '../../common/utils/validation';
+import { containsBase64Payload, parsePositiveInt } from '../../common/utils/validation';
 
 export interface ValidationResult {
   isValid: boolean;
@@ -15,7 +15,7 @@ export interface ValidationResult {
 export function validateFeedbackInput(data: any): ValidationResult {
   const errors: string[] = [];
 
-  if (!data || typeof data !== 'object') {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return {
       isValid: false,
       errors: ['Dữ liệu gửi lên không đúng định dạng JSON.'],
@@ -54,8 +54,7 @@ export function validateFeedbackInput(data: any): ValidationResult {
 
   // 3. Căn hộ / Phòng (roomId) - Tùy chọn (null nếu là phản ánh khu vực chung tòa nhà)
   if (data.roomId !== undefined && data.roomId !== null && data.roomId !== '') {
-    const parsedRoomId = Number(data.roomId);
-    if (!Number.isInteger(parsedRoomId) || parsedRoomId <= 0) {
+    if (parsePositiveInt(data.roomId) === null) {
       errors.push('Mã căn hộ (roomId) nếu có phải là số nguyên dương hợp lệ.');
     }
   }
@@ -72,7 +71,7 @@ export function validateFeedbackInput(data: any): ValidationResult {
 export function validateReplyInput(data: any): ValidationResult {
   const errors: string[] = [];
 
-  if (!data || typeof data !== 'object') {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return {
       isValid: false,
       errors: ['Dữ liệu phản hồi không đúng định dạng JSON.'],
@@ -109,7 +108,7 @@ export function validateReplyInput(data: any): ValidationResult {
 export function validateStatusInput(data: any): ValidationResult {
   const errors: string[] = [];
 
-  if (!data || typeof data !== 'object') {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return {
       isValid: false,
       errors: ['Dữ liệu không đúng định dạng JSON.'],

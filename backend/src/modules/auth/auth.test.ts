@@ -8,7 +8,7 @@ import { Role } from '@prisma/client';
 import authRouter from './auth.controller';
 import { validateLoginInput, validateChangePasswordInput } from './auth.validator';
 import { hashPassword, comparePassword } from '../../common/utils/security';
-import { getJwtSecret } from '../../common/middleware/auth';
+import { extractUser, requireAuth, getJwtSecret } from '../../common/middleware/auth';
 import prisma from '../../database/prisma';
 
 let passCount = 0;
@@ -426,6 +426,208 @@ async function runAllTests() {
     user: { id: 9999, role: Role.RESIDENT },
   });
   assert(notFoundMeRes.statusCode === 404, 'User đã bị xóa hoặc không còn trong DB trả về 404 Not Found');
+
+  // -------------------------------------------------------------------------
+  // 6. KIỂM THỬ HARDENING: DB PRINCIPAL SYNC, FAIL-CLOSED & PAYLOAD ARRAY
+  // -------------------------------------------------------------------------
+  console.log('\n6. Kiểm thử Đồng bộ Danh tính CSDL & Fail-Closed Middleware:');
+
+  const callExtractAndAuth = async (tokenPayload: any) => {
+    const token = jwt.sign(tokenPayload, getJwtSecret(), { algorithm: 'HS256', expiresIn: '1h' });
+    const req: any = { headers: { authorization: `Bearer ${token}` } };
+    let statusCode = 200;
+    let jsonBody: any = null;
+    const res: any = {
+      status(code: number) { statusCode = code; return this; },
+      json(body: any) { jsonBody = body; return this; },
+    };
+    await extractUser(req, res, () => {});
+    if (statusCode === 200) {
+      let nextOk = false;
+      requireAuth(req, res, () => { nextOk = true; });
+      return { nextOk, statusCode, body: jsonBody, user: req.user };
+    }
+    return { nextOk: false, statusCode, body: jsonBody, user: req.user };
+  };
+
+  // 6.1 User đã bị xóa khỏi CSDL -> 401
+  (prisma.user as any).findUnique = async () => null;
+  const deletedPrincipal = await callExtractAndAuth({ id: 55, role: Role.ADMIN });
+  assert(!deletedPrincipal.nextOk && deletedPrincipal.statusCode === 401, 'Từ chối JWT khi tài khoản đã bị xóa khỏi CSDL (401)');
+
+  // 6.2 Role bị hạ cấp trong CSDL và đổi roomId -> req.user phản ánh đúng CSDL
+  (prisma.user as any).findUnique = async () => ({
+    id: 55,
+    role: Role.RESIDENT,
+    username: 'demoted',
+    fullName: 'Demoted User',
+    roomId: 202,
+    isApproved: true,
+  });
+  const demotedPrincipal = await callExtractAndAuth({ id: 55, role: Role.ADMIN, roomId: 101 });
+  assert(
+    demotedPrincipal.nextOk &&
+    demotedPrincipal.user?.role === Role.RESIDENT &&
+    demotedPrincipal.user?.roomId === 202,
+    'Ghi đè role và roomId từ CSDL thực tế thay vì tin vào claim cũ trong JWT'
+  );
+
+  // 6.3 Cư dân bị thu hồi duyệt (isApproved: false) -> 403
+  (prisma.user as any).findUnique = async () => ({
+    id: 55,
+    role: Role.RESIDENT,
+    username: 'unapproved',
+    fullName: 'Unapproved User',
+    roomId: 202,
+    isApproved: false,
+  });
+  const revokedPrincipal = await callExtractAndAuth({ id: 55, role: Role.RESIDENT, roomId: 202 });
+  assert(!revokedPrincipal.nextOk && revokedPrincipal.statusCode === 403, 'Từ chối ngay lập tức cư dân chưa/bị thu hồi duyệt (403)');
+
+  // 6.4 Lỗi kết nối CSDL khi đồng bộ danh tính -> 503 Fail-Closed & Sanitize Log
+  const capturedAuthErrorLogs: string[] = [];
+  const origConsoleError = console.error;
+  console.error = (...args: any[]) => {
+    capturedAuthErrorLogs.push(args.map((a) => String(a)).join(' '));
+  };
+  let dbDownPrincipal: any;
+  let extraSecretPrincipal: any;
+  try {
+    (prisma.user as any).findUnique = async () => {
+      throw new Error('ECONNREFUSED postgresql://secret:pass@localhost:5432/db');
+    };
+    dbDownPrincipal = await callExtractAndAuth({ id: 1, role: Role.ADMIN });
+
+    (prisma.user as any).findUnique = async () => {
+      throw new Error(
+        'Connection error Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig password=myDbPassword api_key=cloud_secret_123'
+      );
+    };
+    extraSecretPrincipal = await callExtractAndAuth({ id: 1, role: Role.ADMIN });
+  } finally {
+    console.error = origConsoleError;
+  }
+  assert(!dbDownPrincipal.nextOk && dbDownPrincipal.statusCode === 503, 'Fail-Closed 503 khi CSDL gián đoạn trong lúc xác thực token');
+  assert(
+    !extraSecretPrincipal.nextOk && extraSecretPrincipal.statusCode === 503,
+    'Giữ nguyên Fail-Closed 503 cho mọi biến thể lỗi DB chứa thông tin nhạy cảm'
+  );
+  const firstLogLine = capturedAuthErrorLogs[0] || '';
+  assert(
+    firstLogLine.includes('[Auth Middleware DB Sync Error]:') &&
+      firstLogLine.includes('ECONNREFUSED') &&
+      firstLogLine.includes('postgresql://[REDACTED]@localhost:5432/db') &&
+      !firstLogLine.includes('secret:pass') &&
+      !firstLogLine.includes(':pass@'),
+    'Log lỗi DB sync phải che credentials trong PostgreSQL URI nhưng giữ mã phân loại lỗi (ECONNREFUSED)'
+  );
+  const secondLogLine = capturedAuthErrorLogs[1] || '';
+  assert(
+    secondLogLine.includes('Connection error') &&
+      secondLogLine.includes('Bearer [REDACTED]') &&
+      secondLogLine.includes('password=[REDACTED]') &&
+      secondLogLine.includes('api_key=[REDACTED]') &&
+      !secondLogLine.includes('eyJhbGciOiJIUzI1NiJ9') &&
+      !secondLogLine.includes('myDbPassword') &&
+      !secondLogLine.includes('cloud_secret_123'),
+    'Log lỗi DB sync phải che Bearer token, password và API key'
+  );
+
+  // 6.5 Chặn payload dạng mảng JSON [] khi login và đổi mật khẩu
+  const arrLogin = await invokeAuthRouter({ method: 'POST', url: '/login', body: [] });
+  assert(arrLogin.statusCode === 400, 'Chặn body dạng mảng [] tại POST /api/auth/login');
+  const arrChangePass = await invokeAuthRouter({
+    method: 'POST',
+    url: '/change-password',
+    user: { id: 1, role: Role.ADMIN },
+    body: [],
+  });
+  assert(arrChangePass.statusCode === 400, 'Chặn body dạng mảng [] tại POST /api/auth/change-password');
+
+  // -------------------------------------------------------------------------
+  // 7. KIỂM THỬ HARDENING PROMPT 02 (F-03, F-04, F-05, F-22)
+  // -------------------------------------------------------------------------
+  console.log('\n7. Kiểm thử Hardening Prompt 02 (Revocation, Deactivation, Lockout Eviction, Bcrypt 72-byte):');
+  const { normalizePhone } = await import('../../common/utils/security');
+  const {
+    checkAccountLoginLockout,
+    recordAccountLoginFailure,
+    getActiveLockoutStoreSize,
+    resetAllRateLimiters,
+  } = await import('../../common/middleware/rate-limit');
+
+  // 7.1 Whitespace-only & >72 UTF-8 bytes password rejection (F-22)
+  assert(
+    !validateChangePasswordInput({ currentPassword: 'OldPass@1', newPassword: '      ' }).isValid,
+    'F-22: Từ chối mật khẩu mới chỉ gồm toàn khoảng trắng'
+  );
+  assert(
+    !validateChangePasswordInput({ currentPassword: 'OldPass@1', newPassword: 'à'.repeat(37) }).isValid,
+    'F-22: Từ chối mật khẩu > 72 byte UTF-8 (tránh bcrypt cắt ngầm)'
+  );
+  assert(
+    normalizePhone(' +84 90-123.4567 ') === '0901234567',
+    'F-22: Chuẩn hóa số điện thoại +84 và ký tự phân tách về dạng nội địa'
+  );
+
+  // 7.2 TokenVersion revocation & isActive deactivation (F-03)
+  (prisma.user as any).findUnique = async () => ({
+    id: 77,
+    role: Role.BQL,
+    username: 'bql77',
+    fullName: 'BQL Staff',
+    roomId: null,
+    isApproved: true,
+    isActive: true,
+    tokenVersion: 2,
+  });
+  const staleVersionRes = await callExtractAndAuth({ id: 77, role: Role.BQL, tv: 1 });
+  assert(!staleVersionRes.nextOk && staleVersionRes.statusCode === 401, 'F-03: Từ chối JWT có tokenVersion cũ sau logout/đổi mật khẩu (401)');
+
+  const activeVersionRes = await callExtractAndAuth({ id: 77, role: Role.BQL, tv: 2 });
+  assert(activeVersionRes.nextOk && activeVersionRes.user?.id === 77, 'F-03: Chấp nhận JWT khớp tokenVersion hiện tại');
+
+  (prisma.user as any).findUnique = async () => ({
+    id: 78,
+    role: Role.TECHNICIAN,
+    username: 'tech78',
+    fullName: 'Deactivated Tech',
+    roomId: null,
+    isApproved: true,
+    isActive: false,
+    tokenVersion: 0,
+  });
+  const deactivatedPrincipal = await callExtractAndAuth({ id: 78, role: Role.TECHNICIAN, tv: 0 });
+  assert(!deactivatedPrincipal.nextOk && deactivatedPrincipal.statusCode === 403, 'F-03: Từ chối JWT của nhân viên đã bị vô hiệu hóa isActive=false (403)');
+
+  // POST /logout tăng tokenVersion
+  let logoutIncremented = false;
+  (prisma.user as any).update = async (args: any) => {
+    if (args?.where?.id === 77 && args?.data?.tokenVersion?.increment === 1) {
+      logoutIncremented = true;
+    }
+    return { id: 77, tokenVersion: 3 };
+  };
+  const logoutRes = await invokeAuthRouter({
+    method: 'POST',
+    url: '/logout',
+    user: { id: 77, role: Role.BQL },
+  });
+  assert(logoutRes.statusCode === 200 && logoutIncremented, 'F-03: POST /logout tăng tokenVersion trong DB thành công');
+
+  // 7.3 Khóa tài khoản không bị xóa bởi attacker spam key rác (F-05)
+  resetAllRateLimiters();
+  for (let i = 0; i < 5; i++) {
+    recordAccountLoginFailure(['user:999', 'id:victim_user']);
+  }
+  assert(checkAccountLoginLockout(['id:victim_user']).locked, 'F-05: Khóa victim_user sau 5 lần sai');
+  for (let i = 0; i < 50; i++) {
+    recordAccountLoginFailure([`id:dummy_${i}`]);
+  }
+  assert(
+    checkAccountLoginLockout(['id:victim_user']).locked && getActiveLockoutStoreSize() >= 1,
+    'F-05: Active lockout tách biệt khỏi rolling counter, không bị đánh bật bởi username rác'
+  );
 
   // Khôi phục Prisma stubs
   (prisma.user as any).findFirst = originalFindFirst;

@@ -3,6 +3,81 @@
 // Phụ trách: Hiếu (Bảo vệ tính toàn vẹn và hiệu năng của Cơ sở dữ liệu)
 // =========================================================================
 
+export const MAX_POSTGRES_INT4 = 2147483647;
+
+/**
+ * Phân tích an toàn số nguyên dương từ param/query/body trong phạm vi PostgreSQL INT4.
+ * Trả về null nếu là số âm, 0, số thập phân, boolean, vượt INT4, hoặc chuỗi không phải số nguyên.
+ */
+export function parsePositiveInt(val: unknown): number | null {
+  if (val === undefined || val === null || typeof val === 'boolean') return null;
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    const num = Number(trimmed);
+    return Number.isSafeInteger(num) && num > 0 && num <= MAX_POSTGRES_INT4 ? num : null;
+  }
+  if (typeof val === 'number') {
+    return Number.isSafeInteger(val) && val > 0 && val <= MAX_POSTGRES_INT4 ? val : null;
+  }
+  return null;
+}
+
+/**
+ * Phân tích an toàn tham số phân trang (page, limit) chống tràn OFFSET INT4 và DoS limit lớn.
+ */
+export function parsePaginationParams(
+  rawPage: unknown,
+  rawLimit: unknown,
+  options: { defaultLimit?: number; maxLimit?: number } = {}
+): { isValid: boolean; page: number; limit: number; skip: number; error?: string } {
+  const defaultLimit = options.defaultLimit ?? 20;
+  const maxLimit = options.maxLimit ?? 100;
+
+  let page = 1;
+  if (rawPage !== undefined && rawPage !== null && rawPage !== '') {
+    const parsedPage = parsePositiveInt(rawPage);
+    if (!parsedPage) {
+      return {
+        isValid: false,
+        page: 1,
+        limit: defaultLimit,
+        skip: 0,
+        error: "Tham số 'page' phải là số nguyên dương hợp lệ.",
+      };
+    }
+    page = parsedPage;
+  }
+
+  let limit = defaultLimit;
+  if (rawLimit !== undefined && rawLimit !== null && rawLimit !== '') {
+    const parsedLimit = parsePositiveInt(rawLimit);
+    if (!parsedLimit || parsedLimit > maxLimit) {
+      return {
+        isValid: false,
+        page: 1,
+        limit: defaultLimit,
+        skip: 0,
+        error: `Tham số 'limit' phải là số nguyên từ 1 đến ${maxLimit}.`,
+      };
+    }
+    limit = parsedLimit;
+  }
+
+  const skip = (page - 1) * limit;
+  if (!Number.isSafeInteger(skip) || skip > MAX_POSTGRES_INT4) {
+    return {
+      isValid: false,
+      page: 1,
+      limit,
+      skip: 0,
+      error: "Tham số 'page' vượt quá giới hạn phân trang cho phép.",
+    };
+  }
+
+  return { isValid: true, page, limit, skip };
+}
+
 /**
  * Kiểm tra xem chuỗi có phải là đường dẫn URL hợp lệ hay không.
  * Chặn tuyệt đối chuỗi Base64 (data:image/...) hoặc file nhị phân lọt vào DB.

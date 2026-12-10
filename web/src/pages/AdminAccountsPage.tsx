@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
-import { getStoredUser } from '../utils/auth';
+import { getStoredUser, validateWebPassword } from '../utils/auth';
 import { AppRole } from '../constants/menu';
 import {
   StaffAccount,
@@ -36,6 +36,8 @@ export const AdminAccountsPage: React.FC = () => {
     };
   }, []);
   const [fetchError, setFetchError] = useState('');
+  const [statusToggleId, setStatusToggleId] = useState<number | null>(null);
+  const statusToggleLockRef = useRef<boolean>(false);
   const [createMsg, setCreateMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const currentUser = getStoredUser();
@@ -87,6 +89,7 @@ export const AdminAccountsPage: React.FC = () => {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setCreateMsg(null);
 
     if (!isAdmin) {
@@ -97,18 +100,30 @@ export const AdminAccountsPage: React.FC = () => {
       return;
     }
 
-    if (username.trim().length < 3) {
-      setCreateMsg({ type: 'error', text: 'Tên đăng nhập phải có ít nhất 3 ký tự.' });
+    const trimmedUsername = username.trim();
+    const trimmedFullName = fullName.trim();
+
+    if (trimmedUsername.length < 3 || trimmedUsername.length > 50) {
+      setCreateMsg({ type: 'error', text: 'Tên đăng nhập phải có độ dài từ 3 đến 50 ký tự.' });
       return;
     }
 
-    if (password.length < 6) {
-      setCreateMsg({ type: 'error', text: 'Mật khẩu phải có độ dài tối thiểu 6 ký tự.' });
+    if (!/^[a-zA-Z0-9_]+$/.test(trimmedUsername)) {
+      setCreateMsg({
+        type: 'error',
+        text: 'Tên đăng nhập chỉ được chứa chữ cái không dấu, số và dấu gạch dưới (_).',
+      });
       return;
     }
 
-    if (fullName.trim().length < 2) {
-      setCreateMsg({ type: 'error', text: 'Họ và tên phải có ít nhất 2 ký tự.' });
+    const pwdError = validateWebPassword(password, 'Mật khẩu');
+    if (pwdError) {
+      setCreateMsg({ type: 'error', text: pwdError });
+      return;
+    }
+
+    if (trimmedFullName.length < 2 || trimmedFullName.length > 100) {
+      setCreateMsg({ type: 'error', text: 'Họ và tên phải có độ dài từ 2 đến 100 ký tự.' });
       return;
     }
 
@@ -116,26 +131,67 @@ export const AdminAccountsPage: React.FC = () => {
     try {
       // Backend POST /api/admin/users payload: { username, password, fullName, role }
       await axiosClient.post(API_ENDPOINTS.AUTH.ADMIN_USERS, {
-        username: username.trim(),
+        username: trimmedUsername,
         password,
-        fullName: fullName.trim(),
+        fullName: trimmedFullName,
         role,
       });
 
+      if (!isMountedRef.current) return;
       setCreateMsg({ type: 'success', text: `Tạo tài khoản ${role} thành công!` });
       setUsername('');
       setPassword('');
       setFullName('');
       setRole('BQL');
-      fetchAccounts();
+      fetchAccounts(1);
     } catch (err: unknown) {
+      if (!isMountedRef.current) return;
       const errObj = err as { message?: string };
       setCreateMsg({
         type: 'error',
         text: errObj?.message || 'Lỗi khi tạo tài khoản nhân viên.',
       });
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
+    }
+  };
+
+  const handleToggleAccountStatus = async (account: StaffAccount) => {
+    if (!isAdmin || statusToggleLockRef.current || account.id === currentUser?.id) return;
+    const nextIsActive = account.isActive === false;
+    statusToggleLockRef.current = true;
+    setStatusToggleId(account.id);
+    setCreateMsg(null);
+    try {
+      const res = (await axiosClient.patch(API_ENDPOINTS.AUTH.ADMIN_USER_STATUS(account.id), {
+        isActive: nextIsActive,
+      })) as unknown as { message?: string };
+      if (!isMountedRef.current) return;
+      setAccounts((prev) =>
+        prev.map((item) => (item.id === account.id ? { ...item, isActive: nextIsActive } : item))
+      );
+      setCreateMsg({
+        type: 'success',
+        text:
+          res?.message ||
+          (nextIsActive
+            ? `Đã kích hoạt lại tài khoản ${account.username}.`
+            : `Đã vô hiệu hóa tài khoản ${account.username}.`),
+      });
+    } catch (err: unknown) {
+      if (!isMountedRef.current) return;
+      const errObj = err as { message?: string };
+      setCreateMsg({
+        type: 'error',
+        text: errObj?.message || 'Không thể cập nhật trạng thái hoạt động của tài khoản.',
+      });
+    } finally {
+      statusToggleLockRef.current = false;
+      if (isMountedRef.current) {
+        setStatusToggleId(null);
+      }
     }
   };
 
@@ -182,15 +238,16 @@ export const AdminAccountsPage: React.FC = () => {
         </h1>
         <button
           type="button"
+          disabled={tableLoading}
           onClick={() => fetchAccounts(1)}
-          className="text-xs bg-slate-200 hover:bg-slate-300 text-slate-700 px-3 py-1.5 rounded transition"
+          className="min-h-[44px] text-xs bg-slate-200 hover:bg-slate-300 text-slate-700 px-3 py-1.5 rounded transition disabled:opacity-50"
         >
           Làm mới
         </button>
       </div>
 
       {fetchError && (
-        <div className="text-sm text-red-600 bg-red-50 p-3 rounded border border-red-200">
+        <div role="alert" className="text-sm text-red-600 bg-red-50 p-3 rounded border border-red-200">
           {fetchError}
         </div>
       )}
@@ -207,6 +264,7 @@ export const AdminAccountsPage: React.FC = () => {
             </h2>
             {createMsg && (
               <div
+                role={createMsg.type === 'error' ? 'alert' : 'status'}
                 className={`mt-2 text-sm p-3 rounded border ${
                   createMsg.type === 'success'
                     ? 'text-green-700 bg-green-50 border-green-200'
@@ -219,13 +277,15 @@ export const AdminAccountsPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold uppercase text-gray-500 mb-1">
+            <label htmlFor="staff-fullname" className="block text-xs font-semibold uppercase text-gray-500 mb-1">
               Họ và tên
             </label>
             <input
+              id="staff-fullname"
               type="text"
               required
-              className="w-full border rounded px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-indigo-500"
+              maxLength={100}
+              className="w-full min-h-[44px] border rounded px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-indigo-500"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="VD: Nguyễn Văn A"
@@ -233,13 +293,15 @@ export const AdminAccountsPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold uppercase text-gray-500 mb-1">
+            <label htmlFor="staff-username" className="block text-xs font-semibold uppercase text-gray-500 mb-1">
               Tên đăng nhập
             </label>
             <input
+              id="staff-username"
               type="text"
               required
-              className="w-full border rounded px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-indigo-500"
+              maxLength={50}
+              className="w-full min-h-[44px] border rounded px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-indigo-500"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Chữ cái, số và dấu gạch dưới"
@@ -247,13 +309,15 @@ export const AdminAccountsPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold uppercase text-gray-500 mb-1">
-              Mật khẩu (tối thiểu 6 ký tự)
+            <label htmlFor="staff-password" className="block text-xs font-semibold uppercase text-gray-500 mb-1">
+              Mật khẩu (6-100 ký tự)
             </label>
             <input
+              id="staff-password"
               type="password"
               required
-              className="w-full border rounded px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-indigo-500"
+              maxLength={100}
+              className="w-full min-h-[44px] border rounded px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-indigo-500"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Nhập mật khẩu"
@@ -261,11 +325,12 @@ export const AdminAccountsPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold uppercase text-gray-500 mb-1">
+            <label htmlFor="staff-role" className="block text-xs font-semibold uppercase text-gray-500 mb-1">
               Vai trò (Role)
             </label>
             <select
-              className="w-full border rounded px-3 py-2 text-sm bg-white outline-none focus:ring-1 focus:ring-indigo-500"
+              id="staff-role"
+              className="w-full min-h-[44px] border rounded px-3 py-2 text-sm bg-white outline-none focus:ring-1 focus:ring-indigo-500"
               value={role}
               onChange={(e) => setRole(e.target.value as 'BQL' | 'TECHNICIAN')}
             >
@@ -278,7 +343,7 @@ export const AdminAccountsPage: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              className="bg-indigo-600 text-white px-5 py-2 rounded text-sm font-semibold hover:bg-indigo-700 transition disabled:bg-indigo-400"
+              className="min-h-[44px] bg-indigo-600 text-white px-5 py-2 rounded text-sm font-semibold hover:bg-indigo-700 transition disabled:bg-indigo-400"
             >
               {loading ? 'Đang tạo...' : '+ Tạo tài khoản nhân viên'}
             </button>
@@ -299,25 +364,64 @@ export const AdminAccountsPage: React.FC = () => {
               <th className="p-3">Username</th>
               <th className="p-3">Vai trò</th>
               <th className="p-3">Trạng thái</th>
+              {isAdmin && <th className="p-3 text-right">Thao tác</th>}
             </tr>
           </thead>
           <tbody>
             {accounts.length > 0 ? (
-              accounts.map((acc, index) => (
-                <tr key={acc.id || index} className="border-t hover:bg-gray-50">
-                  <td className="p-3 font-medium text-gray-900">{acc.fullName}</td>
-                  <td className="p-3">{acc.username}</td>
-                  <td className="p-3">{renderRoleBadge(acc.role)}</td>
-                  <td className="p-3">
-                    <span className="text-xs font-semibold text-green-700 bg-green-100 px-2 py-0.5 rounded">
-                      {acc.isApproved !== false ? 'Hoạt động' : 'Chờ duyệt'}
-                    </span>
-                  </td>
-                </tr>
-              ))
+              accounts.map((acc) => {
+                const isAccountActive = acc.isActive !== false;
+                const isSelf = acc.id === currentUser?.id;
+                const isUpdating = statusToggleId === acc.id;
+                const statusBadge = !isAccountActive ? (
+                  <span className="text-xs font-semibold text-rose-700 bg-rose-100 px-2 py-0.5 rounded">
+                    Đã vô hiệu hóa
+                  </span>
+                ) : acc.isApproved !== false ? (
+                  <span className="text-xs font-semibold text-green-700 bg-green-100 px-2 py-0.5 rounded">
+                    Hoạt động
+                  </span>
+                ) : (
+                  <span className="text-xs font-semibold text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
+                    Chờ duyệt
+                  </span>
+                );
+                return (
+                  <tr key={acc.id} className="border-t hover:bg-gray-50">
+                    <td className="p-3 font-medium text-gray-900">{acc.fullName}</td>
+                    <td className="p-3">{acc.username}</td>
+                    <td className="p-3">{renderRoleBadge(acc.role)}</td>
+                    <td className="p-3">{statusBadge}</td>
+                    {isAdmin && (
+                      <td className="p-3 text-right">
+                        {isSelf ? (
+                          <span className="text-xs text-gray-400">Tài khoản hiện tại</span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={statusToggleId !== null}
+                            onClick={() => handleToggleAccountStatus(acc)}
+                            className={`px-2.5 py-1 text-xs font-semibold rounded border transition disabled:opacity-50 ${
+                              isAccountActive
+                                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                            }`}
+                          >
+                            {isUpdating
+                              ? 'Đang lưu...'
+                              : isAccountActive
+                              ? 'Vô hiệu hóa'
+                              : 'Kích hoạt lại'}
+                          </button>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })
             ) : (
               <tr>
-                <td colSpan={4} className="p-4 text-center text-gray-400">
+                <td colSpan={isAdmin ? 5 : 4} className="p-4 text-center text-gray-400">
                   Chưa có tài khoản nào được tạo hoặc không có quyền truy vấn.
                 </td>
               </tr>

@@ -60,6 +60,32 @@ async function runAllTests() {
       !sanitizedApiKey.includes('9876543210') && sanitizedApiKey.includes('apiKey=[REDACTED]'),
       'Khử nhạy cảm apiKey thành công'
     );
+
+    const sanitizedDbUrl = sanitizeForLog('Prisma error connecting postgresql://test_user:SuperSecretDbPass@localhost:5432/apartment_test');
+    assert(
+      !sanitizedDbUrl.includes('SuperSecretDbPass') && sanitizedDbUrl.includes('postgresql://[REDACTED]@localhost:5432'),
+      'Khử nhạy cảm thông tin đăng nhập trong Database URL thành công'
+    );
+
+    const sanitizedCrlf = sanitizeForLog("GET /api/tickets\r\nFAKE_LOG_LINE eyJhbGciOiJIUzI1NiJ9.abcdef123.sig456");
+    assert(
+      !sanitizedCrlf.includes('\r') &&
+        !sanitizedCrlf.includes('\n') &&
+        !sanitizedCrlf.includes('abcdef123') &&
+        sanitizedCrlf.includes('[JWT_REDACTED]'),
+      'F-23: Chặn CRLF log injection và ẩn bare JWT (eyJ...)'
+    );
+
+    const sanitizedJsonPass = sanitizeForLog('Payload error: {"username":"a","password":"MyJsonPassword1"}');
+    assert(
+      !sanitizedJsonPass.includes('MyJsonPassword1') && sanitizedJsonPass.includes('"[REDACTED]"'),
+      'F-23: Ẩn trường password trong chuỗi JSON log'
+    );
+
+    const { mapPrismaError } = await import('./error-handler');
+    assert(mapPrismaError({ code: 'P2002' })?.statusCode === 409, 'F-07: Map Prisma P2002 -> 409');
+    assert(mapPrismaError({ code: 'P2003' })?.statusCode === 400, 'F-07: Map Prisma P2003 -> 400');
+    assert(mapPrismaError({ code: 'P2025' })?.statusCode === 404, 'F-07: Map Prisma P2025 -> 404');
   }
 
   // -------------------------------------------------------------------------
@@ -347,13 +373,32 @@ async function runAllTests() {
     const prodPort = (prodServer.address() as any).port;
 
     try {
-      // 1. Kiểm tra GET /health trên instance sản xuất
+      // 1. Kiểm tra GET /health trên instance sản xuất (Helmet headers + no X-Powered-By + X-Request-Id)
       const healthRes = await sendRawRequest({
         port: prodPort,
         method: 'GET',
         path: '/health',
       });
       assert(healthRes.statusCode === 200, 'createExpressApp(): GET /health nhận HTTP 200');
+      assert(!healthRes.headers['x-powered-by'], 'F-04: Tắt header X-Powered-By trên Express app');
+      assert(
+        healthRes.headers['x-content-type-options'] === 'nosniff' &&
+          Boolean(healthRes.headers['x-request-id']),
+        'F-04/F-23: Helmet X-Content-Type-Options: nosniff và X-Request-Id được gắn đầy đủ'
+      );
+
+      // 1B. Kiểm tra 404 JSON fallback cho đường dẫn không tồn tại
+      const notFoundRes = await sendRawRequest({
+        port: prodPort,
+        method: 'GET',
+        path: '/non-existent-route-xyz',
+      });
+      assert(
+        notFoundRes.statusCode === 404 &&
+          (notFoundRes.headers['content-type'] || '').includes('application/json') &&
+          JSON.parse(notFoundRes.bodyText).success === false,
+        'F-30: Route không tồn tại trả về JSON 404 chuẩn API'
+      );
 
       // 2. Kiểm tra JSON sai cú pháp gửi tới route API thực tế (POST /api/auth/login)
       const prodMalformedRes = await sendRawRequest({
@@ -435,6 +480,125 @@ async function runAllTests() {
     };
     assert(sampleErrorResponse.success === false, 'ApiResponse typecheck cho error hợp lệ');
     assert(sampleErrorResponse.data === null, 'ApiResponse data: null hợp lệ');
+  }
+
+  // -------------------------------------------------------------------------
+  // 5. KIỂM THỬ CHÍNH SÁCH CORS CHO HTTP EXPRESS VÀ SOCKET.IO
+  // -------------------------------------------------------------------------
+  console.log('\n5. Kiểm thử Chính sách CORS (HTTP & Socket Config):');
+  {
+    const {
+      getCorsConfig,
+      evaluateCorsOrigin,
+    } = await import('../config/cors');
+
+    const prevCors = process.env.CORS_ALLOWED_ORIGINS;
+    const prevEnv = process.env.NODE_ENV;
+
+    try {
+      // A. Dev/Test default origins (localhost:3000 & 127.0.0.1:3000)
+      delete process.env.CORS_ALLOWED_ORIGINS;
+      process.env.NODE_ENV = 'test';
+      const defaultCfg = getCorsConfig();
+      assert(defaultCfg.allowedOrigins.has('http://localhost:3000'), 'Dev/Test mặc định cho phép http://localhost:3000');
+      assert(evaluateCorsOrigin('http://localhost:3000', defaultCfg).allowed === true, 'Cho phép Origin nằm trong danh sách');
+      assert(evaluateCorsOrigin('https://evil.example', defaultCfg).allowed === false, 'Từ chối Origin ngoài danh sách');
+      assert(evaluateCorsOrigin('http://localhost:3000.evil.com', defaultCfg).allowed === false, 'Chống giả mạo tiền tố miền (prefix spoofing)');
+
+      // B. Từ chối wildcard '*' ở mọi môi trường
+      process.env.CORS_ALLOWED_ORIGINS = '*';
+      const wildcardCfg = getCorsConfig();
+      assert(wildcardCfg.hadWildcard === true && wildcardCfg.allowedOrigins.size === 0, "Chặn cấu hình CORS wildcard '*'");
+
+      // C. Production fail-closed nếu không cấu hình CORS_ALLOWED_ORIGINS
+      delete process.env.CORS_ALLOWED_ORIGINS;
+      process.env.NODE_ENV = 'production';
+      const prodEmptyCfg = getCorsConfig();
+      assert(
+        prodEmptyCfg.isProduction &&
+        prodEmptyCfg.allowedOrigins.size === 0 &&
+        evaluateCorsOrigin('https://any-browser.example', prodEmptyCfg).allowed === false &&
+        evaluateCorsOrigin(undefined, prodEmptyCfg).allowed === true,
+        'Production Fail-Closed: Từ chối mọi browser Origin khi thiếu CORS_ALLOWED_ORIGINS (Mobile không Origin vẫn được phép)'
+      );
+
+      // D. Kiểm thử HTTP thực tế trên createExpressApp() với cổng động
+      process.env.NODE_ENV = 'test';
+      process.env.CORS_ALLOWED_ORIGINS = 'https://portal.example.com,http://localhost:3000';
+      const corsApp = createExpressApp();
+      const corsServer = http.createServer(corsApp);
+      await new Promise<void>((resolve) => corsServer.listen(0, () => resolve()));
+      const corsPort = (corsServer.address() as any).port;
+
+      try {
+        // Request từ Origin được phép
+        const allowedRes = await new Promise<{ statusCode: number; headers: http.IncomingHttpHeaders; body: string }>((resolve, reject) => {
+          const req = http.request(
+            {
+              hostname: '127.0.0.1',
+              port: corsPort,
+              path: '/health',
+              method: 'GET',
+              headers: { Origin: 'http://localhost:3000' },
+            },
+            (res) => {
+              let data = '';
+              res.on('data', (c) => (data += c));
+              res.on('end', () => resolve({ statusCode: res.statusCode || 0, headers: res.headers, body: data }));
+            }
+          );
+          req.on('error', reject);
+          req.end();
+        });
+        assert(allowedRes.statusCode === 200, 'HTTP CORS: Origin trong allowlist nhận HTTP 200');
+        assert(allowedRes.headers['access-control-allow-origin'] === 'http://localhost:3000', 'HTTP CORS: Trả đúng header Access-Control-Allow-Origin');
+        assert(allowedRes.headers['access-control-allow-credentials'] === undefined, 'HTTP CORS: Không bật Access-Control-Allow-Credentials với Bearer JWT');
+
+        // Request từ Origin không được phép -> 403 JSON
+        const blockedRes = await new Promise<{ statusCode: number; headers: http.IncomingHttpHeaders; body: string }>((resolve, reject) => {
+          const req = http.request(
+            {
+              hostname: '127.0.0.1',
+              port: corsPort,
+              path: '/health',
+              method: 'GET',
+              headers: { Origin: 'https://evil-cors.example' },
+            },
+            (res) => {
+              let data = '';
+              res.on('data', (c) => (data += c));
+              res.on('end', () => resolve({ statusCode: res.statusCode || 0, headers: res.headers, body: data }));
+            }
+          );
+          req.on('error', reject);
+          req.end();
+        });
+        assert(blockedRes.statusCode === 403, 'HTTP CORS: Từ chối Origin lạ với HTTP 403');
+        assert(!blockedRes.headers['access-control-allow-origin'], 'HTTP CORS: Không cấp header Access-Control-Allow-Origin cho miền lạ');
+        assert(JSON.parse(blockedRes.body).success === false, 'HTTP CORS: Phản hồi 403 đúng chuẩn JSON API');
+
+        // Request không có Origin (Mobile App / CLI) -> Cho phép
+        const noOriginRes = await new Promise<{ statusCode: number }>((resolve, reject) => {
+          const req = http.request(
+            { hostname: '127.0.0.1', port: corsPort, path: '/health', method: 'GET' },
+            (res) => {
+              res.resume();
+              res.on('end', () => resolve({ statusCode: res.statusCode || 0 }));
+            }
+          );
+          req.on('error', reject);
+          req.end();
+        });
+        assert(noOriginRes.statusCode === 200, 'HTTP CORS: Cho phép client không gửi Origin (Mobile/CLI)');
+      } finally {
+        await new Promise<void>((resolve) => corsServer.close(() => resolve()));
+      }
+    } finally {
+      if (prevCors !== undefined) process.env.CORS_ALLOWED_ORIGINS = prevCors;
+      else delete process.env.CORS_ALLOWED_ORIGINS;
+      if (prevEnv !== undefined) process.env.NODE_ENV = prevEnv;
+      else delete process.env.NODE_ENV;
+    }
   }
 
   // -------------------------------------------------------------------------

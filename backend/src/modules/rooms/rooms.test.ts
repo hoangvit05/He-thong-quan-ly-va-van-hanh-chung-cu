@@ -292,6 +292,11 @@ async function runRoomsTests() {
   const u4 = validateUpdateRoomInput({ area: -5 });
   assert(!u4.isValid, 'Cập nhật phòng: Chặn area âm');
 
+  const u5 = validateUpdateRoomInput([]);
+  assert(!u5.isValid, 'Cập nhật phòng: Chặn body dạng mảng []');
+  const c8 = validateCreateRoomInput([]);
+  assert(!c8.isValid, 'Tạo phòng: Chặn body dạng mảng []');
+
   // 1.4 validateRoomIdParam
   assert(validateRoomIdParam('1').isValid && validateRoomIdParam('1').roomId === 1, 'Room ID param hợp lệ');
   assert(!validateRoomIdParam('abc').isValid, 'Chặn Room ID là chuỗi chữ');
@@ -308,6 +313,7 @@ async function runRoomsTests() {
   const originalFindUnique = prisma.room.findUnique;
   const originalUpdate = prisma.room.update;
   const originalUserCount = prisma.user.count;
+  const originalUserFindUnique = prisma.user.findUnique;
   const originalTransaction = (prisma as any).$transaction;
   const originalQueryRaw = (prisma as any).$queryRaw;
 
@@ -420,6 +426,15 @@ async function runRoomsTests() {
         ...args.data,
         updatedAt: new Date(),
       };
+    };
+
+    (prisma.user as any).findUnique = async (args: any) => {
+      const id = args?.where?.id;
+      if (id === 1) return { id: 1, role: Role.ADMIN, username: 'admin1', fullName: 'Admin', roomId: null, isApproved: true };
+      if (id === 2) return { id: 2, role: Role.BQL, username: 'bql1', fullName: 'BQL', roomId: null, isApproved: true };
+      if (id === 3) return { id: 3, role: Role.TECHNICIAN, username: 'tech1', fullName: 'Tech', roomId: null, isApproved: true };
+      if (id === 10) return { id: 10, role: Role.RESIDENT, username: 'res10', fullName: 'Resident', roomId: 1, isApproved: true };
+      return null;
     };
 
     (prisma.user as any).count = async (args: any) => {
@@ -725,6 +740,7 @@ async function runRoomsTests() {
     prisma.room.findUnique = originalFindUnique;
     prisma.room.update = originalUpdate;
     prisma.user.count = originalUserCount;
+    prisma.user.findUnique = originalUserFindUnique;
     (prisma as any).$transaction = originalTransaction;
     (prisma as any).$queryRaw = originalQueryRaw;
   }

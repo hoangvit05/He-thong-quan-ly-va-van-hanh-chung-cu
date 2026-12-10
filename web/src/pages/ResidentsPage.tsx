@@ -9,6 +9,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { ApiEnvelope, getStoredUser } from '../utils/auth';
+import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
 import { validateResidentForApproval, validateRoomForAssignment } from '../utils/roomValidation';
 import {
   Button,
@@ -195,6 +196,7 @@ export const ResidentsPage: React.FC = () => {
   const [assigningResident, setAssigningResident] = useState<ResidentItem | null>(null);
   const [selectedAssignRoomId, setSelectedAssignRoomId] = useState<string>('');
   const [assignRoomsList, setAssignRoomsList] = useState<RoomItem[]>([]);
+  const [assignRoomsWarning, setAssignRoomsWarning] = useState<string>('');
   const [assignLoadingRooms, setAssignLoadingRooms] = useState<boolean>(false);
   const [assignSubmitting, setAssignSubmitting] = useState<boolean>(false);
   const [assignError, setAssignError] = useState<string>('');
@@ -571,20 +573,24 @@ export const ResidentsPage: React.FC = () => {
     setSelectedAssignRoomId(resident.roomId ? String(resident.roomId) : '');
     setAssignError('');
     setAssignSuccess('');
+    setAssignRoomsWarning('');
     setIsAssignModalOpen(true);
     setAssignLoadingRooms(true);
 
     try {
-      const res = (await axiosClient.get(
-        `${API_ENDPOINTS.ROOMS.LIST}?limit=100`
-      )) as ApiEnvelope<RoomItem[]>;
-      if (res && Array.isArray(res.data)) {
-        setAssignRoomsList(res.data);
-      } else {
-        setAssignRoomsList(rooms);
+      const fetchedRoomsRes = await fetchAllPaginatedItems<RoomItem>(API_ENDPOINTS.ROOMS.LIST);
+      if (isMountedRef.current) {
+        setAssignRoomsList(fetchedRoomsRes.items.length > 0 ? fetchedRoomsRes.items : rooms);
+        setAssignRoomsWarning(
+          fetchedRoomsRes.truncated && !fetchedRoomsRes.aborted
+            ? formatPaginationWarning('căn hộ gán phòng', fetchedRoomsRes)
+            : ''
+        );
       }
     } catch {
-      setAssignRoomsList(rooms);
+      if (isMountedRef.current) {
+        setAssignRoomsList(rooms);
+      }
     } finally {
       if (isMountedRef.current) {
         setAssignLoadingRooms(false);
@@ -1232,7 +1238,7 @@ export const ResidentsPage: React.FC = () => {
               className="w-full px-3 py-2.5 h-11 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
             >
               <option value="VACANT">Phòng trống (VACANT)</option>
-              <option value="OCCUPIED">Đang có người ở (OCCUPIED)</option>
+              {editingRoom && <option value="OCCUPIED">Đang có người ở (OCCUPIED)</option>}
               <option value="MAINTENANCE">Đang bảo trì (MAINTENANCE)</option>
             </select>
           </div>
@@ -1271,6 +1277,7 @@ export const ResidentsPage: React.FC = () => {
       >
         <form onSubmit={handleSubmitAssignRoom} className="space-y-4">
           {assignError && <AlertBanner type="error" message={assignError} />}
+          {assignRoomsWarning && <AlertBanner type="warning" message={assignRoomsWarning} />}
           {assignSuccess && <AlertBanner type="success" message={assignSuccess} />}
 
           <div>

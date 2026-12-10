@@ -12,7 +12,7 @@ import notificationsRoutes from './modules/notifications/notifications.controlle
 import roomsRoutes from './modules/rooms/rooms.controller';
 
 // 2. Modules của Hiếu
-import ticketsRoutes from './modules/tickets/tickets.controller';
+import ticketsRoutes, { technicianTicketsRouter } from './modules/tickets/tickets.controller';
 import invoicesRoutes from './modules/invoices/invoices.controller';
 import feedbackRoutes from './modules/feedback/feedback.controller';
 
@@ -30,7 +30,7 @@ rootRouter.use('/notifications', notificationsRoutes);
 rootRouter.use('/media', mediaRoutes);
 
 rootRouter.use('/tickets', ticketsRoutes);
-rootRouter.use('/technician/tickets', ticketsRoutes);
+rootRouter.use('/technician/tickets', technicianTicketsRouter);
 rootRouter.use('/invoices', invoicesRoutes);
 rootRouter.use('/feedback', feedbackRoutes);
 

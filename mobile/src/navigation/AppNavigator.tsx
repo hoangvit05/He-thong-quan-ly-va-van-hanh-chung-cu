@@ -2,8 +2,7 @@ import { ScreenScroll } from '../components/ScreenScroll';
 // Nguyệt owns navigation. Thuần's screens are linked here without modifying their implementations.
 import React, { useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Modal, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Text, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { ProfileScreen } from '../screens/ProfileScreen';
 import { NotificationScreen } from '../screens/NotificationScreen';
@@ -14,21 +13,24 @@ import { RatingScreen } from '../screens/RatingScreen';
 import { FeedbackScreen } from '../screens/FeedbackScreen';
 import { Action, colors, s } from '../components/ResidentUI';
 
-function MaintenanceScreen() {
+export function MaintenanceScreen() {
   const [screen, setScreen] = useState<'create' | 'timeline' | 'rating' | null>(null);
+  if (screen) {
+    return (
+      <View style={s.page}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 }}>
+          <Action secondary title="Quay lại" onPress={() => setScreen(null)} />
+        </View>
+        {screen === 'create' ? <CreateTicketScreen /> : screen === 'timeline' ? <TicketTimelineScreen /> : <RatingScreen />}
+      </View>
+    );
+  }
   return <View style={s.page}><ScreenScroll contentContainerStyle={s.content}>
     <Text style={s.title}>Hỗ trợ sửa chữa</Text>
     <Action title="Báo sự cố" onPress={() => setScreen('create')} />
     <Action secondary title="Theo dõi tiến độ" onPress={() => setScreen('timeline')} />
     <Action secondary title="Nghiệm thu và đánh giá" onPress={() => setScreen('rating')} />
-  </ScreenScroll>
-    {screen && <Modal visible animationType="slide" onRequestClose={() => setScreen(null)}>
-      <SafeAreaView style={s.page}>
-        <View style={{ padding: 16 }}><Action secondary title="Quay lại" onPress={() => setScreen(null)} /></View>
-        {screen === 'create' ? <CreateTicketScreen /> : screen === 'timeline' ? <TicketTimelineScreen /> : <RatingScreen />}
-      </SafeAreaView>
-    </Modal>}
-  </View>;
+  </ScreenScroll></View>;
 }
 const Tab = createBottomTabNavigator();
 const tabIcons: Record<string, React.ComponentProps<typeof Ionicons>['name']> = {

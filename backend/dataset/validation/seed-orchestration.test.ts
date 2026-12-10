@@ -5,7 +5,7 @@
 // =========================================================================
 
 import * as assert from 'assert';
-import { Role, Prisma } from '@prisma/client';
+import { Role, RoomStatus, Prisma } from '@prisma/client';
 import { DATASET_CONFIG } from '../config/dataset.config';
 import {
   assertSafeDatabaseEnvironment,
@@ -1001,6 +1001,201 @@ async function runAllTests() {
     assert.strictEqual(mediaOps.length, 0);
     assert.strictEqual(result.counts.mediaAssets, 0);
     assert.strictEqual(mockClient.mediaAssets.length, 0);
+  });
+
+  await runTest('5.4 Pre-write validation từ chối sai lệch tài chính nhỏ (0.01) và ticket sai căn hộ', () => {
+    const validDataset = generateEntireDataset({ seed: 20261111 });
+
+    // 1. Sai lệch 0.01 giữa paidAmount và tổng Payment (kiểm chứng không dùng dung sai floating-point)
+    const paidInv = validDataset.invoices.find((i) => i.status === 'PAID')!;
+    const badPaidDataset: EntireDataset = {
+      ...validDataset,
+      invoices: validDataset.invoices.map((i) =>
+        i.id === paidInv.id ? { ...i, paidAmount: i.paidAmount.minus(new Prisma.Decimal('0.01')) } : i
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(badPaidDataset), /paidAmount.*không khớp tổng Payment/);
+
+    // 2. Sai lệch totalAmount so với tổng 4 khoản phí
+    const badTotalDataset: EntireDataset = {
+      ...validDataset,
+      invoices: validDataset.invoices.map((i) =>
+        i.id === paidInv.id ? { ...i, totalAmount: i.totalAmount.plus(new Prisma.Decimal('0.01')) } : i
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(badTotalDataset), /totalAmount.*không khớp tổng 4 khoản phí/);
+
+    // 3. Resident tạo ticket cho phòng khác
+    const roomTicket = validDataset.tickets.find((t) => t.roomId !== null)!;
+    const otherRoom = validDataset.rooms.find((r) => r.id !== roomTicket.roomId)!;
+    const badTicketRoomDataset: EntireDataset = {
+      ...validDataset,
+      tickets: validDataset.tickets.map((t) =>
+        t.id === roomTicket.id ? { ...t, roomId: otherRoom.id } : t
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(badTicketRoomDataset), /không khớp với roomId/);
+  });
+
+  await runTest('5.5 Pre-write validation chặn cư dân ở phòng VACANT/MAINTENANCE, enum RoomStatus sai và các vi phạm RBAC/Decimal trước khi ghi DB', async () => {
+    const validDataset = generateEntireDataset({ seed: 20261111 });
+    const vacantRoom = validDataset.rooms.find((r) => r.status === RoomStatus.VACANT)!;
+    const maintenanceRoom = validDataset.rooms.find((r) => r.status === RoomStatus.MAINTENANCE)!;
+    const resident = validDataset.users.find((u) => u.role === Role.RESIDENT)!;
+    const bqlUser = validDataset.users.find((u) => u.role === Role.BQL)!;
+    const techUser = validDataset.users.find((u) => u.role === Role.TECHNICIAN)!;
+
+    // 1. Cư dân gán vào phòng VACANT: chặn ở executeSeed trước khi mở transaction ghi DB
+    restoreEnv();
+    process.env.NODE_ENV = 'development';
+    process.env.ALLOW_DATASET_SEED = 'true';
+    const badVacantRoomDataset: EntireDataset = {
+      ...validDataset,
+      rooms: validDataset.rooms.map((r) =>
+        r.id === resident.roomId ? { ...r, status: RoomStatus.VACANT } : r
+      ),
+    };
+    assert.throws(
+      () => validateDatasetBeforeWrite(badVacantRoomDataset),
+      /có trạng thái VACANT \(yêu cầu OCCUPIED\)/
+    );
+
+    const badResidentAssignedToVacant: EntireDataset = {
+      ...validDataset,
+      users: validDataset.users.map((u) =>
+        u.id === resident.id ? { ...u, roomId: vacantRoom.id } : u
+      ),
+    };
+    assert.throws(
+      () => validateDatasetBeforeWrite(badResidentAssignedToVacant),
+      /có trạng thái VACANT \(yêu cầu OCCUPIED\)/
+    );
+
+    // 2. Cư dân gán vào phòng MAINTENANCE
+    const badResidentAssignedToMaintenance: EntireDataset = {
+      ...validDataset,
+      users: validDataset.users.map((u) =>
+        u.id === resident.id ? { ...u, roomId: maintenanceRoom.id } : u
+      ),
+    };
+    assert.throws(
+      () => validateDatasetBeforeWrite(badResidentAssignedToMaintenance),
+      /có trạng thái MAINTENANCE \(yêu cầu OCCUPIED\)/
+    );
+
+    // 3. RoomStatus không thuộc Prisma enum
+    const invalidRoomStatusDataset: EntireDataset = {
+      ...validDataset,
+      rooms: validDataset.rooms.map((r, idx) =>
+        idx === 0 ? { ...r, status: 'INVALID_STATUS' as RoomStatus } : r
+      ),
+    };
+    assert.throws(
+      () => validateDatasetBeforeWrite(invalidRoomStatusDataset),
+      /status không hợp lệ/
+    );
+
+    // 4. Nhân sự không được có roomId
+    const staffWithRoomDataset: EntireDataset = {
+      ...validDataset,
+      users: validDataset.users.map((u) =>
+        u.id === bqlUser.id ? { ...u, roomId: resident.roomId } : u
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(staffWithRoomDataset), /không được phép có roomId/);
+
+    // 5. Overpayment và Decimal scale/max không hợp lệ
+    const paidInv = validDataset.invoices.find((i) => i.status === 'PAID')!;
+    const invPayments = validDataset.payments.filter((p) => p.invoiceId === paidInv.id);
+    const firstPayment = invPayments[0];
+    const extraAmt = new Prisma.Decimal('1000.00');
+    const overpaymentDataset: EntireDataset = {
+      ...validDataset,
+      invoices: validDataset.invoices.map((i) =>
+        i.id === paidInv.id ? { ...i, paidAmount: i.paidAmount.plus(extraAmt) } : i
+      ),
+      payments: validDataset.payments.map((p) =>
+        p.id === firstPayment.id ? { ...p, amount: p.amount.plus(extraAmt) } : p
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(overpaymentDataset), /overpayment/);
+
+    const badScaleDataset: EntireDataset = {
+      ...validDataset,
+      invoices: validDataset.invoices.map((i) =>
+        i.id === paidInv.id ? { ...i, otherFee: new Prisma.Decimal('10.005') } : i
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(badScaleDataset), /Decimal\(12,2\) không hợp lệ/);
+
+    const overflowDecimalDataset: EntireDataset = {
+      ...validDataset,
+      invoices: validDataset.invoices.map((i) =>
+        i.id === paidInv.id ? { ...i, otherFee: new Prisma.Decimal('10000000000.00') } : i
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(overflowDecimalDataset), /Decimal\(12,2\) không hợp lệ/);
+
+    // 6. Ticket sai creator role (TECHNICIAN, hoặc BQL báo sự cố căn hộ) và technicianId sai role
+    const roomTicket = validDataset.tickets.find((t) => t.roomId !== null)!;
+    const techCreatorTicketDataset: EntireDataset = {
+      ...validDataset,
+      tickets: validDataset.tickets.map((t) =>
+        t.id === roomTicket.id ? { ...t, residentId: techUser.id } : t
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(techCreatorTicketDataset), /người tạo không phải RESIDENT hoặc BQL\/ADMIN/);
+
+    const bqlRoomTicketDataset: EntireDataset = {
+      ...validDataset,
+      tickets: validDataset.tickets.map((t) =>
+        t.id === roomTicket.id ? { ...t, residentId: bqlUser.id } : t
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(bqlRoomTicketDataset), /chỉ RESIDENT mới được báo sự cố căn hộ/);
+
+    const badTechnicianTicketDataset: EntireDataset = {
+      ...validDataset,
+      tickets: validDataset.tickets.map((t) =>
+        t.id === roomTicket.id ? { ...t, technicianId: resident.id } : t
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(badTechnicianTicketDataset), /không phải TECHNICIAN/);
+
+    // 7. Notification sai author role và targetRoom không tồn tại
+    const firstNotif = validDataset.notifications[0];
+    const badNotifAuthorDataset: EntireDataset = {
+      ...validDataset,
+      notifications: validDataset.notifications.map((n) =>
+        n.id === firstNotif.id ? { ...n, authorId: resident.id } : n
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(badNotifAuthorDataset), /không phải ADMIN hoặc BQL/);
+
+    const badNotifRoomDataset: EntireDataset = {
+      ...validDataset,
+      notifications: validDataset.notifications.map((n) =>
+        n.id === firstNotif.id ? { ...n, targetRoom: '99999' } : n
+      ),
+    };
+    assert.throws(() => validateDatasetBeforeWrite(badNotifRoomDataset), /targetRoom '99999' không tồn tại/);
+
+    // 8. Kiểm chứng executeSeed không mở bất kỳ transaction hay thao tác DB nào nếu dữ liệu đầu vào vi phạm (fail before DB write)
+    const mockClient = new MockPrismaClient();
+    await assert.rejects(
+      async () => {
+        await executeSeed({
+          prismaClient: mockClient,
+          logger: () => {},
+          databaseUrl: 'postgresql://postgres:pass@localhost:5432/apartment_demo',
+          databaseAllowlist: 'localhost:5432/apartment_demo',
+          datasetOverride: badResidentAssignedToVacant,
+        });
+      },
+      /có trạng thái VACANT/
+    );
+    assert.strictEqual(mockClient.transactionCallbackExecuted, false);
+    assert.strictEqual(mockClient.operations.length, 0);
   });
 
   restoreEnv();

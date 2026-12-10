@@ -3,7 +3,7 @@
 // Phụ trách: Hiếu (Bảo vệ tính toàn vẹn tài chính, độ chính xác Decimal và chống sai lệch dữ liệu)
 // =========================================================================
 import { Prisma, InvoiceStatus, PaymentMethod } from '@prisma/client';
-import { containsBase64Payload } from '../../common/utils/validation';
+import { containsBase64Payload, parsePositiveInt } from '../../common/utils/validation';
 
 export interface ValidationResult {
   isValid: boolean;
@@ -12,9 +12,10 @@ export interface ValidationResult {
 
 /**
  * Giới hạn số tiền tối đa cho một hạng mục phí: 999,999,999.99 VND (dưới 1 tỷ VND)
- * Điều này ngăn chặn lỗi tràn số cột DECIMAL(12, 2) trong PostgreSQL.
+ * Giới hạn tổng hóa đơn / giao dịch thanh toán khớp DECIMAL(12, 2): 9,999,999,999.99 VND
  */
 export const MAX_SAFE_FEE_DECIMAL = new Prisma.Decimal('999999999.99');
+export const MAX_INVOICE_TOTAL_DECIMAL = new Prisma.Decimal('9999999999.99');
 
 /**
  * Kiểm tra xem chuỗi có đúng định dạng tháng YYYY-MM hoặc MM/YYYY hay không
@@ -104,13 +105,13 @@ export function validateCreateInvoiceInput(data: any): {
 } {
   const errors: string[] = [];
 
-  if (!data || typeof data !== 'object') {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return { isValid: false, errors: ['Dữ liệu lập hóa đơn không đúng định dạng JSON.'] };
   }
 
   // 1. Kiểm tra roomId
-  const parsedRoomId = Number(data.roomId);
-  if (!data.roomId || !Number.isInteger(parsedRoomId) || parsedRoomId <= 0) {
+  const parsedRoomId = parsePositiveInt(data.roomId);
+  if (!parsedRoomId) {
     errors.push('Mã căn hộ (roomId) là bắt buộc và phải là số nguyên dương.');
   }
 
@@ -152,8 +153,14 @@ export function validateCreateInvoiceInput(data: any): {
     errors.push(err.message);
   }
 
-  // Chốt Snapshot tổng tiền
+  // Chốt Snapshot tổng tiền và kiểm tra trần DECIMAL(12, 2) + tổng hóa đơn phải > 0 (tránh trạng thái kẹt UNPAID 0đ)
   const totalAmount = managementFee.plus(parkingFee).plus(waterFee).plus(otherFee);
+  if (totalAmount.greaterThan(MAX_INVOICE_TOTAL_DECIMAL)) {
+    errors.push('Tổng số tiền hóa đơn vượt quá giới hạn lưu trữ DECIMAL(12, 2).');
+  }
+  if (totalAmount.lessThanOrEqualTo(0)) {
+    errors.push('Tổng số tiền hóa đơn phải lớn hơn 0 VND.');
+  }
 
   // 4. Kiểm tra dueDate (nếu có)
   let dueDate: Date | null = null;
@@ -174,7 +181,7 @@ export function validateCreateInvoiceInput(data: any): {
     isValid: true,
     errors: [],
     parsed: {
-      roomId: parsedRoomId,
+      roomId: parsedRoomId!,
       normalizedMonth,
       managementFee,
       parkingFee,
@@ -202,7 +209,7 @@ export function validatePaymentUpdateInput(data: any): {
 } {
   const errors: string[] = [];
 
-  if (!data || typeof data !== 'object') {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return { isValid: false, errors: ['Dữ liệu cập nhật thanh toán không đúng định dạng JSON.'] };
   }
 
@@ -233,11 +240,11 @@ export function validatePaymentUpdateInput(data: any): {
     }
   }
 
-  // 3. Kiểm tra paidAmount nếu được truyền
+  // 3. Kiểm tra paidAmount nếu được truyền (cho phép lên đến trần DECIMAL(12, 2) của tổng hóa đơn)
   let paidAmount: Prisma.Decimal | undefined = undefined;
   if (data.paidAmount !== undefined && data.paidAmount !== null && data.paidAmount !== '') {
     try {
-      paidAmount = parseSafeDecimal(data.paidAmount, 'Số tiền thanh toán');
+      paidAmount = parseSafeDecimal(data.paidAmount, 'Số tiền thanh toán', '0', MAX_INVOICE_TOTAL_DECIMAL);
       if (paidAmount.isZero()) {
         errors.push('Số tiền thanh toán phải lớn hơn 0.');
       }
@@ -246,17 +253,20 @@ export function validatePaymentUpdateInput(data: any): {
     }
   }
 
-  // 4. Kiểm tra transactionCode và note (chặn Base64, giới hạn độ dài)
+  // 4. Kiểm tra transactionCode và note (chuẩn hóa uppercase, chặn Base64, giới hạn độ dài)
   let transactionCode: string | null = null;
   if (data.transactionCode !== undefined && data.transactionCode !== null && data.transactionCode !== '') {
     if (typeof data.transactionCode !== 'string') {
       errors.push('Mã giao dịch (transactionCode) phải là chuỗi ký tự.');
-    } else if (data.transactionCode.length > 100) {
-      errors.push('Mã giao dịch không được vượt quá 100 ký tự.');
     } else if (containsBase64Payload(data.transactionCode)) {
       errors.push('Mã giao dịch không được chứa dữ liệu Base64.');
     } else {
-      transactionCode = data.transactionCode.trim();
+      const normalizedTx = data.transactionCode.trim().toUpperCase();
+      if (normalizedTx.length > 100) {
+        errors.push('Mã giao dịch không được vượt quá 100 ký tự.');
+      } else if (normalizedTx.length > 0) {
+        transactionCode = normalizedTx;
+      }
     }
   }
 

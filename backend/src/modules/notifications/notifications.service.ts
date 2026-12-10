@@ -8,6 +8,7 @@
 import { PrismaClient, Role } from '@prisma/client';
 import defaultPrisma from '../../database/prisma';
 import { AuthUser } from '../../common/types/auth';
+import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { emitNewNotification, NotificationPayload } from './notifications.socket';
 
 export interface CreateNotificationParams {
@@ -34,7 +35,8 @@ export class NotificationService {
   ) {
     const { title, content, targetRoom, authorId } = params;
 
-    // 1. Nếu có chỉ định targetRoom, kiểm tra tính tồn tại của căn hộ trong CSDL
+    // 1. Nếu có chỉ định targetRoom, kiểm tra tính tồn tại của căn hộ trong CSDL để lấy targetRoomId bất biến
+    let resolvedRoomId: number | null = null;
     if (targetRoom) {
       const roomExists = await prisma.room.findUnique({
         where: { roomNumber: targetRoom },
@@ -46,6 +48,7 @@ export class NotificationService {
         error.statusCode = 400;
         throw error;
       }
+      resolvedRoomId = roomExists.id;
     }
 
     // 2. Ghi bản ghi vào CSDL qua Prisma
@@ -54,6 +57,7 @@ export class NotificationService {
         title,
         content,
         targetRoom: targetRoom || null,
+        targetRoomId: resolvedRoomId,
         authorId,
       },
       include: {
@@ -75,13 +79,17 @@ export class NotificationService {
         title: notification.title,
         content: notification.content,
         targetRoom: notification.targetRoom,
+        targetRoomId: notification.targetRoomId ?? resolvedRoomId,
         authorId: notification.authorId,
         author: notification.author,
         createdAt: notification.createdAt,
       };
       emitNewNotification(payload);
-    } catch (socketErr) {
-      console.warn('[NotificationService Warning]: Phát sự kiện Socket.IO gặp lỗi:', socketErr);
+    } catch (socketErr: any) {
+      console.warn(
+        '[NotificationService Warning]: Phát sự kiện Socket.IO gặp lỗi:',
+        sanitizeForLog(String(socketErr?.message || 'Unknown error'))
+      );
     }
 
     return notification;
@@ -106,47 +114,47 @@ export class NotificationService {
         where.targetRoom = targetRoom;
       }
     } else if (user.role === Role.RESIDENT) {
-      // Cư dân: Chỉ xem thông báo chung (targetRoom: null) VÀ thông báo gửi đích danh phòng mình
-      let userRoomNumber: string | null = null;
+      // Cư dân: Chỉ xem thông báo chung (targetRoom: null) VÀ thông báo gửi đích danh phòng hiện tại trong CSDL
+      const dbUser = await prisma.user.findUnique({
+        where: { id: user.id },
+        select: { roomId: true, isApproved: true, room: { select: { roomNumber: true } } },
+      });
 
-      // Tra cứu số phòng thực tế từ CSDL để đảm bảo tính nhất quán (Anti-Stale Token / Anti-IDOR)
-      try {
-        const dbUser = await prisma.user.findUnique({
-          where: { id: user.id },
-          select: { roomId: true, room: { select: { roomNumber: true } } },
-        });
-        if (dbUser?.room) {
-          userRoomNumber = dbUser.room.roomNumber;
-        } else if (user.roomId) {
-          const room = await prisma.room.findUnique({
-            where: { id: user.roomId },
-            select: { roomNumber: true },
-          });
-          if (room) {
-            userRoomNumber = room.roomNumber;
-          }
-        }
-      } catch {
-        if (user.roomId) {
-          const room = await prisma.room.findUnique({
-            where: { id: user.roomId },
-            select: { roomNumber: true },
-          });
-          if (room) {
-            userRoomNumber = room.roomNumber;
-          }
-        }
+      if (!dbUser || !dbUser.isApproved) {
+        const error: any = new Error('Tài khoản cư dân không hợp lệ hoặc chưa được phê duyệt.');
+        error.statusCode = 403;
+        throw error;
       }
 
-      if (userRoomNumber) {
-        where.OR = [{ targetRoom: null }, { targetRoom: userRoomNumber }];
+      const userRoomNumber = dbUser.room?.roomNumber ?? null;
+
+      if (dbUser.roomId && userRoomNumber) {
+        where.OR = [
+          { targetRoom: null, targetRoomId: null },
+          { targetRoomId: dbUser.roomId },
+          { targetRoomId: null, targetRoom: userRoomNumber },
+        ];
+      } else if (dbUser.roomId) {
+        where.OR = [
+          { targetRoom: null, targetRoomId: null },
+          { targetRoomId: dbUser.roomId },
+        ];
+      } else if (userRoomNumber) {
+        where.OR = [
+          { targetRoom: null, targetRoomId: null },
+          { targetRoomId: null, targetRoom: userRoomNumber },
+        ];
       } else {
-        // Cư dân chưa được gán phòng: Chỉ nhận thông báo chung
+        // Cư dân chưa được gán phòng (hoặc đã bị gỡ khỏi phòng): Chỉ nhận thông báo chung
         where.targetRoom = null;
       }
     } else if (user.role === Role.TECHNICIAN) {
       // Thợ kỹ thuật: Chỉ xem thông báo chung toàn tòa nhà
       where.targetRoom = null;
+    } else {
+      const error: any = new Error('Vai trò người dùng không được phép xem thông báo.');
+      error.statusCode = 403;
+      throw error;
     }
 
     // Thực hiện đếm tổng số bản ghi và lấy dữ liệu phân trang
