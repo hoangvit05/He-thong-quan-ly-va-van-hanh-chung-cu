@@ -31,7 +31,7 @@ export async function pickAttachment(camera = false): Promise<Attachment | null>
     if (!permission.granted) throw new Error('Chưa có quyền camera. Bạn có thể cấp quyền trong Cài đặt hoặc chọn tệp có sẵn.');
   }
   const options: ImagePicker.ImagePickerOptions = {
-    mediaTypes: camera ? ImagePicker.MediaTypeOptions.Images : ImagePicker.MediaTypeOptions.All,
+    mediaTypes: camera ? ['images'] : ['images', 'videos'],
     allowsEditing: false, allowsMultipleSelection: false, base64: false, exif: false, quality: 1,
   };
   const result = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
@@ -43,8 +43,8 @@ export async function pickAttachment(camera = false): Promise<Attachment | null>
   if (!format) throw new Error('Định dạng tệp chưa được hỗ trợ. Chọn JPG/PNG/WebP hoặc MP4/MOV.');
   let bytes = asset.fileSize;
   if (bytes == null) {
-    const info = await FileSystem.getInfoAsync(asset.uri);
-    bytes = info.exists && !info.isDirectory ? info.size : undefined;
+    const info = new FileSystem.File(asset.uri).info();
+    bytes = info.exists ? info.size : undefined;
   }
   const attachment: Attachment = { uri: asset.uri, kind, format, name: 'attachment.' + format, mimeType: mimeTypes[format] || '', bytes: bytes ?? 0 };
   validateAttachment(attachment);
@@ -117,7 +117,7 @@ function runPendingStorage<T>(job: () => Promise<T>): Promise<T> {
   return next;
 }
 // Non-reversible fingerprint so persisted pending records never store raw JWTs yet remain bound to one session.
-function sessionDigestForToken(token: string): string {
+export function sessionDigestForToken(token: string): string {
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
   for (let i = 0; i < token.length; i++) {

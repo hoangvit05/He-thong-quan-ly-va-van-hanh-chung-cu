@@ -1616,7 +1616,7 @@ export const TechnicianTasksPage: React.FC = () => {
       </section>
 
       {/* 4. MAIN TASK CARDS LIST */}
-      <main>
+      <div className="technician-tasks-list-container">
         {loading ? (
           <div className="state-empty-box">
             <div style={{ fontSize: '2rem' }}>⏳</div>
@@ -1932,7 +1932,7 @@ export const TechnicianTasksPage: React.FC = () => {
             </div>
           </nav>
         )}
-      </main>
+      </div>
 
       {/* ========================================================================= */}
       {/* MODAL 1: XÁC NHẬN NHẬN VIỆC (ASSIGNED -> IN_PROGRESS)                     */}

@@ -14,7 +14,11 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
-import { ApiEnvelope } from '../utils/auth';
+import { ApiEnvelope, getStoredUser } from '../utils/auth';
+import {
+  clearPaymentIdempotencyKey,
+  getOrCreatePaymentIdempotencyKey,
+} from '../utils/idempotency';
 import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
 import {
   Button,
@@ -77,6 +81,10 @@ export interface VietQrData {
   paidAmount: number | string;
   remainingAmount: number | string;
   isFullyPaid: boolean;
+  bankId?: string | null;
+  accountNo?: string | null;
+  accountName?: string | null;
+  transferContent?: string | null;
   vietQrUrl: string | null;
 }
 
@@ -95,6 +103,9 @@ interface PaginationMeta {
 
 interface ApiErrorShape {
   status?: number;
+  code?: string;
+  retryAfter?: number;
+  requestId?: string;
   message?: string;
   data?: unknown;
   raw?: unknown;
@@ -319,8 +330,12 @@ export const BillingManagerPage: React.FC = () => {
   const [isQrModalOpen, setIsQrModalOpen] = useState<boolean>(false);
   const [qrLoading, setQrLoading] = useState<boolean>(false);
   const [qrError, setQrError] = useState<string>('');
+  const [qrImageError, setQrImageError] = useState<boolean>(false);
   const [qrData, setQrData] = useState<VietQrData | null>(null);
   const [currentQrInvoice, setCurrentQrInvoice] = useState<InvoiceItem | null>(null);
+
+  const createSubmittingRef = useRef<boolean>(false);
+  const paySubmittingRef = useRef<boolean>(false);
 
   // STATE: Modal Đối soát thanh toán
   const [isPayModalOpen, setIsPayModalOpen] = useState<boolean>(false);
@@ -570,6 +585,7 @@ export const BillingManagerPage: React.FC = () => {
   // Gửi form tạo hóa đơn - Bắt lỗi 409 chuẩn: "Căn hộ này đã được lập hóa đơn tháng này rồi"
   const handleSubmitCreateInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (createSubmittingRef.current || createSubmitting) return;
     setCreateError('');
     setCreateSuccess('');
 
@@ -607,12 +623,17 @@ export const BillingManagerPage: React.FC = () => {
     }
 
     const totalNewInvoiceCents = mgmtRes.cents + parkRes.cents + waterRes.cents + otherRes.cents;
+    if (totalNewInvoiceCents <= 0) {
+      setCreateError('Tổng số tiền hóa đơn phải lớn hơn 0 VND.');
+      return;
+    }
     if (!Number.isSafeInteger(totalNewInvoiceCents) || totalNewInvoiceCents > MAX_INVOICE_CENTS) {
       const maxVndStr = (MAX_INVOICE_CENTS / 100).toLocaleString('vi-VN');
       setCreateError(`Tổng hóa đơn vượt quá giới hạn tối đa cho phép (${maxVndStr} VND).`);
       return;
     }
 
+    createSubmittingRef.current = true;
     setCreateSubmitting(true);
     try {
       await axiosClient.post(API_ENDPOINTS.INVOICES.CREATE, {
@@ -653,6 +674,7 @@ export const BillingManagerPage: React.FC = () => {
         }
       }
     } finally {
+      createSubmittingRef.current = false;
       if (isMountedRef.current) {
         setCreateSubmitting(false);
       }
@@ -664,6 +686,7 @@ export const BillingManagerPage: React.FC = () => {
     setCurrentQrInvoice(invoice);
     setQrData(null);
     setQrError('');
+    setQrImageError(false);
     setQrLoading(true);
     setIsQrModalOpen(true);
 
@@ -734,10 +757,10 @@ export const BillingManagerPage: React.FC = () => {
     setIsPayModalOpen(true);
   };
 
-  // Gửi xác nhận đối soát thanh toán (Chống nộp thừa)
+  // Gửi xác nhận đối soát thanh toán (Chống nộp thừa & Idempotency-Key bền vững)
   const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!payInvoice) return;
+    if (!payInvoice || paySubmittingRef.current || paySubmitting) return;
 
     setPayError('');
     setPaySuccess('');
@@ -774,25 +797,37 @@ export const BillingManagerPage: React.FC = () => {
       return;
     }
 
+    paySubmittingRef.current = true;
     setPaySubmitting(true);
-    try {
-      const payload: {
-        paidAmount: number;
-        paymentMethod: PaymentMethodType;
-        transactionCode?: string;
-        note?: string;
-      } = {
-        paidAmount: centsToApiNumber(inputCents),
-        paymentMethod: payFormData.paymentMethod,
-        transactionCode: payFormData.transactionCode.trim() || undefined,
-        note: payFormData.note.trim() || undefined,
-      };
+    const currentUserId = getStoredUser()?.id ?? 0;
+    const payload: {
+      paidAmount: number;
+      paymentMethod: PaymentMethodType;
+      transactionCode?: string;
+      note?: string;
+    } = {
+      paidAmount: centsToApiNumber(inputCents),
+      paymentMethod: payFormData.paymentMethod,
+      transactionCode: payFormData.transactionCode.trim() || undefined,
+      note: payFormData.note.trim() || undefined,
+    };
+    const idempotencyKey = getOrCreatePaymentIdempotencyKey(currentUserId, {
+      invoiceId: payInvoice.id,
+      ...payload,
+    });
 
+    try {
       const res = (await axiosClient.put(
         API_ENDPOINTS.INVOICES.UPDATE_STATUS(payInvoice.id),
-        payload
+        payload,
+        {
+          headers: {
+            'Idempotency-Key': idempotencyKey,
+          },
+        }
       )) as unknown as ApiEnvelope<InvoiceItem>;
 
+      clearPaymentIdempotencyKey(currentUserId, payInvoice.id);
       const updated = res?.data;
 
       if (isMountedRef.current) {
@@ -823,14 +858,29 @@ export const BillingManagerPage: React.FC = () => {
     } catch (err: unknown) {
       if (isMountedRef.current) {
         const apiErr = err as ApiErrorShape;
-        if (apiErr?.status === 409) {
-          setPayError('Xảy ra xung đột giao dịch đồng thời trên hóa đơn này. Vui lòng tải lại dữ liệu.');
+        const status = apiErr?.status;
+        const backendMessage = parseErrorMessage(err, 'Lỗi khi cập nhật thanh toán cho hóa đơn.');
+
+        // Giữ nguyên Idempotency-Key khi mất kết nối / 5xx / 429 / 409 đang xử lý (Retry-After) để retry an toàn
+        if (!status || status >= 500 || status === 429 || (status === 409 && Boolean(apiErr.retryAfter))) {
+          const retryHint = apiErr.retryAfter
+            ? ` Vui lòng thử lại sau ${apiErr.retryAfter} giây.`
+            : ' Có thể máy chủ đã tiếp nhận giao dịch trước khi phản hồi bị ngắt; giữ nguyên thông tin và bấm thử lại sẽ dùng cùng khóa Idempotency-Key để tránh ghi trùng.';
+          setPayError(`${backendMessage}${retryHint}`);
+        } else if (status === 409) {
+          if (backendMessage.toLowerCase().includes('idempotency-key')) {
+            clearPaymentIdempotencyKey(currentUserId, payInvoice.id);
+          }
+          setPayError(backendMessage);
           fetchInvoices(pagination.page);
         } else {
-          setPayError(parseErrorMessage(err, 'Lỗi khi cập nhật thanh toán cho hóa đơn.'));
+          // 400 / 401 / 403 / 404: backend không giữ khóa idempotency
+          clearPaymentIdempotencyKey(currentUserId, payInvoice.id);
+          setPayError(backendMessage);
         }
       }
     } finally {
+      paySubmittingRef.current = false;
       if (isMountedRef.current) {
         setPaySubmitting(false);
       }
@@ -1489,15 +1539,18 @@ export const BillingManagerPage: React.FC = () => {
                         boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
                       }}
                     >
-                      {qrData.vietQrUrl ? (
+                      {qrData.vietQrUrl && !qrImageError ? (
                         <img
                           src={qrData.vietQrUrl}
                           alt="Mã VietQR thanh toán"
+                          onError={() => setQrImageError(true)}
                           style={{ width: '280px', height: '280px', display: 'block', objectFit: 'contain' }}
                         />
                       ) : (
-                        <div style={{ width: '280px', height: '280px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8' }}>
-                          Không có URL ảnh QR
+                        <div style={{ width: '280px', height: '220px', padding: '1rem', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b', fontSize: '0.875rem' }}>
+                          {qrImageError
+                            ? 'Không tải được ảnh QR từ nhà cung cấp. Vui lòng dùng thông tin chuyển khoản thủ công bên dưới.'
+                            : 'Không có URL ảnh QR'}
                         </div>
                       )}
                     </div>
@@ -1512,9 +1565,29 @@ export const BillingManagerPage: React.FC = () => {
                         fontSize: '0.875rem',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '0.25rem',
+                        gap: '0.35rem',
                       }}
                     >
+                      {qrData.bankId && (
+                        <div>
+                          <strong>Ngân hàng:</strong> {qrData.bankId}
+                        </div>
+                      )}
+                      {qrData.accountNo && (
+                        <div>
+                          <strong>Số tài khoản:</strong> <span className="font-mono">{qrData.accountNo}</span>
+                        </div>
+                      )}
+                      {qrData.accountName && (
+                        <div>
+                          <strong>Chủ tài khoản:</strong> {qrData.accountName}
+                        </div>
+                      )}
+                      {qrData.transferContent && (
+                        <div>
+                          <strong>Nội dung CK:</strong> <span className="font-mono">{qrData.transferContent}</span>
+                        </div>
+                      )}
                       <div>
                         <strong>Số tiền còn phải nộp:</strong>{' '}
                         <span style={{ fontWeight: 700, color: '#e11d48' }}>
@@ -1522,7 +1595,7 @@ export const BillingManagerPage: React.FC = () => {
                         </span>
                       </div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                        Nội dung chuyển khoản tự động tích hợp thông tin phòng và kỳ hóa đơn để đối soát tức thời 24/7.
+                        Nội dung chuyển khoản tự động tích hợp thông tin phòng và kỳ hóa đơn. Hóa đơn chỉ đổi trạng thái sau khi BQL đối soát giao dịch thực tế.
                       </div>
                     </div>
                   </>

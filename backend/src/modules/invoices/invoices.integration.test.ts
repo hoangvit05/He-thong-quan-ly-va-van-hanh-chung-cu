@@ -880,17 +880,32 @@ export async function runInvoicesIntegrationTests(
     // -----------------------------------------------------------------------
     console.log('\n12. Kiểm thử F-07: PostgreSQL CHECK Constraints chặn dữ liệu tài chính sai lệch:');
     let checkConstraintRejected = false;
+    let checkConstraintErrorDetail = '';
     try {
-      await prisma.$executeRaw`
+      const inserted = await prisma.$queryRaw<Array<{ id: number }>>`
         INSERT INTO "Invoice" ("roomId", "month", "managementFee", "parkingFee", "waterFee", "otherFee", "totalAmount", "paidAmount", "status", "updatedAt")
         VALUES (${testRoom2.id}, '2028-01', -100.00, 0, 0, 0, -100.00, 0, 'UNPAID', NOW())
+        RETURNING "id"
       `;
-    } catch {
-      checkConstraintRejected = true;
+      if (Array.isArray(inserted)) {
+        for (const row of inserted) {
+          tracker.trackInvoice(row.id);
+        }
+      }
+    } catch (err: any) {
+      const pgCode = err?.meta?.code || err?.code;
+      const pgMessage = `${err?.meta?.message || ''} ${err?.message || ''}`;
+      checkConstraintRejected =
+        pgCode === '23514' && pgMessage.includes('Invoice_fees_non_negative_check');
+      if (!checkConstraintRejected) {
+        checkConstraintErrorDetail = `code=${String(pgCode)}, message=${pgMessage}`;
+      }
     }
     assert(
       checkConstraintRejected,
-      'INV-INT-11: PostgreSQL CHECK constraint từ chối trực tiếp dữ liệu phí âm trong bảng Invoice'
+      `INV-INT-11: PostgreSQL CHECK constraint Invoice_fees_non_negative_check (23514) từ chối dữ liệu phí âm${
+        checkConstraintErrorDetail ? ` [${checkConstraintErrorDetail}]` : ''
+      }`
     );
   } finally {
     // Không cleanup ở đây; cleanup được Runner quản lý tập trung trong khối finally của tiến trình

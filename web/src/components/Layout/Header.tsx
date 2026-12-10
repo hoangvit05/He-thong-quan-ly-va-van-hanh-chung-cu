@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getStoredUser, clearAuthSession } from '../../utils/auth';
+import axiosClient from '../../api/axiosClient';
+import { API_ENDPOINTS } from '../../api/endpoints';
+import { getStoredUser, logoutSession } from '../../utils/auth';
 import { Badge } from '../common/Badge';
 
 export interface HeaderProps {
@@ -9,11 +11,18 @@ export interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ onToggleMobile }) => {
   const navigate = useNavigate();
+  const [loggingOut, setLoggingOut] = useState(false);
   const user = getStoredUser();
 
-  const handleLogout = () => {
-    clearAuthSession();
-    navigate('/login');
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logoutSession(() => axiosClient.post(API_ENDPOINTS.AUTH.LOGOUT));
+    } finally {
+      setLoggingOut(false);
+      navigate('/login', { replace: true });
+    }
   };
 
   const displayName = user?.fullName || user?.username || 'Người dùng';
@@ -84,8 +93,9 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobile }) => {
 
         <button
           type="button"
+          disabled={loggingOut}
           onClick={handleLogout}
-          className="inline-flex items-center gap-1.5 text-xs md:text-sm font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3.5 py-2 rounded-lg transition min-h-[40px] shadow-sm active:bg-rose-200"
+          className="inline-flex items-center gap-1.5 text-xs md:text-sm font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3.5 py-2 rounded-lg transition min-h-[40px] shadow-sm active:bg-rose-200 disabled:opacity-60"
           aria-label="Đăng xuất khỏi hệ thống"
         >
           <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">

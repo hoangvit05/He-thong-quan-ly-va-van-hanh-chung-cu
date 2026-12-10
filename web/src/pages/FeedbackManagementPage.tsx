@@ -972,7 +972,7 @@ export const FeedbackManagementPage: React.FC = () => {
       </section>
 
       {/* 4. MAIN LIST */}
-      <main>
+      <div className="feedback-list-container">
         {loading ? (
           <div className="state-empty-box">
             <div style={{ fontSize: '2rem' }}>⏳</div>
@@ -1139,7 +1139,7 @@ export const FeedbackManagementPage: React.FC = () => {
             </div>
           </nav>
         )}
-      </main>
+      </div>
 
       {/* ========================================================================= */}
       {/* MODAL 1: SOẠN & GỬI CÂU TRẢ LỜI PHẢN HỒI (POST /reply)                   */}

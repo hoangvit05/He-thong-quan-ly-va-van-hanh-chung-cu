@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const Module = require('node:module');
 const ts = require('typescript');
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const React = require('react');
 const { create, act } = require('react-test-renderer');
 const axios = require('axios');
@@ -11,10 +12,17 @@ const axios = require('axios');
 // Native rendering/storage are replaced only at the platform boundary.
 // Screens, hooks, AuthProvider and Axios interceptors are the production modules.
 const memory = new Map();
+const secureMemory = new Map();
 const storage = {
   getItem: async key => memory.get(key) ?? null,
   setItem: async (key, value) => { memory.set(key, value); },
   removeItem: async key => { memory.delete(key); },
+};
+const secureStoreMock = {
+  isAvailableAsync: async () => true,
+  getItemAsync: async key => secureMemory.get(key) ?? null,
+  setItemAsync: async (key, value) => { secureMemory.set(key, value); },
+  deleteItemAsync: async key => { secureMemory.delete(key); },
 };
 
 const appStateListeners = new Set();
@@ -62,7 +70,12 @@ Module._load = function(name, ...args) {
   if (name === 'react-native') return native;
   if (name === '@expo/vector-icons/Ionicons') return 'Ionicons';
   if (name === 'expo-image-picker') return picker;
-  if (name === 'expo-file-system') return { getInfoAsync: async () => fileInfo };
+  if (name === 'expo-file-system') return {
+    File: class MockFile { constructor(uri) { this.uri = uri; } info() { return fileInfo; } },
+    getInfoAsync: async () => fileInfo,
+  };
+  if (name === 'expo-secure-store') return secureStoreMock;
+  if (name === 'expo-status-bar') return { StatusBar: 'StatusBar' };
   if (name === 'socket.io-client') return { io: createSocket };
   if (name === '@react-native-async-storage/async-storage') return storage;
   if (name === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView', SafeAreaProvider: React.Fragment };
@@ -101,12 +114,12 @@ const invoice = { id: 7, month: '2026-11', managementFee: '100.00', parkingFee: 
 let renderer;
 let calls;
 let auth;
-function ok(config, data, pagination) {
-  return { config, status: 200, statusText: 'OK', headers: {}, data: { success: true, data, pagination } };
+function ok(config, data, pagination, headers = {}) {
+  return { config, status: 200, statusText: 'OK', headers, data: { success: true, data, pagination } };
 }
-function fail(config, status, message) {
+function fail(config, status, message, headers = {}) {
   throw new axios.AxiosError(message, 'ERR_BAD_RESPONSE', config, undefined, {
-    config, status, statusText: 'Error', headers: {}, data: { success: false, data: null, message },
+    config, status, statusText: 'Error', headers, data: { success: false, data: null, message },
   });
 }
 function adapter(handler) {
@@ -132,6 +145,8 @@ async function press(title) {
 }
 beforeEach(async () => {
   calls = [];
+  secureMemory.clear();
+  memory.clear();
   await clearAuthToken();
   auth = null;
   adapter(config => ok(config, resident));
@@ -249,14 +264,15 @@ test('offline restore preserves token and offers retry; 401 ends the session', a
 test('late profile response after logout cannot restore the previous user', async () => {
   await setAuthToken('saved');
   let finish;
-  adapter(config => new Promise(resolve => { finish = () => resolve(ok(config, resident)); }));
+  adapter(config => config.url === '/api/auth/logout' ? ok(config, null) : new Promise(resolve => { finish = () => resolve(ok(config, resident)); }));
   await mount(() => null, true);
   await act(async () => auth.signOut());
   await act(async () => finish());
   assert.equal(auth.user, null);
   assert.equal(await getAuthToken(), null);
 });
-test('profile renders real room fields and change-password validates before POST', async () => {
+test('profile renders real room fields and change-password revokes local session after POST', async () => {
+  await setAuthToken('old-jwt');
   adapter(config => ok(config, config.url.endsWith('change-password') ? null : resident));
   await mount(ProfileScreen, true);
   assert.match(text(), /A101/);
@@ -272,6 +288,9 @@ test('profile renders real room fields and change-password validates before POST
   const request = calls.find(c => c.method === 'post');
   assert.deepEqual(JSON.parse(request.data), { currentPassword: 'oldpass', newPassword: 'newpass', confirmPassword: 'newpass' });
   assert.equal(renderer.root.findAllByType('TextInput').length, 0);
+  assert.equal(auth.user, null);
+  assert.equal(await getAuthToken(), null);
+  assert.match(auth.sessionNotice, /đăng nhập lại/i);
 });
 test('profile without a linked room renders an explanation instead of crashing', async () => {
   adapter(config => ok(config, { ...resident, roomId: null, room: null }));
@@ -303,7 +322,7 @@ test('fully paid invoice has no QR image; invalid month never triggers a filtere
   assert.equal(calls.length, 1);
   await input('Tháng (YYYY-MM, để trống để xem tất cả)', '2026-11');
   await press('Tra cứu');
-  assert.ok(calls.some(c => c.url.endsWith('?month=2026-11')));
+  assert.ok(calls.some(c => c.url.includes('month=2026-11') && c.url.includes('page=1')));
   await press('Xem chi tiết và thanh toán');
   assert.equal(renderer.root.findAllByType('Image').length, 0);
   assert.match(text(), /Đã thanh toán đầy đủ/);
@@ -364,7 +383,7 @@ test('app entry shows login without a saved session and does not fetch private d
 test('app entry holds the loading gate until session restoration finishes', async () => {
   await setAuthToken('saved');
   let finish;
-  adapter(config => new Promise(resolve => { finish = () => resolve(ok(config, resident)); }));
+  adapter(config => config.url === '/api/auth/logout' ? ok(config, null) : new Promise(resolve => { finish = () => resolve(ok(config, resident)); }));
   await mount(App);
   assert.equal(renderer.root.findAllByType('ActivityIndicator').length, 1);
   assert.equal(renderer.root.findAllByType('TextInput').length, 0);
@@ -734,7 +753,7 @@ test('picker handles cancellation, camera denial and filesystem size fallback wi
   const picked = await pickAttachment(true);
   assert.equal(picked.bytes, 1024); assert.equal(picked.format, 'jpg');
   assert.equal(pickerOptions.base64, false); assert.equal(pickerOptions.exif, false);
-  assert.equal(pickerOptions.mediaTypes, 'Images');
+  assert.deepEqual(pickerOptions.mediaTypes, ['images']);
   fileInfo = { exists: false };
   await assert.rejects(pickAttachment(), /dung lượng/);
 });
@@ -1480,4 +1499,186 @@ test('money() enforces strict Decimal string safety and rejects unsafe JS number
   for (const malformed of ['', '   ', '1e5', '12.3.4', '1,000', null, undefined]) {
     assert.equal(money(malformed), '—', String(malformed));
   }
+});
+
+// =========================================================================
+// PROMPT 03 REGRESSION TESTS — SECURE STORE, IDEMPOTENCY, AUTH, B01 VIETQR
+// =========================================================================
+const { createSecureTokenStorage, SECURE_AUTH_TOKEN_KEY, LEGACY_ASYNC_AUTH_TOKEN_KEY } = require('../src/api/secureTokenStorage.ts');
+const { MaintenanceScreen } = require('../src/navigation/AppNavigator.tsx');
+const { clearPendingTicketSubmission } = require('../src/api/ticketIdempotency.ts');
+
+test('createSecureTokenStorage stores JWT in SecureStore, migrates legacy AsyncStorage plaintext, and clears both', async () => {
+  const secureStorage = createSecureTokenStorage();
+  // Seed legacy plaintext AsyncStorage key
+  memory.set(LEGACY_ASYNC_AUTH_TOKEN_KEY, 'legacy-jwt-token');
+  const migrated = await secureStorage.getItem();
+  assert.equal(migrated, 'legacy-jwt-token');
+  assert.equal(secureMemory.get(SECURE_AUTH_TOKEN_KEY), 'legacy-jwt-token');
+  assert.equal(memory.has(LEGACY_ASYNC_AUTH_TOKEN_KEY), false);
+
+  await secureStorage.setItem('ignored', 'fresh-secure-jwt');
+  assert.equal(secureMemory.get(SECURE_AUTH_TOKEN_KEY), 'fresh-secure-jwt');
+  assert.equal(memory.has(LEGACY_ASYNC_AUTH_TOKEN_KEY), false);
+
+  await secureStorage.removeItem();
+  assert.equal(secureMemory.has(SECURE_AUTH_TOKEN_KEY), false);
+  assert.equal(memory.has(LEGACY_ASYNC_AUTH_TOKEN_KEY), false);
+});
+
+test('signOut calls POST /api/auth/logout before clearing local token and tolerates offline logout failure', async () => {
+  await setAuthToken('active-jwt');
+  const logoutHeaders = [];
+  adapter(config => {
+    if (config.url === '/api/auth/logout') {
+      logoutHeaders.push(config.headers.get('Authorization'));
+      return ok(config, null);
+    }
+    return ok(config, resident);
+  });
+  await mount(() => null, true);
+  await act(async () => auth.signOut());
+  assert.deepEqual(logoutHeaders, ['Bearer active-jwt']);
+  assert.equal(await getAuthToken(), null);
+
+  // Offline logout failure still clears local token cleanly
+  await setAuthToken('offline-jwt');
+  adapter(() => Promise.reject(new axios.AxiosError('Network Error', 'ERR_NETWORK', {}, undefined, undefined)));
+  await act(async () => auth.signOut());
+  assert.equal(await getAuthToken(), null);
+});
+
+test('403 ACCOUNT_DEACTIVATED clears session cleanly and displays notice on AuthScreen', async () => {
+  await setAuthToken('deactivated-jwt');
+  adapter(config => fail(config, 403, 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ Quản trị viên.'));
+  await mount(AuthScreen, true);
+  await flush();
+  assert.equal(await getAuthToken(), null);
+  assert.equal(auth.user, null);
+  assert.equal(auth.restoreError, '');
+  assert.match(text(), /vô hiệu hóa/);
+});
+
+test('validatePassword rejects whitespace-only and >72 UTF-8 byte Vietnamese passwords while preserving valid spacing', () => {
+  assert.ok(validatePassword('old', '      ', '      '));
+  assert.ok(validatePassword('old', 'ề'.repeat(25), 'ề'.repeat(25))); // 75 bytes UTF-8 > 72
+  assert.equal(validatePassword('old', '  Mật khẩu English 107!  ', '  Mật khẩu English 107!  '), null);
+});
+
+test('ticket Idempotency-Key reuses key on retry & restart, rotates on payload change, and handles 409 Retry-After vs mismatch', async () => {
+  await clearPendingTicketSubmission();
+  await setAuthToken('resident-idem-jwt');
+  const sentKeys = [];
+  let attempt = 0;
+
+  adapter(config => {
+    if (config.url === '/api/tickets') {
+      attempt++;
+      sentKeys.push(config.headers.get('Idempotency-Key'));
+      if (attempt === 1) return fail(config, 503, 'Dịch vụ tạm gián đoạn.');
+      if (attempt === 2) return fail(config, 409, 'Đang xử lý.', { 'retry-after': '2' });
+      if (attempt === 3) return ok(config, ticketFixture, undefined, { 'idempotency-replayed': 'true' });
+      return ok(config, { ...ticketFixture, id: 43 });
+    }
+    throw Error('Unexpected ' + config.url);
+  });
+
+  await mount(CreateTicketScreen);
+  await input('Danh mục sự cố', 'Nước');
+  await input('Mô tả sự cố', 'Ống nước bị rò rỉ mạnh');
+  await press('Gửi báo hỏng'); // Attempt 1 -> 503
+  assert.match(sentKeys[0], /^tkt-[A-Za-z0-9._:-]+$/);
+  assert.ok(memory.get('@apartment-management/pending-ticket-idempotency'));
+
+  // Simulate app restart before retrying
+  await act(async () => renderer.unmount());
+  renderer = null;
+  await mount(CreateTicketScreen);
+  await flush();
+
+  // Attempt 2 -> 409 with Retry-After: 2 keeps exact same key and shows wait guidance
+  await press('Gửi báo hỏng');
+  assert.equal(sentKeys[1], sentKeys[0]);
+  assert.match(text(), /2 giây/);
+
+  // Attempt 3 -> Replayed 200 clears pending idempotency record
+  await press('Gửi báo hỏng');
+  assert.equal(sentKeys[2], sentKeys[0]);
+  assert.match(text(), /Đã tiếp nhận phiếu #42/);
+  assert.equal(memory.get('@apartment-management/pending-ticket-idempotency'), undefined);
+
+  // Deliberately creating a second ticket generates a new key; editing payload before retry rotates key
+  await press('Tạo phiếu khác');
+  await input('Danh mục sự cố', 'Điện');
+  await input('Mô tả sự cố', 'Đèn hành lang bị tắt');
+  await press('Gửi báo hỏng');
+  assert.notEqual(sentKeys[3], sentKeys[0]);
+  await clearPendingTicketSubmission();
+});
+
+test('errorMessage handles 429 Retry-After and InvoiceScreen renders B01 transfer fields, friendly 503, and Pager pagination', async () => {
+  const rateErr = new axios.AxiosError('Too Many', 'ERR_BAD_RESPONSE', {}, undefined, {
+    status: 429, headers: { 'retry-after': '19' }, data: {},
+  });
+  assert.match(errorMessage(rateErr), /19 giây/);
+
+  const page1Invoices = Array.from({ length: 20 }, (_, i) => ({ ...invoice, id: i + 1, month: `2026-${String((i % 12) + 1).padStart(2, '0')}` }));
+  const page2Invoice = { ...invoice, id: 21, month: '2025-01' };
+  adapter(config => {
+    if (config.url.includes('/vietqr')) {
+      if (config.url.includes('/21/vietqr')) {
+        return fail(config, 503, 'Chưa cấu hình BQL_BANK_ID hoặc ALLOW_DEMO_VIETQR');
+      }
+      return ok(config, {
+        invoiceId: 1, remainingAmount: '100.00', paidAmount: '30.00', isFullyPaid: false,
+        bankId: 'VCB', accountNo: '1020304050', accountName: 'BAN QUAN LY CHUNG CU',
+        transferContent: 'A101 2026-02', vietQrUrl: 'https://img.vietqr.io/test.png',
+      });
+    }
+    if (config.url.includes('page=2')) {
+      return ok(config, [page2Invoice], { page: 2, limit: 20, total: 21, totalPages: 2 });
+    }
+    return ok(config, page1Invoices, { page: 1, limit: 20, total: 21, totalPages: 2 });
+  });
+
+  await mount(InvoiceScreen);
+  // Pager lets resident move to page 2
+  assert.match(text(), /Trang 1 \/ 2/);
+  await press('Sau');
+  assert.match(text(), /Tháng 2025-01/);
+  // Open 503 invoice: env var names are hidden behind friendly resident guidance
+  await press('Xem chi tiết và thanh toán');
+  assert.match(text(), /liên hệ Ban quản lý/);
+  assert.equal(text().includes('BQL_BANK_ID'), false);
+  await press('Đóng chi tiết');
+
+  // Return to page 1 and verify structured B01 transfer details render cleanly
+  await press('Trước');
+  const firstOpen = renderer.root.findAllByType('Pressable').find(n => n.findAllByType('Text').some(t => t.props.children === 'Xem chi tiết và thanh toán'));
+  await act(async () => firstOpen.props.onPress());
+  assert.match(text(), /VCB/);
+  assert.match(text(), /1020304050/);
+  assert.match(text(), /BAN QUAN LY CHUNG CU/);
+  assert.match(text(), /A101 2026-02/);
+});
+
+test('Socket auth:revoked halts reconnects and MaintenanceScreen avoids nested Modal', async () => {
+  sockets.length = 0;
+  await setAuthToken('socket-jwt');
+  let refreshes = 0;
+  function SocketHarness() { useNotificationUpdates(() => { refreshes++; }); return null; }
+  await mount(SocketHarness);
+  await flush();
+  assert.equal(sockets.length, 1);
+  await act(async () => {
+    sockets[0].fire('auth:revoked', { reason: 'SESSION_REVOKED' });
+    sockets[0].fire('disconnect', 'io server disconnect');
+  });
+  assert.equal(sockets[0].connects, 1);
+
+  await mount(MaintenanceScreen);
+  await press('Báo sự cố');
+  assert.equal(renderer.root.findAllByType('Modal').length, 0);
+  await press('Quay lại');
+  assert.match(text(), /Hỗ trợ sửa chữa/);
 });

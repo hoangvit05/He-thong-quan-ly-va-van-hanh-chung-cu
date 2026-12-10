@@ -51,9 +51,21 @@ export const StatCard: React.FC<StatCardProps> = ({
 
   return (
     <div
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
       onClick={onClick}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
       className={`bg-white rounded-xl border p-5 shadow-sm transition-all ${style.border} ${
-        onClick ? 'cursor-pointer hover:shadow-md active:scale-[0.99]' : ''
+        onClick ? 'cursor-pointer hover:shadow-md active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500' : ''
       }`}
     >
       <div className="flex items-start justify-between">

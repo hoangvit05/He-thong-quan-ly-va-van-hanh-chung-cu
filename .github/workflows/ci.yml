@@ -235,12 +235,14 @@ jobs:
           DATABASE_URL="$SHADOW_URL" npx prisma migrate status --schema=src/database/schema.prisma
           PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test -c "DROP DATABASE IF EXISTS apartment_shadow;"
 
-      - name: 10. Push Schema via Admin Role
+      - name: 10. Deploy Migrations via Admin Role
         working-directory: backend
         run: |
           set -euo pipefail
           DATABASE_URL="postgresql://test_user:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
-            npx prisma db push --schema=src/database/schema.prisma
+            npx prisma migrate deploy --schema=src/database/schema.prisma
+          PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test \
+            -c 'REVOKE ALL ON TABLE public."_prisma_migrations" FROM test_app_user;'
 
       - name: 11. Run PL/pgSQL ACL Assertions (Fail-Closed)
         run: |
@@ -251,15 +253,29 @@ jobs:
             rec RECORD;
             table_count INT;
             seq_count INT;
+            check_count INT;
             extra_tables INT;
             extra_seqs INT;
             inbound_members INT;
             outbound_members INT;
             expected_tables TEXT[] := ARRAY['Feedback', 'IdempotencyRecord', 'Invoice', 'MediaAsset', 'Notification', 'Payment', 'Room', 'Ticket', 'User'];
             expected_seqs TEXT[] := ARRAY['Feedback_id_seq', 'IdempotencyRecord_id_seq', 'Invoice_id_seq', 'MediaAsset_id_seq', 'Notification_id_seq', 'Payment_id_seq', 'Room_id_seq', 'Ticket_id_seq', 'User_id_seq'];
+            expected_checks TEXT[] := ARRAY[
+              'Room_area_positive_check',
+              'Ticket_rating_range_check',
+              'Invoice_fees_non_negative_check',
+              'Invoice_total_matches_fees_check',
+              'Invoice_paid_bounds_check',
+              'Invoice_month_format_check',
+              'Payment_amount_positive_check',
+              'MediaAsset_bytes_positive_check',
+              'MediaAsset_resourceType_check',
+              'MediaAsset_deliveryType_check'
+            ];
             elem TEXT;
             tbl_owner TEXT;
             seq_owner TEXT;
+            migrations_owner TEXT;
             schema_owner TEXT;
             db_owner TEXT;
             has_invalid_direct_grant BOOLEAN;
@@ -355,9 +371,34 @@ jobs:
               RAISE EXCEPTION 'ACL CHECK FAILED: expected 9 application tables, found %', table_count;
             END IF;
 
-            SELECT COUNT(*) INTO extra_tables FROM pg_tables WHERE schemaname = 'public' AND NOT (tablename = ANY(expected_tables));
+            SELECT COUNT(*) INTO extra_tables
+            FROM pg_tables
+            WHERE schemaname = 'public'
+              AND tablename <> '_prisma_migrations'
+              AND NOT (tablename = ANY(expected_tables));
             IF extra_tables > 0 THEN
               RAISE EXCEPTION 'ACL CHECK FAILED: found % unexpected table(s) in schema public', extra_tables;
+            END IF;
+
+            -- 7b. Verify _prisma_migrations exists, is owned by test_user, and test_app_user has ZERO privileges on it
+            IF to_regclass('public."_prisma_migrations"') IS NULL THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: missing public._prisma_migrations table after prisma migrate deploy';
+            END IF;
+            SELECT pg_get_userbyid(relowner) INTO migrations_owner
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relname = '_prisma_migrations';
+            IF migrations_owner <> 'test_user' THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: _prisma_migrations expected owner test_user, found %', migrations_owner;
+            END IF;
+            IF has_table_privilege('test_app_user', 'public."_prisma_migrations"', 'SELECT')
+               OR has_table_privilege('test_app_user', 'public."_prisma_migrations"', 'INSERT')
+               OR has_table_privilege('test_app_user', 'public."_prisma_migrations"', 'UPDATE')
+               OR has_table_privilege('test_app_user', 'public."_prisma_migrations"', 'DELETE')
+               OR has_table_privilege('test_app_user', 'public."_prisma_migrations"', 'TRUNCATE')
+               OR has_table_privilege('test_app_user', 'public."_prisma_migrations"', 'REFERENCES')
+               OR has_table_privilege('test_app_user', 'public."_prisma_migrations"', 'TRIGGER') THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must have ZERO privileges on public._prisma_migrations';
             END IF;
 
             FOREACH elem IN ARRAY expected_tables LOOP
@@ -423,7 +464,19 @@ jobs:
               END IF;
             END LOOP;
 
-            RAISE NOTICE 'SUCCESS: All PostgreSQL Least-Privilege ACL Assertions PASSED.';
+            -- 9. Domain Integrity PostgreSQL CHECK Constraints Verification
+            SELECT COUNT(*) INTO check_count
+            FROM pg_constraint c
+            JOIN pg_class cl ON cl.oid = c.conrelid
+            JOIN pg_namespace n ON n.oid = cl.relnamespace
+            WHERE n.nspname = 'public'
+              AND c.contype = 'c'
+              AND c.conname = ANY(expected_checks);
+            IF check_count <> array_length(expected_checks, 1) THEN
+              RAISE EXCEPTION 'SCHEMA CHECK FAILED: expected % custom CHECK constraints in public schema, found %', array_length(expected_checks, 1), check_count;
+            END IF;
+
+            RAISE NOTICE 'SUCCESS: All PostgreSQL Least-Privilege ACL Assertions & CHECK Constraints PASSED.';
           END $$;
           EOSQL
 

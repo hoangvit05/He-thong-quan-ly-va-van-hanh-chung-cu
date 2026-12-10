@@ -92,6 +92,51 @@ export function setAuthSession(token: string, user: StoredUser): boolean {
   }
 }
 
+import { clearAllWebIdempotencyKeys } from './idempotency.ts';
+
+export const WEB_AUTH_REDIRECT_NOTICE_KEY = 'web_auth_redirect_notice';
+export const MAX_BCRYPT_PASSWORD_BYTES = 72;
+
+export function saveAuthRedirectNotice(message: string): void {
+  try {
+    if (typeof sessionStorage !== 'undefined' && message.trim()) {
+      sessionStorage.setItem(WEB_AUTH_REDIRECT_NOTICE_KEY, message.trim());
+    }
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export function consumeAuthRedirectNotice(): string {
+  try {
+    if (typeof sessionStorage === 'undefined') return '';
+    const msg = sessionStorage.getItem(WEB_AUTH_REDIRECT_NOTICE_KEY) || '';
+    if (msg) {
+      sessionStorage.removeItem(WEB_AUTH_REDIRECT_NOTICE_KEY);
+    }
+    return msg;
+  } catch {
+    return '';
+  }
+}
+
+export function validateWebPassword(password: string, fieldLabel = 'Mật khẩu'): string | null {
+  if (typeof password !== 'string' || password.length === 0) {
+    return `${fieldLabel} không được để trống.`;
+  }
+  if (!password.trim()) {
+    return `${fieldLabel} không được chỉ gồm khoảng trắng.`;
+  }
+  if (password.length < 6) {
+    return `${fieldLabel} phải có ít nhất 6 ký tự.`;
+  }
+  const utf8Bytes = new TextEncoder().encode(password).length;
+  if (utf8Bytes > MAX_BCRYPT_PASSWORD_BYTES) {
+    return `${fieldLabel} vượt quá giới hạn tối đa ${MAX_BCRYPT_PASSWORD_BYTES} byte UTF-8.`;
+  }
+  return null;
+}
+
 /**
  * Xóa sạch dữ liệu phiên đăng nhập
  */
@@ -102,6 +147,25 @@ export function clearAuthSession(): void {
   } catch {
     // Không ném lỗi nếu localStorage bị chặn
   }
+  clearAllWebIdempotencyKeys();
+}
+
+/**
+ * Thu hồi phiên trên máy chủ (best-effort) trước khi xóa session cục bộ.
+ */
+export async function logoutSession(
+  postLogout?: () => Promise<unknown>,
+  clearSession: () => void = clearAuthSession
+): Promise<void> {
+  const token = getStoredToken();
+  if (token && postLogout) {
+    try {
+      await postLogout();
+    } catch {
+      // Vẫn xóa phiên cục bộ nếu mạng gián đoạn hoặc token đã hết hạn
+    }
+  }
+  clearSession();
 }
 
 /**
@@ -188,13 +252,32 @@ export function applyRequestAuth<T extends { headers?: Record<string, string>; d
 
 export interface FormattedAxiosError {
   status?: number;
+  code?: string;
+  retryAfter?: number;
+  requestId?: string;
   message: string;
   data: unknown;
   raw: unknown;
 }
 
+function isAccountDisabledOrUnapproved403(backendData: any): boolean {
+  const code = typeof backendData?.code === 'string' ? backendData.code : '';
+  if (code === 'ACCOUNT_DEACTIVATED' || code === 'ACCOUNT_NOT_APPROVED') {
+    return true;
+  }
+  const msg = typeof backendData?.message === 'string' ? backendData.message.toLowerCase() : '';
+  return msg.includes('vô hiệu hóa') || msg.includes('chưa được phê duyệt') || msg.includes('thu hồi quyền truy cập');
+}
+
+function parseRetryAfterHeader(headers: any): number | undefined {
+  const raw = headers?.['retry-after'] ?? headers?.['Retry-After'];
+  if (raw === undefined || raw === null) return undefined;
+  const secs = Number.parseInt(String(raw).trim(), 10);
+  return Number.isFinite(secs) && secs > 0 ? secs : undefined;
+}
+
 /**
- * Xử lý lỗi HTTP response, bao gồm 401 Session Handling và chuyển đổi thông báo lỗi thân thiện
+ * Xử lý lỗi HTTP response, bao gồm 401/403 Session Handling, Retry-After, Request-Id và thông báo lỗi thân thiện
  */
 export function formatAxiosError(
   error: any,
@@ -204,15 +287,33 @@ export function formatAxiosError(
 ): FormattedAxiosError {
   const status = error?.response?.status;
   const backendData = error?.response?.data;
+  const headers = error?.response?.headers;
+  const retryAfter = parseRetryAfterHeader(headers);
+  const rawReqId = headers?.['x-request-id'] ?? headers?.['X-Request-Id'];
+  const requestId = typeof rawReqId === 'string' && rawReqId.trim() ? rawReqId.trim() : undefined;
+  const code = typeof backendData?.code === 'string' ? backendData.code : undefined;
 
-  // Xử lý 401 Unauthorized: Xóa phiên và chuyển về /login đúng một lần, chống vòng lặp redirect
-  if (status === 401) {
+  const backendMsg =
+    typeof backendData?.message === 'string' && backendData.message.trim() !== ''
+      ? backendData.message.trim()
+      : typeof backendData?.error === 'string' && backendData.error.trim() !== ''
+      ? backendData.error.trim()
+      : null;
+
+  // Xử lý 401 hoặc 403 tài khoản bị vô hiệu hóa / chưa duyệt: xóa phiên và chuyển về /login một lần
+  const shouldInvalidateSession =
+    status === 401 || (status === 403 && isAccountDisabledOrUnapproved403(backendData));
+
+  if (shouldInvalidateSession) {
     clearSession();
     const url = String(error?.config?.url || '');
     const isLoginRequest = url.includes('/auth/login');
     const path = currentPath || (typeof window !== 'undefined' ? window.location.pathname : '');
     const isLoginPage = path === '/login';
     if (!isLoginRequest && !isLoginPage) {
+      saveAuthRedirectNotice(
+        backendMsg || 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại.'
+      );
       if (redirectFn) {
         redirectFn('/login');
       } else if (typeof window !== 'undefined' && typeof window.location?.replace === 'function') {
@@ -238,28 +339,22 @@ export function formatAxiosError(
   } else if (status === 422) {
     fallbackMessage = 'Dữ liệu gửi lên không vượt qua được kiểm tra logic của hệ thống.';
   } else if (status === 429) {
-    fallbackMessage = 'Quá nhiều yêu cầu gửi tới hệ thống cùng lúc. Vui lòng thử lại sau giây lát.';
+    fallbackMessage = retryAfter
+      ? `Quá nhiều yêu cầu gửi tới hệ thống cùng lúc. Vui lòng thử lại sau ${retryAfter} giây.`
+      : 'Quá nhiều yêu cầu gửi tới hệ thống cùng lúc. Vui lòng thử lại sau giây lát.';
   } else if (status === 500) {
     fallbackMessage = 'Lỗi máy chủ nội bộ. Vui lòng liên hệ ban quản trị để được hỗ trợ.';
   } else if (status === 502 || status === 503) {
     fallbackMessage = 'Dịch vụ máy chủ tạm thời không sẵn sàng hoặc đang bảo trì. Vui lòng thử lại sau.';
   }
 
-  // Thứ tự ưu tiên thông báo lỗi chuẩn xác:
-  // 1. Message hoặc error từ Backend envelope ({ success: false, message: '...' } hoặc { error: '...' })
-  // 2. Fallback tiếng Việt tương ứng với HTTP status hoặc lỗi mạng (Network Error)
-  // 3. Cuối cùng mới đến error?.message nếu không có fallback phù hợp
-  const backendMsg =
-    typeof backendData?.message === 'string' && backendData.message.trim() !== ''
-      ? backendData.message.trim()
-      : typeof backendData?.error === 'string' && backendData.error.trim() !== ''
-      ? backendData.error.trim()
-      : null;
-
   const message = backendMsg || fallbackMessage || error?.message || 'Đã xảy ra lỗi không xác định.';
 
   return {
     status,
+    code,
+    retryAfter,
+    requestId,
     message,
     data: backendData?.data ?? null,
     raw: backendData,

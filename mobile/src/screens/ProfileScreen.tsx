@@ -41,7 +41,11 @@ export function ProfileScreen() {
       unwrap(response.data);
       if (mounted.current && !abort.signal.aborted) {
         setCurrent(''); setNext(''); setConfirm(''); setChanging(false);
-        setMessage('Đã đổi mật khẩu thành công.');
+        setMessage('Đã đổi mật khẩu thành công. Phiên cũ đã được thu hồi, vui lòng đăng nhập lại.');
+        await auth.signOut({
+          skipServerLogout: true,
+          notice: 'Đã đổi mật khẩu thành công. Phiên cũ đã được thu hồi, vui lòng đăng nhập lại với mật khẩu mới.',
+        });
       }
     } catch (cause) {
       if (mounted.current && !abort.signal.aborted) setError(errorMessage(cause));

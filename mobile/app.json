@@ -4,7 +4,7 @@
     "slug": "apartment-resident-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "platforms": [
       "android",
       "ios",
@@ -18,7 +18,10 @@
           "cameraPermission": "Cho phép chụp ảnh sự cố để gửi Ban quản lý.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-status-bar",
+      "expo-secure-store",
+      "expo-font"
     ]
   }
 }

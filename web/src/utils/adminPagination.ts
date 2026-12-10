@@ -14,6 +14,7 @@ export interface StaffAccount {
   role: AppRole;
   roomId?: number | null;
   isApproved: boolean;
+  isActive?: boolean;
   createdAt?: string;
   room?: {
     id: number;
@@ -108,6 +109,7 @@ export function validateStaffAccountItem(raw: unknown): StaffAccount | null {
     role: item.role as AppRole,
     roomId: typeof item.roomId === 'number' ? item.roomId : null,
     isApproved: Boolean(item.isApproved),
+    isActive: typeof item.isActive === 'boolean' ? item.isActive : true,
     createdAt: typeof item.createdAt === 'string' ? item.createdAt : undefined,
     room: item.room && typeof item.room === 'object' ? (item.room as StaffAccount['room']) : null,
   };

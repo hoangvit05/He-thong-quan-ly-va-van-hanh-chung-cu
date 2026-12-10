@@ -1,28 +1,74 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
-import { setAuthSession, clearAuthSession, getRootRedirectPath, ApiEnvelope, LoginResponseData } from '../utils/auth';
+import { MENU_ITEMS } from '../constants/menu';
+import {
+  setAuthSession,
+  clearAuthSession,
+  getRootRedirectPath,
+  consumeAuthRedirectNotice,
+  isAuthenticated,
+  getStoredUser,
+  ApiEnvelope,
+  LoginResponseData,
+  AppRole,
+} from '../utils/auth';
+
+function resolvePostLoginDestination(role: AppRole | undefined, fromState: unknown): string {
+  const defaultTarget = getRootRedirectPath(role);
+  if (!role || defaultTarget === '/login') return '/login';
+  if (!fromState || typeof fromState !== 'object') return defaultTarget;
+
+  const fromLoc = fromState as { pathname?: unknown; search?: unknown };
+  const pathname = typeof fromLoc.pathname === 'string' ? fromLoc.pathname : '';
+  if (!pathname.startsWith('/') || pathname.startsWith('//') || pathname === '/login' || pathname === '/unauthorized' || pathname === '/') {
+    return defaultTarget;
+  }
+
+  const matchedItem = MENU_ITEMS.find((item) => item.path === pathname);
+  if (matchedItem && matchedItem.roles.includes(role)) {
+    const search = typeof fromLoc.search === 'string' && fromLoc.search.startsWith('?') ? fromLoc.search : '';
+    return `${pathname}${search}`;
+  }
+  return defaultTarget;
+}
 
 export const LoginPage: React.FC = () => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [sessionNotice, setSessionNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const isMountedRef = useRef(true);
+  const submitLockRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
+    const notice = consumeAuthRedirectNotice();
+    if (notice) {
+      setSessionNotice(notice);
+    }
+    if (isAuthenticated()) {
+      const existingUser = getStoredUser();
+      const target = getRootRedirectPath(existingUser?.role);
+      if (target !== '/login') {
+        navigate(target, { replace: true });
+      }
+    }
     return () => {
       isMountedRef.current = false;
     };
-  }, []);
+  }, [navigate]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current || loading) return;
     setErrorMsg('');
+    setSessionNotice('');
 
     const cleanUsername = username.trim();
     if (!cleanUsername) {
@@ -45,6 +91,7 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
+    submitLockRef.current = true;
     setLoading(true);
 
     try {
@@ -89,7 +136,8 @@ export const LoginPage: React.FC = () => {
         setErrorMsg(`Vai trò người dùng [${user.role}] không được hỗ trợ trên cổng quản trị.`);
         return;
       }
-      navigate(targetPath);
+      const fromState = (location.state as { from?: unknown } | null)?.from;
+      navigate(resolvePostLoginDestination(user.role, fromState), { replace: true });
     } catch (err: unknown) {
       if (!isMountedRef.current) return;
       // 10. Xử lý đúng các mã lỗi 400 (validation), 401 (sai pass), 403 (chưa duyệt), 429 (rate-limit), 500/503 (máy chủ)
@@ -103,6 +151,7 @@ export const LoginPage: React.FC = () => {
             (typeof err === 'string' ? err : 'Tài khoản hoặc mật khẩu không chính xác.');
       setErrorMsg(message);
     } finally {
+      submitLockRef.current = false;
       if (isMountedRef.current) {
         setLoading(false);
       }
@@ -115,6 +164,11 @@ export const LoginPage: React.FC = () => {
         <h1 className="text-2xl font-bold text-center text-slate-800 mb-6">
           Đăng Nhập Cổng Quản Trị
         </h1>
+        {sessionNotice && !errorMsg && (
+          <div role="status" className="mb-4 text-sm text-amber-800 bg-amber-50 p-3 rounded border border-amber-200">
+            {sessionNotice}
+          </div>
+        )}
         {errorMsg && (
           <div role="alert" className="mb-4 text-sm text-red-600 bg-red-50 p-3 rounded border border-red-200">
             {errorMsg}

@@ -215,7 +215,9 @@ export const AnnouncementsPage: React.FC = () => {
 
     try {
       const allRes = await fetchAllPaginatedItems<NotificationItem>(
-        API_ENDPOINTS.NOTIFICATIONS.LIST
+        API_ENDPOINTS.NOTIFICATIONS.LIST,
+        undefined,
+        { pageLimit: 50 }
       );
       const allItems = allRes.items;
 
@@ -287,9 +289,11 @@ export const AnnouncementsPage: React.FC = () => {
             }
           }
         } else {
-          // Backend /api/notifications không có search toàn văn nên nạp phân trang có giới hạn an toàn và cảnh báo nếu chạm trần
+          // Backend /api/notifications giới hạn tối đa limit=50 mỗi trang
           const listRes = await fetchAllPaginatedItems<NotificationItem>(
-            API_ENDPOINTS.NOTIFICATIONS.LIST
+            API_ENDPOINTS.NOTIFICATIONS.LIST,
+            undefined,
+            { pageLimit: 50 }
           );
 
           if (seq !== fetchSeqRef.current || !isMountedRef.current) return;
@@ -992,7 +996,7 @@ export const AnnouncementsPage: React.FC = () => {
       </section>
 
       {/* 4. MAIN LIST */}
-      <main>
+      <div className="announcements-list-container">
         {(statsTruncationWarning || dataTruncationWarning) && (
           <div
             role="status"
@@ -1119,7 +1123,7 @@ export const AnnouncementsPage: React.FC = () => {
             </div>
           </nav>
         )}
-      </main>
+      </div>
 
       {/* ========================================================================= */}
       {/* MODAL 1: SOẠN & PHÁT THÔNG BÁO MỚI                                        */}

@@ -6,8 +6,10 @@ export const API_ENDPOINTS = {
   // 1. Phân hệ Auth & Quản lý User (Phụ trách: Đăng Hoàng)
   AUTH: {
     LOGIN: '/api/auth/login',
+    LOGOUT: '/api/auth/logout',
     CHANGE_PASSWORD: '/api/auth/change-password',
     ADMIN_USERS: '/api/admin/users',
+    ADMIN_USER_STATUS: (id: string | number) => `/api/admin/users/${id}/status`,
     RESIDENTS: '/api/apartments/residents',
     APPROVE_RESIDENT: (id: string | number) => `/api/apartments/residents/${id}/approve`,
     ASSIGN_ROOM: (id: string | number) => `/api/apartments/residents/${id}/room`,

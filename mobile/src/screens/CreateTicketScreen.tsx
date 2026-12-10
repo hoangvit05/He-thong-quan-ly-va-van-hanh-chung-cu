@@ -8,6 +8,9 @@ import {
   Attachment, clearPendingMedia, ConfirmedMedia, confirmUploadedMedia, loadPendingMedia,
   MediaTransferError, MediaTransferStage, PendingMediaConfirm, pickAttachment, uploadAttachment,
 } from '../api/media';
+import {
+  clearPendingTicketSubmission, loadPendingTicketSubmission, prepareTicketSubmission,
+} from '../api/ticketIdempotency';
 import { Ticket, validateTicket } from '../api/maintenance';
 import { errorMessage } from '../api/resident';
 import { useSubmit } from '../api/useSubmit';
@@ -36,6 +39,7 @@ export function CreateTicketScreen() {
   const locked = useRef(false);
   const mounted = useRef(true);
   const touchedAttachment = useRef(false);
+  const touchedForm = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const confirmed = useRef<{ uri: string; version: number; media: ConfirmedMedia } | null>(null);
   const pendingConfirm = useRef<PendingMediaConfirm | null>(null);
@@ -44,24 +48,39 @@ export function CreateTicketScreen() {
     mounted.current = true;
     void (async () => {
       try {
-        const recovered = await loadPendingMedia();
-        if (!mounted.current || !recovered || touchedAttachment.current) return;
-        setAttachment(recovered.attachment);
-        if (recovered.stage === 'confirmed_waiting_ticket') {
-          confirmed.current = {
-            uri: recovered.attachment.uri,
-            version: recovered.sessionVersion,
-            media: recovered.confirmed,
-          };
-          pendingConfirm.current = null;
-          setHasPendingConfirm(false);
-          setRecoveredNotice(false);
-          setMediaNotice('Đã khôi phục tệp đính kèm đã xác nhận từ phiên trước. Bấm Gửi báo hỏng để hoàn tất phiếu mà không tải lại.');
-        } else {
-          confirmed.current = null;
-          pendingConfirm.current = recovered.pending;
-          setHasPendingConfirm(true);
-          setRecoveredNotice(true);
+        const [recoveredMedia, recoveredDraft] = await Promise.all([
+          loadPendingMedia(),
+          loadPendingTicketSubmission(),
+        ]);
+        if (!mounted.current || locked.current) return;
+        let restoredSomething = false;
+        if (recoveredDraft && !touchedForm.current) {
+          setTitle(recoveredDraft.draft.title);
+          setCategory(recoveredDraft.draft.category);
+          setDescription(recoveredDraft.draft.description);
+          setCommon(recoveredDraft.draft.common);
+          restoredSomething = true;
+        }
+        if (recoveredMedia && !touchedAttachment.current) {
+          setAttachment(recoveredMedia.attachment);
+          if (recoveredMedia.stage === 'confirmed_waiting_ticket') {
+            confirmed.current = {
+              uri: recoveredMedia.attachment.uri,
+              version: recoveredMedia.sessionVersion,
+              media: recoveredMedia.confirmed,
+            };
+            pendingConfirm.current = null;
+            setHasPendingConfirm(false);
+            setRecoveredNotice(false);
+            setMediaNotice('Đã khôi phục tệp đính kèm đã xác nhận từ phiên trước. Bấm Gửi báo hỏng để hoàn tất phiếu mà không tải lại.');
+          } else {
+            confirmed.current = null;
+            pendingConfirm.current = recoveredMedia.pending;
+            setHasPendingConfirm(true);
+            setRecoveredNotice(true);
+          }
+        } else if (restoredSomething) {
+          setMediaNotice('Đã khôi phục nội dung phiếu chưa hoàn tất từ phiên trước (giữ nguyên Idempotency-Key để chống tạo trùng).');
         }
       } catch {
         // Ignore recovery errors so ticket form remains usable.
@@ -131,22 +150,23 @@ export function CreateTicketScreen() {
   }
   async function send() {
     if (locked.current) return;
+    request.clearError();
     const invalid = validateTicket(title, category, description);
     setError(invalid); if (invalid) return;
     locked.current = true; setWorking(true); setPhase('Đang gửi...');
     const abort = new AbortController(); controller.current = abort;
     try {
+      const initialSession = await tokenStore.snapshot();
       let mediaUrl: string | undefined;
       if (attachment) {
-        const session = await tokenStore.snapshot();
-        if (confirmed.current?.uri === attachment.uri && confirmed.current.version === session.version) {
+        if (confirmed.current?.uri === attachment.uri && confirmed.current.version === initialSession.version) {
           mediaUrl = confirmed.current.media.secureUrl;
         } else {
           confirmed.current = null;
           setTransferring(true);
           const resumePending =
             pendingConfirm.current?.uri === attachment.uri &&
-            pendingConfirm.current.sessionVersion === session.version &&
+            pendingConfirm.current.sessionVersion === initialSession.version &&
             pendingConfirm.current.resourceType === attachment.kind
               ? pendingConfirm.current
               : null;
@@ -159,29 +179,53 @@ export function CreateTicketScreen() {
               if (mounted.current) setHasPendingConfirm(Boolean(pending));
             },
           });
-          confirmed.current = { uri: attachment.uri, version: session.version, media };
+          confirmed.current = { uri: attachment.uri, version: initialSession.version, media };
           pendingConfirm.current = null;
           if (mounted.current) { setHasPendingConfirm(false); setRecoveredNotice(false); }
           mediaUrl = media.secureUrl;
         }
-        if ((await tokenStore.snapshot()).version !== session.version) throw new Error('Phiên đăng nhập đã thay đổi.');
+        if ((await tokenStore.snapshot()).version !== initialSession.version) throw new Error('Phiên đăng nhập đã thay đổi.');
       }
       if (mounted.current) setTransferring(false);
       if (!mounted.current || abort.signal.aborted) return;
       setPhase('Đang gửi...');
-      const ticket = await request.submit(API_ENDPOINTS.TICKETS.CREATE, {
-        ...(title.trim() ? { title: title.trim() } : {}), category: category.trim(), description: description.trim(),
-        ...(common ? { roomId: null } : {}), ...(mediaUrl ? { mediaUrl } : {}),
+      const payload = {
+        ...(title.trim() ? { title: title.trim() } : {}),
+        category: category.trim(),
+        description: description.trim(),
+        ...(common ? { roomId: null as null } : {}),
+        ...(mediaUrl ? { mediaUrl } : {}),
+      };
+      const { idempotencyKey } = await prepareTicketSubmission(
+        payload,
+        { title, category, description, common },
+        initialSession.version
+      );
+      if (!mounted.current || abort.signal.aborted) return;
+      const result = await request.submitDetailed(API_ENDPOINTS.TICKETS.CREATE, payload, {
+        headers: { 'Idempotency-Key': idempotencyKey },
       });
-      if (ticket) {
-        await clearPendingMedia();
+      if (result.ok) {
+        await Promise.all([clearPendingMedia(), clearPendingTicketSubmission()]);
         if (mounted.current) {
-          setReceipt(ticket);
+          setReceipt(result.data);
           confirmed.current = null;
           pendingConfirm.current = null;
           setHasPendingConfirm(false);
           setRecoveredNotice(false);
           setMediaNotice('');
+        }
+      } else if (!result.aborted) {
+        const transientOrLocked =
+          !result.status ||
+          result.status >= 500 ||
+          result.status === 429 ||
+          (result.status === 409 && Boolean(result.retryAfter));
+        if (!transientOrLocked) {
+          await clearPendingTicketSubmission();
+        }
+        if (mounted.current && result.status === 409 && result.retryAfter) {
+          setError(`Yêu cầu đang được xử lý trên máy chủ. Thử lại sau ${result.retryAfter} giây.`);
         }
       }
     } catch (cause) {
@@ -209,17 +253,19 @@ export function CreateTicketScreen() {
         : 'Bạn có thể theo dõi xử lý tại mục Theo dõi tiến độ.'}</Text>
       <Action title="Tạo phiếu khác" onPress={() => {
         touchedAttachment.current = true;
+        touchedForm.current = true;
+        request.clearError();
         setReceipt(null); setTitle(''); setCategory(''); setDescription(''); setCommon(false); setError(''); setMediaNotice('');
         setAttachment(null); confirmed.current = null; pendingConfirm.current = null; setHasPendingConfirm(false); setRecoveredNotice(false);
-        void clearPendingMedia();
+        void Promise.all([clearPendingMedia(), clearPendingTicketSubmission()]);
       }} />
     </View> : <>
-      <Field label="Tiêu đề (không bắt buộc)" value={title} onChangeText={setTitle} maxLength={100} editable={!busy} />
-      <Field label="Danh mục sự cố" value={category} onChangeText={setCategory} maxLength={50} editable={!busy} placeholder="Điện, Nước, Internet..." />
-      <Field label="Mô tả sự cố" value={description} onChangeText={setDescription} maxLength={2000} multiline editable={!busy} />
+      <Field label="Tiêu đề (không bắt buộc)" value={title} onChangeText={v => { touchedForm.current = true; request.clearError(); setTitle(v); }} maxLength={100} editable={!busy} />
+      <Field label="Danh mục sự cố" value={category} onChangeText={v => { touchedForm.current = true; request.clearError(); setCategory(v); }} maxLength={50} editable={!busy} placeholder="Điện, Nước, Internet..." />
+      <Field label="Mô tả sự cố" value={description} onChangeText={v => { touchedForm.current = true; request.clearError(); setDescription(v); }} maxLength={2000} multiline editable={!busy} />
       <Text style={s.muted}>Vị trí: {common ? 'Khu vực chung' : 'Căn hộ của bạn; nếu chưa gắn căn hộ, gửi cho khu vực chung'}.</Text>
       <Action secondary title={common ? 'Chuyển sang căn hộ của tôi' : 'Chuyển sang khu vực chung'}
-        disabled={busy} onPress={() => setCommon(value => !value)} />
+        disabled={busy} onPress={() => { touchedForm.current = true; request.clearError(); setCommon(value => !value); }} />
       <View style={s.card}>
         <Text style={s.subtitle}>Ảnh/video đính kèm (không bắt buộc)</Text>
         <Text style={s.muted}>Ảnh JPG/PNG/WebP tối đa 5 MB; video MP4/MOV tối đa 20 MB. Tệp được tải lên khi gửi phiếu.</Text>
@@ -239,6 +285,7 @@ export function CreateTicketScreen() {
           {transferring && <Action secondary title="Hủy tải tệp" onPress={cancelTransfer} />}
           <Action secondary title="Bỏ tệp đính kèm" disabled={busy} onPress={() => {
             touchedAttachment.current = true;
+            request.clearError();
             setAttachment(null); confirmed.current = null; pendingConfirm.current = null;
             setHasPendingConfirm(false); setRecoveredNotice(false); setMediaNotice(''); setError('');
             void clearPendingMedia();

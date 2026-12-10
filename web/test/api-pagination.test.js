@@ -53,24 +53,27 @@ describe('1. WEB PAGINATION COMPLETENESS & BOUNDARY PROTECTION (PHASE E)', () =>
     const client = {
       get: async (url) => {
         calls++;
-        const page = Number(new URLSearchParams(url.split('?')[1]).get('page'));
+        const sp = new URLSearchParams(url.split('?')[1]);
+        const limit = Number(sp.get('limit'));
+        assert(limit <= 50, `Expected notifications limit <= 50, got ${limit}`);
+        const page = Number(sp.get('page'));
         return {
           success: true,
-          data: makeItems(100, (page - 1) * 100 + 1),
+          data: makeItems(50, (page - 1) * 50 + 1),
           pagination: {
             page,
-            limit: PAGINATION_PAGE_LIMIT,
-            total: PAGINATION_MAX_RECORDS,
+            limit: 50,
+            total: 50 * PAGINATION_MAX_PAGES,
             totalPages: PAGINATION_MAX_PAGES,
           },
         };
       },
     };
 
-    const result = await fetchAllPaginatedItems('/api/notifications', undefined, { client });
+    const result = await fetchAllPaginatedItems('/api/notifications', undefined, { client, pageLimit: 50 });
     assert.strictEqual(calls, PAGINATION_MAX_PAGES);
     assert.strictEqual(result.pagesFetched, PAGINATION_MAX_PAGES);
-    assert.strictEqual(result.items.length, PAGINATION_MAX_RECORDS);
+    assert.strictEqual(result.items.length, 50 * PAGINATION_MAX_PAGES);
     assert.strictEqual(result.isComplete, true);
     assert.strictEqual(result.truncated, false);
     assert.strictEqual(result.truncationReason, undefined);
@@ -84,20 +87,20 @@ describe('1. WEB PAGINATION COMPLETENESS & BOUNDARY PROTECTION (PHASE E)', () =>
         const page = Number(new URLSearchParams(url.split('?')[1]).get('page'));
         return {
           success: true,
-          data: makeItems(100, (page - 1) * 100 + 1),
-          pagination: { page, limit: 100, total: 5500, totalPages: 55 },
+          data: makeItems(50, (page - 1) * 50 + 1),
+          pagination: { page, limit: 50, total: 2750, totalPages: 55 },
         };
       },
     };
 
-    const result = await fetchAllPaginatedItems('/api/notifications', undefined, { client });
+    const result = await fetchAllPaginatedItems('/api/notifications', undefined, { client, pageLimit: 50 });
     assert.strictEqual(calls, PAGINATION_MAX_PAGES);
-    assert.strictEqual(result.items.length, PAGINATION_MAX_RECORDS);
+    assert.strictEqual(result.items.length, 50 * PAGINATION_MAX_PAGES);
     assert.strictEqual(result.isComplete, false);
     assert.strictEqual(result.truncated, true);
     assert.strictEqual(result.truncationReason, 'MAX_PAGES_REACHED');
-    assert.strictEqual(result.totalItems, 5500);
-    assert.match(formatPaginationWarning('thông báo', result), /5\.000/);
+    assert.strictEqual(result.totalItems, 2750);
+    assert.match(formatPaginationWarning('thông báo', result), /2\.750/);
 
     // Trường hợp server không trả metadata pagination nhưng trả full page đến giới hạn
     let noMetaCalls = 0;
@@ -214,11 +217,12 @@ describe('1. WEB PAGINATION COMPLETENESS & BOUNDARY PROTECTION (PHASE E)', () =>
   it('PG-07: Không có dữ liệu (rỗng, total=0, totalPages=0 hoặc 1) -> isComplete=true, truncated=false', async () => {
     for (const totalPages of [0, 1]) {
       const res = await fetchAllPaginatedItems('/api/notifications', undefined, {
+        pageLimit: 50,
         client: {
           get: async () => ({
             success: true,
             data: [],
-            pagination: { page: 1, limit: 100, total: 0, totalPages },
+            pagination: { page: 1, limit: 50, total: 0, totalPages },
           }),
         },
       });

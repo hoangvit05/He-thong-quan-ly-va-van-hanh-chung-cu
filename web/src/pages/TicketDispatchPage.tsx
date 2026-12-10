@@ -84,6 +84,7 @@ export interface TechnicianUser {
   phone?: string | null;
   email?: string | null;
   role: string;
+  isActive?: boolean;
 }
 
 export interface RoomOption {
@@ -449,10 +450,10 @@ export const TicketDispatchPage: React.FC = () => {
   // THAO TÁC PHÂN CÔNG THỢ KỸ THUẬT
   // -----------------------------------------------------------------------
   const handleOpenAssignModal = (ticket: TicketItem) => {
-    if (ticket.status === 'CLOSED') {
+    if (ticket.status === 'COMPLETED' || ticket.status === 'CLOSED') {
       setActionNotice({
         type: 'error',
-        text: 'Phiếu này đã đóng hoàn tất (CLOSED). Không thể phân công lại.',
+        text: `Phiếu ở trạng thái ${ticket.status} không thể phân công hoặc đổi thợ.`,
       });
       return;
     }
@@ -468,8 +469,9 @@ export const TicketDispatchPage: React.FC = () => {
     }
   };
 
+  const assignSubmittingRef = useRef<boolean>(false);
   const handleConfirmAssign = async () => {
-    if (!selectedTicket) return;
+    if (!selectedTicket || assignSubmittingRef.current || assignSubmitting) return;
 
     if (!selectedTechnicianId) {
       setAssignError('Vui lòng chọn một thợ kỹ thuật từ danh sách.');
@@ -482,6 +484,7 @@ export const TicketDispatchPage: React.FC = () => {
       return;
     }
 
+    assignSubmittingRef.current = true;
     setAssignSubmitting(true);
     setAssignError('');
     setAssignSuccess('');
@@ -493,6 +496,7 @@ export const TicketDispatchPage: React.FC = () => {
 
       if (isMountedRef.current) {
         const updated = res?.data;
+        const selectedTech = technicians.find((tech) => tech.id === techIdNum);
         setTickets((prev) =>
           prev.map((t) =>
             t.id === selectedTicket.id
@@ -500,10 +504,12 @@ export const TicketDispatchPage: React.FC = () => {
                   ...t,
                   status: 'ASSIGNED',
                   technicianId: techIdNum,
-                  technician: updated?.technician || t.technician || {
-                    id: techIdNum,
-                    fullName: `Thợ #${techIdNum}`,
-                  },
+                  technician: updated?.technician || (selectedTech
+                    ? { id: selectedTech.id, fullName: selectedTech.fullName, phone: selectedTech.phone ?? undefined }
+                    : {
+                        id: techIdNum,
+                        fullName: `Thợ #${techIdNum}`,
+                      }),
                 }
               : t
           )
@@ -526,6 +532,7 @@ export const TicketDispatchPage: React.FC = () => {
         setAssignError(msg);
       }
     } finally {
+      assignSubmittingRef.current = false;
       if (isMountedRef.current) {
         setAssignSubmitting(false);
       }
@@ -975,7 +982,7 @@ export const TicketDispatchPage: React.FC = () => {
                           >
                             👁️ Chi tiết
                           </Button>
-                          {t.status !== 'CLOSED' && (
+                          {t.status !== 'COMPLETED' && t.status !== 'CLOSED' && (
                             <Button
                               variant="primary"
                               size="sm"
@@ -1095,11 +1102,13 @@ export const TicketDispatchPage: React.FC = () => {
                   }}
                 >
                   <option value="">-- Vui lòng chọn thợ kỹ thuật --</option>
-                  {technicians.map((tech) => (
-                    <option key={tech.id} value={String(tech.id)}>
-                      {tech.fullName} ({tech.username}) {tech.phone ? `- ${tech.phone}` : ''}
-                    </option>
-                  ))}
+                  {technicians
+                    .filter((tech) => tech.isActive !== false)
+                    .map((tech) => (
+                      <option key={tech.id} value={String(tech.id)}>
+                        {tech.fullName} ({tech.username}) {tech.phone ? `- ${tech.phone}` : ''}
+                      </option>
+                    ))}
                 </select>
               )}
             </div>
@@ -1250,7 +1259,7 @@ export const TicketDispatchPage: React.FC = () => {
                       </div>
                     )}
                   </div>
-                  {detailTicket.status !== 'CLOSED' && (
+                  {detailTicket.status !== 'COMPLETED' && detailTicket.status !== 'CLOSED' && (
                     <Button
                       variant="secondary"
                       size="sm"
@@ -1278,7 +1287,7 @@ export const TicketDispatchPage: React.FC = () => {
                   <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
                     Chưa phân công thợ kỹ thuật.
                   </span>
-                  {detailTicket.status !== 'CLOSED' && (
+                  {detailTicket.status !== 'COMPLETED' && detailTicket.status !== 'CLOSED' && (
                     <Button
                       variant="primary"
                       size="sm"

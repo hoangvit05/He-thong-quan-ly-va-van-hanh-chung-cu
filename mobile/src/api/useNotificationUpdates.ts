@@ -78,6 +78,12 @@ export function useNotificationUpdates(refresh: () => void) {
           }
         });
 
+        client.on('auth:revoked', () => {
+          if (disposed || socket !== client || attempt !== generation) return;
+          exhausted = true;
+          stop();
+        });
+
         client.on('disconnect', (reason: string) => {
           clearStabilityTimer();
           if (disposed || socket !== client || attempt !== generation) return;
