@@ -27,236 +27,40 @@ import {
   CardTitle,
   StatCard,
   Badge,
-  Modal,
   Pagination,
   LoadingSpinner,
   EmptyState,
   AlertBanner,
 } from '../components/common';
+import {
+  ApiErrorShape,
+  CreateInvoiceFormData,
+  InvoiceItem,
+  InvoiceStatusType,
+  PaginationMeta,
+  PayFormData,
+  PaymentMethodType,
+  RoomOption,
+  VietQrData,
+} from './billing/types';
+import {
+  MAX_SAFE_FEE_CENTS,
+  MAX_INVOICE_CENTS,
+  MAX_PAYMENT_CENTS,
+  parseDecimalToCents,
+  toCents,
+  subtractMoney,
+  centsToApiNumber,
+  formatCents,
+  formatCurrency,
+} from './billing/money';
+import { CreateInvoiceModal } from './billing/CreateInvoiceModal';
+import { VietQrModal } from './billing/VietQrModal';
+import { PaymentReconciliationModal } from './billing/PaymentReconciliationModal';
+import { PaymentHistoryModal } from './billing/PaymentHistoryModal';
 
-// -------------------------------------------------------------------------
-// ĐỊNH NGHĨA KIỂU DỮ LIỆU CỤC BỘ (STRICT TYPESCRIPT)
-// -------------------------------------------------------------------------
-
-export type InvoiceStatusType = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
-export type PaymentMethodType = 'VIETQR' | 'BANK_TRANSFER' | 'CASH';
-
-export interface PaymentRecord {
-  id: number;
-  invoiceId: number;
-  amount: number | string;
-  paymentMethod: PaymentMethodType | string;
-  transactionCode?: string | null;
-  note?: string | null;
-  paidAt: string;
-}
-
-export interface InvoiceItem {
-  id: number;
-  roomId: number;
-  month: string; // YYYY-MM
-  managementFee: number | string;
-  parkingFee: number | string;
-  waterFee: number | string;
-  otherFee: number | string;
-  totalAmount: number | string;
-  paidAmount: number | string;
-  dueDate?: string | null;
-  status: InvoiceStatusType;
-  createdAt: string;
-  updatedAt: string;
-  room?: {
-    id: number;
-    roomNumber: string;
-    floor?: number;
-    area?: number;
-  } | null;
-  payments?: PaymentRecord[] | null;
-}
-
-export interface VietQrData {
-  invoiceId: number;
-  roomNumber: string;
-  totalAmount: number | string;
-  paidAmount: number | string;
-  remainingAmount: number | string;
-  isFullyPaid: boolean;
-  bankId?: string | null;
-  accountNo?: string | null;
-  accountName?: string | null;
-  transferContent?: string | null;
-  vietQrUrl: string | null;
-}
-
-export interface RoomOption {
-  id: number;
-  roomNumber: string;
-  floor: number;
-}
-
-interface PaginationMeta {
-  page: number;
-  limit: number;
-  total: number;
-  totalPages: number;
-}
-
-interface ApiErrorShape {
-  status?: number;
-  code?: string;
-  retryAfter?: number;
-  requestId?: string;
-  message?: string;
-  data?: unknown;
-  raw?: unknown;
-}
-
-// -------------------------------------------------------------------------
-// TIỆN ÍCH XỬ LÝ TIỀN TỆ DECIMAL CHÍNH XÁC TUYỆT ĐỐI (DECIMAL PRECISION HELPERS)
-// -------------------------------------------------------------------------
-
-export const MAX_SAFE_FEE_CENTS = 99999999999; // 999,999,999.99 VND
-export const MAX_INVOICE_CENTS = 999999999999; // 9,999,999,999.99 VND
-export const MAX_PAYMENT_CENTS = 999999999999; // 9,999,999,999.99 VND
-
-export interface DecimalParseResult {
-  isValid: boolean;
-  cents: number;
-  error?: string;
-}
-
-export function parseDecimalToCents(
-  val: unknown,
-  fieldName = 'Số tiền',
-  isRequired = true,
-  maxAllowedCents: number = MAX_INVOICE_CENTS
-): DecimalParseResult {
-  if (val === undefined || val === null || val === '') {
-    if (isRequired) {
-      return { isValid: false, cents: 0, error: `${fieldName} không được để trống.` };
-    }
-    return { isValid: true, cents: 0 };
-  }
-
-  let str = '';
-  if (typeof val === 'number') {
-    if (!Number.isFinite(val) || Number.isNaN(val)) {
-      return { isValid: false, cents: 0, error: `${fieldName} không phải là số hợp lệ.` };
-    }
-    if (val < 0) {
-      return { isValid: false, cents: 0, error: `${fieldName} không được âm.` };
-    }
-    str = val.toString();
-  } else if (typeof val === 'string') {
-    str = val.trim();
-    if (str === '') {
-      if (isRequired) {
-        return { isValid: false, cents: 0, error: `${fieldName} không được để trống.` };
-      }
-      return { isValid: true, cents: 0 };
-    }
-  } else {
-    return { isValid: false, cents: 0, error: `${fieldName} có kiểu dữ liệu không hợp lệ.` };
-  }
-
-  const parts = str.split('.');
-  if (parts.length > 2) {
-    return { isValid: false, cents: 0, error: `${fieldName} sai định dạng số thập phân.` };
-  }
-
-  const intPartStr = parts[0];
-  const decPartStr = parts.length === 2 ? parts[1] : '';
-
-  if (!/^\d+$/.test(intPartStr)) {
-    return { isValid: false, cents: 0, error: `${fieldName} chứa ký tự không hợp lệ.` };
-  }
-
-  if (parts.length === 2) {
-    if (!/^\d+$/.test(decPartStr)) {
-      return { isValid: false, cents: 0, error: `Phần thập phân của ${fieldName} không hợp lệ.` };
-    }
-    if (decPartStr.length > 2) {
-      return { isValid: false, cents: 0, error: `${fieldName} chỉ được tối đa 2 chữ số thập phân.` };
-    }
-  }
-
-  const intVal = parseInt(intPartStr, 10);
-  const decVal = decPartStr.length === 0 ? 0 : decPartStr.length === 1 ? parseInt(decPartStr, 10) * 10 : parseInt(decPartStr, 10);
-
-  const totalCents = intVal * 100 + decVal;
-
-  if (!Number.isSafeInteger(totalCents)) {
-    return { isValid: false, cents: 0, error: `${fieldName} vượt quá giới hạn tính toán an toàn của hệ thống.` };
-  }
-
-  if (totalCents > maxAllowedCents) {
-    const maxVndFormatted = (maxAllowedCents / 100).toLocaleString('vi-VN');
-    return { isValid: false, cents: 0, error: `${fieldName} vượt quá giới hạn tối đa cho phép (${maxVndFormatted} VND).` };
-  }
-
-  return { isValid: true, cents: totalCents };
-}
-
-export function toCents(
-  val: unknown,
-  isRequired = true,
-  maxAllowedCents: number = MAX_INVOICE_CENTS
-): number | null {
-  const res = parseDecimalToCents(val, 'Số tiền', isRequired, maxAllowedCents);
-  return res.isValid ? res.cents : null;
-}
-
-export function addMoney(aCents: number | null, bCents: number | null): number | null {
-  if (aCents === null || bCents === null) return null;
-  if (!Number.isSafeInteger(aCents) || !Number.isSafeInteger(bCents)) return null;
-  const sum = aCents + bCents;
-  return Number.isSafeInteger(sum) ? sum : null;
-}
-
-export function subtractMoney(aCents: number | null, bCents: number | null): number | null {
-  if (aCents === null || bCents === null) return null;
-  if (!Number.isSafeInteger(aCents) || !Number.isSafeInteger(bCents)) return null;
-  return Math.max(0, aCents - bCents);
-}
-
-export function centsToApiNumber(cents: number | null): number {
-  if (cents === null || !Number.isFinite(cents) || Number.isNaN(cents)) {
-    throw new Error('Số tiền không hợp lệ.');
-  }
-  return cents / 100;
-}
-
-export function formatCents(cents: number | null | undefined): string {
-  if (cents === null || cents === undefined || !Number.isFinite(cents) || Number.isNaN(cents)) {
-    return 'N/A';
-  }
-  const sign = cents < 0 ? '-' : '';
-  const absCents = Math.abs(cents);
-  const intPart = Math.floor(absCents / 100);
-  const decPart = absCents % 100;
-
-  const intFormatted = new Intl.NumberFormat('vi-VN').format(intPart);
-  if (decPart === 0) {
-    return `${sign}${intFormatted} ₫`;
-  }
-  const decFormatted = decPart < 10 ? `0${decPart}` : `${decPart}`;
-  return `${sign}${intFormatted},${decFormatted} ₫`;
-}
-
-export function formatCurrency(
-  val: unknown,
-  isRequired = false,
-  maxAllowedCents: number = MAX_INVOICE_CENTS
-): string {
-  if (val === undefined || val === null || val === '') {
-    return isRequired ? 'N/A' : '0 ₫';
-  }
-  const res = parseDecimalToCents(val, 'Tiền tệ', isRequired, maxAllowedCents);
-  if (res.isValid) {
-    return formatCents(res.cents);
-  }
-  return 'N/A';
-}
+export * from './billing/types';
+export * from './billing/money';
 
 // -------------------------------------------------------------------------
 // COMPONENT CHÍNH: BillingManagerPage
@@ -313,7 +117,7 @@ export const BillingManagerPage: React.FC = () => {
 
   // STATE: Modal Tạo hóa đơn mới
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
-  const [createFormData, setCreateFormData] = useState({
+  const [createFormData, setCreateFormData] = useState<CreateInvoiceFormData>({
     roomId: '',
     month: new Date().toISOString().slice(0, 7),
     dueDate: '',
@@ -340,7 +144,7 @@ export const BillingManagerPage: React.FC = () => {
   // STATE: Modal Đối soát thanh toán
   const [isPayModalOpen, setIsPayModalOpen] = useState<boolean>(false);
   const [payInvoice, setPayInvoice] = useState<InvoiceItem | null>(null);
-  const [payFormData, setPayFormData] = useState({
+  const [payFormData, setPayFormData] = useState<PayFormData>({
     paidAmount: '',
     paymentMethod: 'VIETQR' as PaymentMethodType,
     transactionCode: '',
@@ -1271,575 +1075,46 @@ export const BillingManagerPage: React.FC = () => {
         )}
       </Card>
 
-      {/* =================================================================== */}
-      {/* MODAL 1: LẬP HÓA ĐƠN MỚI (CREATE INVOICE)                           */}
-      {/* =================================================================== */}
-      {isCreateModalOpen && (
-        <Modal
-          isOpen={isCreateModalOpen}
-          onClose={() => {
-            if (!createSubmitting) setIsCreateModalOpen(false);
-          }}
-          title="Lập Biểu Phí Định Kỳ Cho Căn Hộ"
-        >
-          <form onSubmit={handleSubmitCreateInvoice} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {createError && <AlertBanner type="error" message={createError} />}
-            {createSuccess && <AlertBanner type="success" message={createSuccess} />}
+      <CreateInvoiceModal
+        isOpen={isCreateModalOpen}
+        onClose={() => setIsCreateModalOpen(false)}
+        onSubmit={handleSubmitCreateInvoice}
+        formData={createFormData}
+        setFormData={setCreateFormData}
+        availableRooms={availableRooms}
+        submitting={createSubmitting}
+        error={createError}
+        success={createSuccess}
+        calculatedTotalCents={calculatedTotalNewInvoiceCents}
+      />
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.375rem' }}>
-                  Căn hộ áp dụng <span style={{ color: '#ef4444' }}>*</span>
-                </label>
-                <select
-                  required
-                  value={createFormData.roomId}
-                  onChange={(e) => setCreateFormData({ ...createFormData, roomId: e.target.value })}
-                  disabled={createSubmitting}
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem 0.75rem',
-                    fontSize: '0.875rem',
-                    borderRadius: '0.375rem',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-surface)',
-                    color: 'var(--text-primary)',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  <option value="">-- Chọn căn hộ --</option>
-                  {availableRooms.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      Phòng {r.roomNumber} (Tầng {r.floor})
-                    </option>
-                  ))}
-                </select>
-              </div>
+      <VietQrModal
+        isOpen={isQrModalOpen}
+        onClose={() => setIsQrModalOpen(false)}
+        invoice={currentQrInvoice}
+        loading={qrLoading}
+        error={qrError}
+        imageError={qrImageError}
+        onImageError={() => setQrImageError(true)}
+        qrData={qrData}
+      />
 
-              <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.375rem' }}>
-                  Kỳ hóa đơn (tháng) <span style={{ color: '#ef4444' }}>*</span>
-                </label>
-                <input
-                  type="month"
-                  required
-                  value={createFormData.month}
-                  onChange={(e) => setCreateFormData({ ...createFormData, month: e.target.value })}
-                  disabled={createSubmitting}
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem 0.75rem',
-                    fontSize: '0.875rem',
-                    borderRadius: '0.375rem',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-surface)',
-                    color: 'var(--text-primary)',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-            </div>
+      <PaymentReconciliationModal
+        isOpen={isPayModalOpen}
+        onClose={() => setIsPayModalOpen(false)}
+        onSubmit={handleSubmitPayment}
+        invoice={payInvoice}
+        formData={payFormData}
+        setFormData={setPayFormData}
+        submitting={paySubmitting}
+        error={payError}
+        success={paySuccess}
+      />
 
-            <div>
-              <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.375rem' }}>
-                Hạn nộp tiền (dueDate)
-              </label>
-              <input
-                type="date"
-                value={createFormData.dueDate}
-                onChange={(e) => setCreateFormData({ ...createFormData, dueDate: e.target.value })}
-                disabled={createSubmitting}
-                style={{
-                  width: '100%',
-                  padding: '0.5rem 0.75rem',
-                  fontSize: '0.875rem',
-                  borderRadius: '0.375rem',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-surface)',
-                  color: 'var(--text-primary)',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.375rem' }}>
-                  Phí quản lý (VND)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={createFormData.managementFee}
-                  onChange={(e) => setCreateFormData({ ...createFormData, managementFee: e.target.value })}
-                  disabled={createSubmitting}
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem 0.75rem',
-                    fontSize: '0.875rem',
-                    borderRadius: '0.375rem',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-surface)',
-                    color: 'var(--text-primary)',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.375rem' }}>
-                  Phí gửi xe (VND)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={createFormData.parkingFee}
-                  onChange={(e) => setCreateFormData({ ...createFormData, parkingFee: e.target.value })}
-                  disabled={createSubmitting}
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem 0.75rem',
-                    fontSize: '0.875rem',
-                    borderRadius: '0.375rem',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-surface)',
-                    color: 'var(--text-primary)',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.375rem' }}>
-                  Tiền nước sinh hoạt (VND)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={createFormData.waterFee}
-                  onChange={(e) => setCreateFormData({ ...createFormData, waterFee: e.target.value })}
-                  disabled={createSubmitting}
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem 0.75rem',
-                    fontSize: '0.875rem',
-                    borderRadius: '0.375rem',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-surface)',
-                    color: 'var(--text-primary)',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.375rem' }}>
-                  Chi phí khác (VND)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={createFormData.otherFee}
-                  onChange={(e) => setCreateFormData({ ...createFormData, otherFee: e.target.value })}
-                  disabled={createSubmitting}
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem 0.75rem',
-                    fontSize: '0.875rem',
-                    borderRadius: '0.375rem',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-surface)',
-                    color: 'var(--text-primary)',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* TỔNG TIỀN DỰ KIẾN REALTIME */}
-            <div
-              style={{
-                padding: '0.75rem 1rem',
-                backgroundColor: 'rgba(79, 70, 229, 0.08)',
-                borderRadius: '0.5rem',
-                border: '1px solid rgba(79, 70, 229, 0.25)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <span style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                Tổng tiền dự kiến:
-              </span>
-              <span style={{ fontSize: '1.125rem', fontWeight: 700, color: '#4f46e5' }}>
-                {formatCents(calculatedTotalNewInvoiceCents)}
-              </span>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-color)' }}>
-              <Button
-                variant="secondary"
-                disabled={createSubmitting}
-                onClick={() => setIsCreateModalOpen(false)}
-              >
-                Hủy bỏ
-              </Button>
-              <Button
-                variant="primary"
-                isLoading={createSubmitting}
-                type="submit"
-              >
-                Xác nhận tạo hóa đơn
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
-      {/* =================================================================== */}
-      {/* MODAL 2: XEM MÃ THANH TOÁN VIETQR NGÂN HÀNG                        */}
-      {/* =================================================================== */}
-      {isQrModalOpen && currentQrInvoice && (
-        <Modal
-          isOpen={isQrModalOpen}
-          onClose={() => setIsQrModalOpen(false)}
-          title={`Mã VietQR Thanh Toán [Phòng ${currentQrInvoice.room?.roomNumber || currentQrInvoice.roomId} - Kỳ ${currentQrInvoice.month}]`}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
-            {qrLoading ? (
-              <div style={{ padding: '2rem 0' }}>
-                <LoadingSpinner size="lg" text="Đang sinh mã VietQR từ ngân hàng..." />
-              </div>
-            ) : qrError ? (
-              <AlertBanner type="error" message={qrError} />
-            ) : qrData ? (
-              <>
-                {qrData.isFullyPaid ? (
-                  <div style={{ padding: '1.5rem', textAlign: 'center' }}>
-                    <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>✅</div>
-                    <div style={{ fontWeight: 700, color: '#059669', fontSize: '1.125rem' }}>
-                      Hóa đơn đã được thanh toán 100%!
-                    </div>
-                    <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: '0.25rem 0 0 0' }}>
-                      Không cần quét mã chuyển khoản thêm.
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    <div
-                      style={{
-                        padding: '0.5rem',
-                        backgroundColor: '#ffffff',
-                        border: '2px solid #e2e8f0',
-                        borderRadius: '0.75rem',
-                        boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
-                      }}
-                    >
-                      {qrData.vietQrUrl && !qrImageError ? (
-                        <img
-                          src={qrData.vietQrUrl}
-                          alt="Mã VietQR thanh toán"
-                          onError={() => setQrImageError(true)}
-                          style={{ width: '280px', height: '280px', display: 'block', objectFit: 'contain' }}
-                        />
-                      ) : (
-                        <div style={{ width: '280px', height: '220px', padding: '1rem', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b', fontSize: '0.875rem' }}>
-                          {qrImageError
-                            ? 'Không tải được ảnh QR từ nhà cung cấp. Vui lòng dùng thông tin chuyển khoản thủ công bên dưới.'
-                            : 'Không có URL ảnh QR'}
-                        </div>
-                      )}
-                    </div>
-
-                    <div
-                      style={{
-                        width: '100%',
-                        padding: '0.75rem',
-                        backgroundColor: 'var(--bg-muted, #f8fafc)',
-                        borderRadius: '0.5rem',
-                        border: '1px solid var(--border-color)',
-                        fontSize: '0.875rem',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '0.35rem',
-                      }}
-                    >
-                      {qrData.bankId && (
-                        <div>
-                          <strong>Ngân hàng:</strong> {qrData.bankId}
-                        </div>
-                      )}
-                      {qrData.accountNo && (
-                        <div>
-                          <strong>Số tài khoản:</strong> <span className="font-mono">{qrData.accountNo}</span>
-                        </div>
-                      )}
-                      {qrData.accountName && (
-                        <div>
-                          <strong>Chủ tài khoản:</strong> {qrData.accountName}
-                        </div>
-                      )}
-                      {qrData.transferContent && (
-                        <div>
-                          <strong>Nội dung CK:</strong> <span className="font-mono">{qrData.transferContent}</span>
-                        </div>
-                      )}
-                      <div>
-                        <strong>Số tiền còn phải nộp:</strong>{' '}
-                        <span style={{ fontWeight: 700, color: '#e11d48' }}>
-                          {formatCurrency(qrData.remainingAmount, true)}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                        Nội dung chuyển khoản tự động tích hợp thông tin phòng và kỳ hóa đơn. Hóa đơn chỉ đổi trạng thái sau khi BQL đối soát giao dịch thực tế.
-                      </div>
-                    </div>
-                  </>
-                )}
-              </>
-            ) : null}
-
-            <div style={{ width: '100%', display: 'flex', justifyContent: 'flex-end', paddingTop: '0.5rem', borderTop: '1px solid var(--border-color)' }}>
-              <Button variant="secondary" onClick={() => setIsQrModalOpen(false)}>
-                Đóng
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
-
-      {/* =================================================================== */}
-      {/* MODAL 3: ĐỐI SOÁT & XÁC NHẬN THU TIỀN (STRICT OVERPAYMENT GUARD)     */}
-      {/* =================================================================== */}
-      {isPayModalOpen && payInvoice && (
-        <Modal
-          isOpen={isPayModalOpen}
-          onClose={() => {
-            if (!paySubmitting) setIsPayModalOpen(false);
-          }}
-          title={`Đối Soát & Xác Nhận Thu Tiền [HĐ #${payInvoice.id}]`}
-        >
-          <form onSubmit={handleSubmitPayment} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {payError && <AlertBanner type="error" message={payError} />}
-            {paySuccess && <AlertBanner type="success" message={paySuccess} />}
-
-            <div
-              style={{
-                backgroundColor: 'var(--bg-muted, #f8fafc)',
-                padding: '0.75rem 1rem',
-                borderRadius: '0.5rem',
-                border: '1px solid var(--border-color)',
-                fontSize: '0.8125rem',
-                lineHeight: '1.6',
-              }}
-            >
-              <div>
-                <strong>Căn hộ:</strong> P.{payInvoice.room?.roomNumber || payInvoice.roomId} - Kỳ:{' '}
-                <span style={{ fontWeight: 700, color: '#4f46e5' }}>{payInvoice.month}</span>
-              </div>
-              <div>
-                <strong>Tổng tiền:</strong> {formatCurrency(payInvoice.totalAmount, true)}
-              </div>
-              <div>
-                <strong>Đã nộp trước:</strong> {formatCurrency(payInvoice.paidAmount, true)}
-              </div>
-              <div>
-                <strong>Số tiền còn thiếu:</strong>{' '}
-                <span style={{ fontWeight: 700, color: '#e11d48' }}>
-                  {formatCents(
-                    subtractMoney(
-                      toCents(payInvoice.totalAmount, true),
-                      toCents(payInvoice.paidAmount, true)
-                    )
-                  )}
-                </span>
-              </div>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.375rem' }}>
-                Số tiền thực thu lần này (VND) <span style={{ color: '#ef4444' }}>*</span>
-              </label>
-              <input
-                type="number"
-                required
-                min="0.01"
-                step="any"
-                value={payFormData.paidAmount}
-                onChange={(e) => setPayFormData({ ...payFormData, paidAmount: e.target.value })}
-                disabled={paySubmitting}
-                style={{
-                  width: '100%',
-                  padding: '0.5rem 0.75rem',
-                  fontSize: '0.875rem',
-                  borderRadius: '0.375rem',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-surface)',
-                  color: 'var(--text-primary)',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.375rem' }}>
-                Phương thức thanh toán <span style={{ color: '#ef4444' }}>*</span>
-              </label>
-              <select
-                value={payFormData.paymentMethod}
-                onChange={(e) =>
-                  setPayFormData({
-                    ...payFormData,
-                    paymentMethod: e.target.value as PaymentMethodType,
-                  })
-                }
-                disabled={paySubmitting}
-                style={{
-                  width: '100%',
-                  padding: '0.5rem 0.75rem',
-                  fontSize: '0.875rem',
-                  borderRadius: '0.375rem',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-surface)',
-                  color: 'var(--text-primary)',
-                  boxSizing: 'border-box',
-                }}
-              >
-                <option value="VIETQR">Quét mã VietQR ngân hàng</option>
-                <option value="BANK_TRANSFER">Chuyển khoản trực tiếp</option>
-                <option value="CASH">Tiền mặt tại quầy Ban quản lý</option>
-              </select>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.375rem' }}>
-                Mã chuẩn chi / Mã giao dịch ngân hàng (transactionCode)
-              </label>
-              <input
-                type="text"
-                maxLength={100}
-                placeholder="Ví dụ: FT2610..., VCB987..."
-                value={payFormData.transactionCode}
-                onChange={(e) => setPayFormData({ ...payFormData, transactionCode: e.target.value })}
-                disabled={paySubmitting}
-                style={{
-                  width: '100%',
-                  padding: '0.5rem 0.75rem',
-                  fontSize: '0.875rem',
-                  borderRadius: '0.375rem',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-surface)',
-                  color: 'var(--text-primary)',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.375rem' }}>
-                Ghi chú đối soát sao kê (note)
-              </label>
-              <textarea
-                rows={2}
-                maxLength={500}
-                placeholder="Ghi chú xác nhận khớp tiền..."
-                value={payFormData.note}
-                onChange={(e) => setPayFormData({ ...payFormData, note: e.target.value })}
-                disabled={paySubmitting}
-                style={{
-                  width: '100%',
-                  padding: '0.5rem 0.75rem',
-                  fontSize: '0.875rem',
-                  borderRadius: '0.375rem',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-surface)',
-                  color: 'var(--text-primary)',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-color)' }}>
-              <Button
-                variant="secondary"
-                disabled={paySubmitting}
-                onClick={() => setIsPayModalOpen(false)}
-              >
-                Hủy bỏ
-              </Button>
-              <Button
-                variant="primary"
-                isLoading={paySubmitting}
-                type="submit"
-              >
-                Xác nhận đã thu tiền
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
-      {/* =================================================================== */}
-      {/* MODAL 4: XEM LỊCH SỬ THANH TOÁN (PAYMENTS HISTORY)                  */}
-      {/* =================================================================== */}
-      {viewingPaymentsInvoice && (
-        <Modal
-          isOpen={!!viewingPaymentsInvoice}
-          onClose={() => setViewingPaymentsInvoice(null)}
-          title={`Lịch Sử Thanh Toán [Hóa Đơn #${viewingPaymentsInvoice.id}]`}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '280px', overflowY: 'auto' }}>
-              {viewingPaymentsInvoice.payments?.map((payment) => (
-                <div
-                  key={payment.id}
-                  style={{
-                    padding: '0.75rem',
-                    backgroundColor: 'var(--bg-muted, #f8fafc)',
-                    borderRadius: '0.5rem',
-                    border: '1px solid var(--border-color)',
-                    fontSize: '0.8125rem',
-                    lineHeight: '1.5',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontWeight: 700, color: '#059669', fontSize: '0.9375rem' }}>
-                      +{formatCurrency(payment.amount, true, MAX_PAYMENT_CENTS)}
-                    </span>
-                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
-                      {payment.paidAt ? new Date(payment.paidAt).toLocaleString('vi-VN') : '-'}
-                    </span>
-                  </div>
-                  <div>
-                    <strong>Phương thức:</strong> {payment.paymentMethod}
-                  </div>
-                  {payment.transactionCode && (
-                    <div>
-                      <strong>Mã chuẩn chi:</strong>{' '}
-                      <span style={{ fontFamily: 'monospace' }}>{payment.transactionCode}</span>
-                    </div>
-                  )}
-                  {payment.note && (
-                    <div>
-                      <strong>Ghi chú:</strong> {payment.note}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '0.5rem', borderTop: '1px solid var(--border-color)' }}>
-              <Button variant="secondary" onClick={() => setViewingPaymentsInvoice(null)}>
-                Đóng
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
+      <PaymentHistoryModal
+        invoice={viewingPaymentsInvoice}
+        onClose={() => setViewingPaymentsInvoice(null)}
+      />
     </div>
   );
 };

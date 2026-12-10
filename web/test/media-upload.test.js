@@ -418,18 +418,22 @@ describe('2. MEDIA ACCESS RESOLUTION & SOURCE SECURITY CONTRACTS (PHASE B)', () 
   });
 
   it('MA-03: Kiểm tra TechnicianTasksPage & TicketDispatchPage loại bỏ manual URL và không gửi limit=200', () => {
-    const techPage = fs.readFileSync(
-      path.join(webRoot, 'src/pages/TechnicianTasksPage.tsx'),
-      'utf8'
-    );
-    const dispatchPage = fs.readFileSync(
-      path.join(webRoot, 'src/pages/TicketDispatchPage.tsx'),
-      'utf8'
-    );
-    const billingPage = fs.readFileSync(
-      path.join(webRoot, 'src/pages/BillingManagerPage.tsx'),
-      'utf8'
-    );
+    const readFeature = (pageFile, subFolder) => {
+      const parts = [fs.readFileSync(path.join(webRoot, 'src/pages', pageFile), 'utf8')];
+      const subDir = path.join(webRoot, 'src/pages', subFolder);
+      if (fs.existsSync(subDir)) {
+        for (const f of fs.readdirSync(subDir).sort()) {
+          if (/\.(ts|tsx)$/.test(f)) {
+            parts.push(fs.readFileSync(path.join(subDir, f), 'utf8'));
+          }
+        }
+      }
+      return parts.join('\n');
+    };
+
+    const techPage = readFeature('TechnicianTasksPage.tsx', 'technician-tasks');
+    const dispatchPage = readFeature('TicketDispatchPage.tsx', 'ticket-dispatch');
+    const billingPage = readFeature('BillingManagerPage.tsx', 'billing');
 
     assert.strictEqual(techPage.includes('completingMediaUrl'), false, 'Không còn state completingMediaUrl nhập tay');
     assert.strictEqual(techPage.includes('executeDirectSignedUpload'), true, 'Phải dùng executeDirectSignedUpload');

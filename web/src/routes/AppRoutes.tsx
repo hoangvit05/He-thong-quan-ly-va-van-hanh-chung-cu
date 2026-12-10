@@ -28,6 +28,21 @@ const FeedbackManagementPage = React.lazy(() =>
 const AnnouncementsPage = React.lazy(() =>
   import('../pages/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage }))
 );
+const ResidentProfilePage = React.lazy(() =>
+  import('../pages/resident-portal/ResidentProfilePage').then((m) => ({ default: m.ResidentProfilePage }))
+);
+const ResidentTicketsPage = React.lazy(() =>
+  import('../pages/resident-portal/ResidentTicketsPage').then((m) => ({ default: m.ResidentTicketsPage }))
+);
+const ResidentInvoicesPage = React.lazy(() =>
+  import('../pages/resident-portal/ResidentInvoicesPage').then((m) => ({ default: m.ResidentInvoicesPage }))
+);
+const ResidentFeedbackPage = React.lazy(() =>
+  import('../pages/resident-portal/ResidentFeedbackPage').then((m) => ({ default: m.ResidentFeedbackPage }))
+);
+const ResidentNotificationsPage = React.lazy(() =>
+  import('../pages/resident-portal/ResidentNotificationsPage').then((m) => ({ default: m.ResidentNotificationsPage }))
+);
 
 export const AppRoutes: React.FC = () => {
   return (
@@ -68,6 +83,15 @@ export const AppRoutes: React.FC = () => {
           {/* Tuyến đường dành riêng cho Thợ kỹ thuật (TECHNICIAN) */}
           <Route element={<RequireRole allowedRoles={['TECHNICIAN']} />}>
             <Route path="/technician/tasks" element={<TechnicianTasksPage />} />
+          </Route>
+
+          {/* Tuyến đường dành riêng cho Cư dân (RESIDENT) */}
+          <Route element={<RequireRole allowedRoles={['RESIDENT']} />}>
+            <Route path="/resident/profile" element={<ResidentProfilePage />} />
+            <Route path="/resident/tickets" element={<ResidentTicketsPage />} />
+            <Route path="/resident/invoices" element={<ResidentInvoicesPage />} />
+            <Route path="/resident/feedback" element={<ResidentFeedbackPage />} />
+            <Route path="/resident/notifications" element={<ResidentNotificationsPage />} />
           </Route>
         </Route>
       </Route>

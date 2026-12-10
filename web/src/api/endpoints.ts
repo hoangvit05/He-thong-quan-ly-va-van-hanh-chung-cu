@@ -7,6 +7,7 @@ export const API_ENDPOINTS = {
   AUTH: {
     LOGIN: '/api/auth/login',
     LOGOUT: '/api/auth/logout',
+    ME: '/api/auth/me',
     CHANGE_PASSWORD: '/api/auth/change-password',
     ADMIN_USERS: '/api/admin/users',
     ADMIN_USER_STATUS: (id: string | number) => `/api/admin/users/${id}/status`,
@@ -27,6 +28,7 @@ export const API_ENDPOINTS = {
     CREATE: '/api/tickets',
     LIST: '/api/tickets',
     MY_TICKETS: '/api/tickets/my-tickets',
+    DETAIL: (id: string | number) => `/api/tickets/${id}`,
     ASSIGN: (id: string | number) => `/api/tickets/${id}/assign`,
     TECHNICIAN_TICKETS: '/api/technician/tickets',
     UPDATE_STATUS: (id: string | number) => `/api/technician/tickets/${id}/status`,

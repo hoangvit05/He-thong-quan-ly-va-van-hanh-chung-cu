@@ -1,0 +1,355 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import axiosClient from '../../../api/axiosClient';
+import { API_ENDPOINTS } from '../../../api/endpoints';
+import { ApiEnvelope } from '../../../utils/auth';
+import {
+  ResidentTicket,
+  formatResidentDate,
+  validateResidentRatingInput,
+} from '../../../utils/residentPortal';
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  LoadingSpinner,
+  Modal,
+  Pagination,
+  SecureMediaViewer,
+} from '../../../components/common';
+
+export const TicketRatingTab: React.FC = () => {
+  const isMountedRef = useRef(true);
+  const listSeqRef = useRef(0);
+  const detailSeqRef = useRef(0);
+  const submitLockRef = useRef(false);
+
+  const [tickets, setTickets] = useState<ResidentTicket[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [successNotice, setSuccessNotice] = useState('');
+
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [detailTicket, setDetailTicket] = useState<ResidentTicket | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
+
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState('');
+  const [accepted, setAccepted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [rateError, setRateError] = useState('');
+
+  const fetchCompleted = useCallback(async (targetPage: number, silent = false) => {
+    const seq = ++listSeqRef.current;
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
+    try {
+      const res = (await axiosClient.get(
+        `${API_ENDPOINTS.TICKETS.MY_TICKETS}?page=${targetPage}&limit=10&status=COMPLETED`
+      )) as unknown as ApiEnvelope<ResidentTicket[]>;
+      if (seq !== listSeqRef.current || !isMountedRef.current) return;
+      setTickets(Array.isArray(res?.data) ? res.data : []);
+      setPage(res?.pagination?.page ?? targetPage);
+      setTotalPages(Math.max(1, res?.pagination?.totalPages ?? 1));
+      setTotal(res?.pagination?.total ?? 0);
+    } catch (err: unknown) {
+      if (seq !== listSeqRef.current || !isMountedRef.current) return;
+      if (!silent) {
+        setError((err as { message?: string })?.message || 'Không thể tải danh sách phiếu chờ nghiệm thu.');
+      }
+    } finally {
+      if (seq === listSeqRef.current && isMountedRef.current && !silent) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  const fetchDetail = useCallback(async (id: number) => {
+    const seq = ++detailSeqRef.current;
+    setDetailLoading(true);
+    setDetailError('');
+    try {
+      const res = (await axiosClient.get(
+        API_ENDPOINTS.TICKETS.DETAIL(id)
+      )) as unknown as ApiEnvelope<ResidentTicket>;
+      if (seq !== detailSeqRef.current || !isMountedRef.current) return;
+      setDetailTicket(res?.data ?? null);
+    } catch (err: unknown) {
+      if (seq !== detailSeqRef.current || !isMountedRef.current) return;
+      setDetailError((err as { message?: string })?.message || 'Không thể tải thông tin nghiệm thu.');
+    } finally {
+      if (seq === detailSeqRef.current && isMountedRef.current) {
+        setDetailLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    void fetchCompleted(page);
+    const timer = setInterval(() => {
+      void fetchCompleted(page, true);
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [fetchCompleted, page]);
+
+  useEffect(() => {
+    if (selectedId === null) {
+      setDetailTicket(null);
+      setDetailError('');
+      return;
+    }
+    setRating(0);
+    setComment('');
+    setAccepted(false);
+    setRateError('');
+    void fetchDetail(selectedId);
+  }, [fetchDetail, selectedId]);
+
+  const handleSubmitRating = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (selectedId === null || submitLockRef.current || submitting) return;
+
+    const validationErr = validateResidentRatingInput(
+      detailTicket?.status,
+      rating,
+      accepted,
+      comment
+    );
+    if (validationErr) {
+      setRateError(validationErr);
+      return;
+    }
+
+    submitLockRef.current = true;
+    setSubmitting(true);
+    setRateError('');
+
+    try {
+      await axiosClient.post(API_ENDPOINTS.TICKETS.RATE(selectedId), {
+        rating,
+        ratingComment: comment.trim(),
+      });
+      if (!isMountedRef.current) return;
+      const ratedId = selectedId;
+      setSelectedId(null);
+      setSuccessNotice(`Đã ghi nhận đánh giá nghiệm thu và đóng phiếu #${ratedId}.`);
+      void fetchCompleted(page);
+    } catch (err: unknown) {
+      if (!isMountedRef.current) return;
+      setRateError((err as { message?: string })?.message || 'Không thể gửi đánh giá lúc này.');
+    } finally {
+      submitLockRef.current = false;
+      if (isMountedRef.current) {
+        setSubmitting(false);
+      }
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-slate-500">
+          Các phiếu đã sửa xong và đang chờ bạn kiểm tra nghiệm thu, chấm điểm chất lượng.
+        </p>
+        <Button variant="secondary" size="sm" isLoading={loading} onClick={() => void fetchCompleted(page)}>
+          Tải lại danh sách
+        </Button>
+      </div>
+
+      {successNotice && (
+        <AlertBanner type="success" message={successNotice} onClose={() => setSuccessNotice('')} />
+      )}
+      {error && <AlertBanner type="error" message={error} onClose={() => setError('')} />}
+
+      {loading && tickets.length === 0 ? (
+        <Card>
+          <div className="py-10 flex justify-center">
+            <LoadingSpinner size="lg" text="Đang tải danh sách chờ nghiệm thu..." />
+          </div>
+        </Card>
+      ) : tickets.length === 0 ? (
+        <Card>
+          <EmptyState
+            title="Không có phiếu chờ nghiệm thu"
+            description="Hiện tại không có phiếu sự cố nào ở trạng thái Đã sửa xong cần đánh giá."
+          />
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {tickets.map((ticket) => (
+            <Card key={ticket.id}>
+              <div className="flex flex-col h-full justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-sm font-bold text-slate-900">
+                      #{ticket.id} — {ticket.title || ticket.category}
+                    </span>
+                    <Badge variant="success" dot>Đã sửa xong</Badge>
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    Ngày gửi: {formatResidentDate(ticket.createdAt)}
+                  </div>
+                  <p className="text-sm text-slate-700 line-clamp-2">{ticket.description}</p>
+                </div>
+
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    setSuccessNotice('');
+                    setSelectedId(ticket.id);
+                  }}
+                >
+                  Nghiệm thu phiếu #{ticket.id}
+                </Button>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {totalPages > 1 && (
+        <Pagination
+          currentPage={page}
+          totalPages={totalPages}
+          totalRecords={total}
+          onPageChange={(nextPage) => setPage(nextPage)}
+        />
+      )}
+
+      <Modal
+        isOpen={selectedId !== null}
+        onClose={() => {
+          if (!submitting) {
+            setSelectedId(null);
+            void fetchCompleted(page, true);
+          }
+        }}
+        title={selectedId !== null ? `Nghiệm thu & đánh giá phiếu #${selectedId}` : ''}
+        maxWidth="lg"
+      >
+        {detailLoading && !detailTicket ? (
+          <div className="py-8 flex justify-center">
+            <LoadingSpinner text="Đang tải thông tin phiếu..." />
+          </div>
+        ) : detailError ? (
+          <AlertBanner type="error" message={detailError} />
+        ) : detailTicket ? (
+          <form onSubmit={handleSubmitRating} className="space-y-4">
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-sm space-y-1">
+              <div className="font-bold text-slate-900">{detailTicket.title || detailTicket.category}</div>
+              <p className="text-slate-700 whitespace-pre-wrap">{detailTicket.description}</p>
+              {detailTicket.materials && (
+                <p className="text-xs text-amber-800 pt-1">
+                  <strong>Vật tư thay thế:</strong> {detailTicket.materials}
+                </p>
+              )}
+            </div>
+
+            {detailTicket.completedMediaUrl && /^https?:\/\//i.test(detailTicket.completedMediaUrl) && (
+              <div>
+                <div className="text-xs font-semibold text-emerald-700 mb-1">
+                  Ảnh/video nghiệm thu do kỹ thuật viên cung cấp
+                </div>
+                <SecureMediaViewer
+                  mediaUrl={detailTicket.completedMediaUrl}
+                  alt={`Nghiệm thu #${detailTicket.id}`}
+                  compact
+                />
+              </div>
+            )}
+
+            {detailTicket.status !== 'COMPLETED' ? (
+              <AlertBanner
+                type="warning"
+                message="Phiếu không còn ở trạng thái chờ nghiệm thu. Đóng và tải lại danh sách."
+              />
+            ) : (
+              <>
+                {rateError && <AlertBanner type="error" message={rateError} onClose={() => setRateError('')} />}
+
+                <div>
+                  <div className="text-sm font-semibold text-slate-800 mb-2">
+                    Chất lượng sửa chữa: {rating ? `${rating}/5 sao` : 'Chưa chọn'} <span className="text-rose-500">*</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {([1, 2, 3, 4, 5] as const).map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => setRating(star)}
+                        className={`px-3.5 py-2 rounded-lg text-sm font-semibold border transition min-h-[44px] ${
+                          rating === star
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        {'★'.repeat(star)} ({star} sao)
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="res-rating-comment" className="block text-sm font-semibold text-slate-700 mb-1">
+                    Nhận xét nghiệm thu (không bắt buộc, tối đa 500 ký tự)
+                  </label>
+                  <textarea
+                    id="res-rating-comment"
+                    rows={3}
+                    maxLength={500}
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    disabled={submitting}
+                    placeholder="Nhận xét về thái độ và chất lượng sửa chữa..."
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 text-sm text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={accepted}
+                    onChange={(e) => setAccepted(e.target.checked)}
+                    disabled={submitting}
+                    className="w-4 h-4 rounded border-slate-300 text-indigo-600"
+                  />
+                  <span>Tôi xác nhận đã kiểm tra việc sửa chữa</span>
+                </label>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={submitting}
+                    onClick={() => setSelectedId(null)}
+                  >
+                    Đóng
+                  </Button>
+                  <Button type="submit" variant="primary" isLoading={submitting}>
+                    Gửi đánh giá và đóng phiếu
+                  </Button>
+                </div>
+              </>
+            )}
+          </form>
+        ) : null}
+      </Modal>
+    </div>
+  );
+};

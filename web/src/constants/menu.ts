@@ -47,4 +47,30 @@ export const MENU_ITEMS: MenuItem[] = [
     path: '/announcements',
     roles: ['BQL'],
   },
+  // Menu dành riêng cho Cư dân (RESIDENT)
+  {
+    title: 'Căn hộ của tôi',
+    path: '/resident/profile',
+    roles: ['RESIDENT'],
+  },
+  {
+    title: 'Hỗ trợ sửa chữa',
+    path: '/resident/tickets',
+    roles: ['RESIDENT'],
+  },
+  {
+    title: 'Hóa đơn của tôi',
+    path: '/resident/invoices',
+    roles: ['RESIDENT'],
+  },
+  {
+    title: 'Góp ý của tôi',
+    path: '/resident/feedback',
+    roles: ['RESIDENT'],
+  },
+  {
+    title: 'Bảng tin tòa nhà',
+    path: '/resident/notifications',
+    roles: ['RESIDENT'],
+  },
 ];

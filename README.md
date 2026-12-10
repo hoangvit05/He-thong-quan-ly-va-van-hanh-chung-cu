@@ -2,7 +2,7 @@
 
 ## 1. Tổng quan Dự án
 
-Ứng dụng full-stack hỗ trợ quản lý vận hành tòa nhà chung cư, kết nối **Ban Quản Lý (BQL)**, **Quản trị viên (Admin)**, **Thợ kỹ thuật** và **Cư dân** trên một nền tảng dữ liệu tập trung. Hệ thống giải quyết các nghiệp vụ cốt lõi gồm quản lý căn hộ và cư dân, tiếp nhận và điều phối sự cố kỹ thuật (kèm phát hiện trùng lặp trong 24 giờ), lập và theo dõi hóa đơn phí dịch vụ qua mã VietQR, quản lý phản ánh/góp ý và phát thông báo theo thời gian thực. Toàn bộ hệ thống gồm 3 thành phần chính: **Backend API** (`backend/`), **Web Portal** (`web/`) và **Mobile Resident App** (`mobile/`).
+Ứng dụng full-stack hỗ trợ quản lý vận hành tòa nhà chung cư, kết nối **Ban Quản Lý (BQL)**, **Quản trị viên (Admin)**, **Thợ kỹ thuật** và **Cư dân** trên một nền tảng dữ liệu tập trung. Hệ thống giải quyết các nghiệp vụ cốt lõi gồm quản lý căn hộ và cư dân, tiếp nhận và điều phối sự cố kỹ thuật (kèm phát hiện trùng lặp trong 24 giờ), lập và theo dõi hóa đơn phí dịch vụ qua mã VietQR, quản lý phản ánh/góp ý và phát thông báo theo thời gian thực. Toàn bộ hệ thống gồm 2 thành phần ứng dụng chính: **Backend API** (`backend/`) và **Web Portal hợp nhất cho cả 4 vai trò** (`web/`).
 
 ---
 
@@ -29,43 +29,38 @@
 ### Thợ kỹ thuật (`TECHNICIAN`)
 - **Đã triển khai:**
   - Đăng nhập Web Portal và xem danh sách nhiệm vụ được giao (`TechnicianTasksPage` → `/api/technician/tickets`).
-  - Cập nhật tiến độ xử lý (`ASSIGNED` → `IN_PROGRESS` → `COMPLETED`), kê khai vật tư thay thế và đính kèm đường dẫn ảnh nghiệm thu (`completedMediaUrl`).
-- **Triển khai một phần:**
-  - Trên Web Portal, giao diện `TechnicianTasksPage` hiện nhập và kiểm tra tính hợp lệ của `completedMediaUrl` dạng URL thay vì gọi trực tiếp luồng upload signed Cloudinary (`/api/media/signature` + `/api/media/confirm`), mặc dù Backend đã hỗ trợ purpose `materials` cho `TECHNICIAN`.
+  - Cập nhật tiến độ xử lý (`ASSIGNED` → `IN_PROGRESS` → `COMPLETED`), kê khai vật tư thay thế và tải ảnh/video nghiệm thu trực tiếp qua Cloudinary Direct Signed Upload (`web/src/utils/mediaUpload.ts` → `/api/media/signature`, `/api/media/confirm`).
 
 ### Cư dân (`RESIDENT`)
-- **Đã triển khai:**
-  - Đăng nhập, khôi phục phiên (`AsyncStorage`) và đổi mật khẩu trên Mobile App (`AuthScreen`); tài khoản `RESIDENT` bị chặn đăng nhập trên Web Portal.
-  - Xem thông tin hồ sơ cá nhân và căn hộ (`ProfileScreen`).
-  - Gửi phiếu báo hỏng sự cố cho căn hộ hoặc khu vực chung, theo dõi tiến độ xử lý, nghiệm thu và chấm điểm 1–5 sao khi phiếu ở trạng thái `COMPLETED` (`CreateTicketScreen`, `TicketTimelineScreen`, `RatingScreen`).
-  - Đính kèm ảnh/video sự cố qua luồng Cloudinary Direct Signed Upload (`mobile/src/api/media.ts`).
-  - Tra cứu hóa đơn theo tháng, xem lịch sử thanh toán và hiển thị mã VietQR (`InvoiceScreen`).
-  - Gửi góp ý/phản ánh và xem phản hồi của BQL (`FeedbackScreen`).
-  - Xem bảng tin và nhận thông báo mới theo thời gian thực qua Socket.IO khi ứng dụng đang mở (`NotificationScreen`).
+- **Đã triển khai trên Web Portal (`web/src/pages/resident-portal/`):**
+  - Đăng nhập Web Portal (yêu cầu tài khoản đã phê duyệt và đang hoạt động), khôi phục phiên từ `localStorage` và đổi mật khẩu (`ResidentProfilePage` → `/api/auth/me`, `/api/auth/change-password`).
+  - Xem thông tin hồ sơ cá nhân và thông tin căn hộ đang cư trú (`ResidentProfilePage`).
+  - Gửi phiếu báo hỏng sự cố cho căn hộ hoặc khu vực chung (kèm `Idempotency-Key`), theo dõi tiến độ 5 bước theo chu kỳ 15 giây, nghiệm thu và chấm điểm 1–5 sao khi phiếu ở trạng thái `COMPLETED` (`ResidentTicketsPage` → `/api/tickets`, `/api/tickets/my-tickets`, `/api/tickets/:id/rate`).
+  - Đính kèm ảnh/video sự cố qua luồng Cloudinary Direct Signed Upload (`CreateTicketTab` → `/api/media/signature`, `/api/media/confirm`).
+  - Tra cứu hóa đơn theo tháng (`YYYY-MM` hoặc `MM/YYYY`), xem lịch sử thanh toán và hiển thị mã VietQR + thông tin chuyển khoản (`ResidentInvoicesPage` → `/api/invoices/my-invoice`, `/api/invoices/:id/vietqr`).
+  - Gửi góp ý/phản ánh và xem phản hồi của BQL (`ResidentFeedbackPage` → `/api/feedback/my-feedback`, `/api/feedback`).
+  - Xem bảng tin tòa nhà và nhận cập nhật trực tiếp qua Socket.IO khi tab trình duyệt đang hiển thị (`ResidentNotificationsPage` + `useResidentNotificationSocket`).
 - **Chưa triển khai / cần nghiệm thu ngoại vi:**
-  - Thông báo đẩy khi đóng ứng dụng (background/killed push notifications qua FCM/APNs) chưa được triển khai.
-  - Nghiệm thu thực tế trên iOS native, upload Cloudinary với cấu hình production và giao dịch đối soát ngân hàng thật chưa hoàn tất (chi tiết xem [mobile/QA_REPORT_2026-11-27.md](mobile/QA_REPORT_2026-11-27.md)).
+  - Thông báo đẩy khi đóng trình duyệt (background Web Push / FCM / APNs) và upload Cloudinary với cấu hình production + đối soát giao dịch ngân hàng thật phụ thuộc cấu hình môi trường thực tế.
 
 ---
 
 ## 3. Kiến trúc Hệ thống
 
-Hệ thống tuân theo kiến trúc Client–Server tách biệt giữa giao diện quản trị Web, ứng dụng di động Cư dân và máy chủ Backend API tập trung:
+Hệ thống tuân theo kiến trúc Client–Server giữa giao diện Web Portal (phục vụ cả nhân sự nội bộ và Cư dân) và máy chủ Backend API tập trung:
 
 ```mermaid
 flowchart LR
-    Web["Web Portal<br/>(React + Vite + Tailwind)"] -->|REST API / JWT| API["Backend API<br/>(Express + TypeScript)"]
-    Mobile["Mobile Resident App<br/>(React Native + Expo)"] -->|REST API / JWT| API
-    Mobile <-->|Socket.IO / JWT| API
-    Mobile -->|Direct Signed Upload| Cloudinary["Cloudinary CDN"]
+    Web["Web Portal (Admin, BQL, Technician, Resident)<br/>(React + Vite + Tailwind)"] -->|REST API / JWT| API["Backend API<br/>(Express + TypeScript)"]
+    Web <-->|Socket.IO / JWT| API
+    Web -->|Direct Signed Upload| Cloudinary["Cloudinary CDN"]
     API -->|Prisma ORM| DB[("PostgreSQL 16")]
     API -->|Admin API Verify / Signed Access| Cloudinary
     API -->|Dynamic QR URL| VietQR["VietQR (img.vietqr.io)"]
 ```
 
 - **Backend (`backend/`):** Express HTTP server (mặc định cổng `5000`) gắn bộ router `/api`, xác thực JWT HS256, kiểm soát phân quyền theo vai trò (`ADMIN`, `BQL`, `TECHNICIAN`, `RESIDENT`), tích hợp Socket.IO trên cùng HTTP server để đẩy sự kiện `notification:new` theo room (`building:all`, `staff:all`, `technician:all`, `room:<roomNumber>`, `user:<userId>`).
-- **Web Portal (`web/`):** Ứng dụng SPA React + Vite (cổng dev `3000`) dành cho `ADMIN`, `BQL` và `TECHNICIAN`, giao tiếp với Backend qua Axios + JWT interceptor.
-- **Mobile App (`mobile/`):** Ứng dụng Expo / React Native dành riêng cho `RESIDENT`, giao tiếp với Backend qua Axios + JWT, nhận thông báo realtime qua `socket.io-client` khi app đang mở và tải tệp media trực tiếp lên Cloudinary theo chữ ký do Backend cấp.
+- **Web Portal (`web/`):** Ứng dụng SPA React + Vite (cổng dev `3000`) hợp nhất 4 vai trò (`ADMIN`, `BQL`, `TECHNICIAN`, `RESIDENT`), giao tiếp với Backend qua Axios + JWT interceptor, nhận cập nhật bảng tin Cư dân qua `socket.io-client` và tải tệp media trực tiếp lên Cloudinary theo chữ ký do Backend cấp.
 - **Cơ sở dữ liệu:** PostgreSQL giao tiếp qua Prisma Client 5 với transaction ACID cho nghiệp vụ thanh toán và kiểm soát truy cập ở mức bản ghi.
 
 ---
@@ -78,9 +73,8 @@ flowchart LR
 | **ORM & Database** | Prisma, PostgreSQL | `prisma` / `@prisma/client` `^5.14.0`, PostgreSQL `16` (`postgres:16-alpine` trong Docker test) |
 | **Realtime & Auth** | Socket.IO, JSON Web Token, Bcryptjs | `socket.io` `^4.7.5`, `jsonwebtoken` `^9.0.2`, `bcryptjs` `^2.4.3` |
 | **Media Upload** | Cloudinary SDK | `cloudinary` `^2.11.0` |
-| **Web Portal** | React, Vite, React Router, Tailwind CSS, Axios | React `^18.3.1`, Vite `^5.2.11`, React Router `^6.23.1`, Tailwind CSS `^3.4.19`, Axios `^1.7.2` |
-| **Mobile App** | Expo, React Native, React Navigation, Socket.IO Client | Expo `~51.0.39`, React Native `0.74.5`, React `18.2.0`, `@react-navigation/native` `^6.1.17`, `socket.io-client` `4.8.1` |
-| **CI/CD** | GitHub Actions | Node 24 LTS, Docker Compose (`ci.yml`, `mobile.yml`) |
+| **Web Portal** | React, Vite, React Router, Tailwind CSS, Axios, Socket.IO Client | React `^18.3.1`, Vite `^6.4.6`, React Router `^7.18.7`, Tailwind CSS `^3.4.19`, Axios `^1.7.2`, `socket.io-client` `^4.7.5` |
+| **CI/CD** | GitHub Actions | Node 24 LTS, Docker Compose (`ci.yml`) |
 
 ---
 
@@ -108,8 +102,7 @@ Xem chi tiết toàn bộ trường, kiểu dữ liệu và ràng buộc trong [
 ```text
 He-thong-quan-ly-va-van-hanh-chung-cu/
 ├── .github/workflows/
-│   ├── ci.yml                     # CI: Git whitespace, Backend tests/PostgreSQL ACL, Web build/test
-│   └── mobile.yml                 # CI: Mobile typecheck, tests, Android bundle export
+│   └── ci.yml                     # CI: Git whitespace, Backend tests/PostgreSQL ACL, Dataset, Web build/test
 ├── backend/
 │   ├── dataset/                   # Bộ sinh dữ liệu mẫu đơn định & bộ kiểm định (8 checks)
 │   │   ├── config/                # Cấu hình quy mô & seed (dataset.config.ts)
@@ -129,29 +122,19 @@ He-thong-quan-ly-va-van-hanh-chung-cu/
 │   └── README.md                  # Hướng dẫn Clean-room & Integration Tests Backend
 ├── docker/test-init/              # Script khởi tạo least-privilege role cho PostgreSQL test
 ├── docs/
+│   ├── PROJECT_MAP.md             # Bản đồ mã nguồn tra cứu nhanh theo tính năng
 │   ├── api-media.md               # Hợp đồng API Cloudinary Direct Signed Upload
 │   └── api-notifications.md       # Hợp đồng API Notifications & Socket.IO Realtime
-├── mobile/
-│   ├── src/
-│   │   ├── api/                   # apiClient, endpoints, media upload, hooks & socket updates
-│   │   ├── auth/                  # AuthContext quản lý phiên đăng nhập
-│   │   ├── components/            # UI components dùng chung
-│   │   ├── navigation/            # AppNavigator (5 bottom tabs + modal sửa chữa)
-│   │   └── screens/               # 8 màn hình cho cư dân
-│   ├── test/                      # Bộ test màn hình & luồng cư dân (resident.test.cjs)
-│   ├── App.tsx
-│   ├── package.json
-│   ├── QA_REPORT_2026-11-27.md    # Báo cáo QA Mobile (27–28/11/2026)
-│   └── README.md                  # Hướng dẫn cài đặt, chạy & kiểm thử Mobile
 ├── web/
 │   ├── src/
 │   │   ├── api/                   # axiosClient (VITE_API_URL) & endpoints
 │   │   ├── components/            # Layout & UI components dùng chung
 │   │   ├── constants/             # Cấu hình menu theo vai trò (menu.ts)
-│   │   ├── pages/                 # 10 trang giao diện (Login, Dashboard, Admin, BQL, Technician, Unauthorized)
+│   │   ├── pages/                 # Trang Admin/BQL/Technician + resident-portal/ (5 trang Cư dân)
 │   │   ├── routes/                # AppRoutes & RouteGuard phân quyền RBAC
-│   │   └── utils/                 # Quản lý phiên, phân trang & validation
-│   ├── test/                      # Bộ test logic & RBAC cho Web
+│   │   ├── styles/                # CSS tách riêng cho Technician, Announcements, Feedback
+│   │   └── utils/                 # Quản lý phiên, phân trang, media, residentPortal & Socket.IO hook
+│   ├── test/                      # Bộ test logic & RBAC cho Web (10 file kiểm thử)
 │   ├── package.json
 │   └── vite.config.ts
 ├── .env.example                   # Mẫu biến môi trường cho Backend & Docker test
@@ -167,8 +150,6 @@ He-thong-quan-ly-va-van-hanh-chung-cu/
   - **PostgreSQL 16** (cài đặt cục bộ hoặc chạy qua **Docker & Docker Compose**).
   - **Git**.
 - **Tùy chọn theo phân hệ:**
-  - **Mobile Android:** Android Studio, SDK Platform Tools (`adb`), Android Emulator (đã kiểm thử với Android 14 / API 34) và Expo Go tương thích **Expo SDK 51**.
-  - **Mobile iOS:** macOS + Xcode (iOS Simulator).
   - **Upload ảnh/video thật:** Tài khoản **Cloudinary** hợp lệ (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`).
 
 ---
@@ -184,7 +165,6 @@ Không commit bất kỳ file `.env`, mật khẩu, `JWT_SECRET`, thông tin k�
 | **Test DB Container** | [.env.example](.env.example) | `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `POSTGRES_PORT` | Dùng ở thư mục gốc repo (qua shell env hoặc `.env` tại gốc) khi khởi động `docker-compose.test.yml` (cổng mặc định `5432`). |
 | **Integration Test Runner** | [backend/.env.example](backend/.env.example) | `DATABASE_URL` | Truyền `DATABASE_URL` trỏ vào `test_app_user` trên `apartment_test` (`?schema=public`) khi chạy `npm run test:integration` từ `backend/`. |
 | **Web Portal** | [web/.env.example](web/.env.example) | `VITE_API_URL` | API Origin (không gồm `/api` ở cuối). Dev mặc định fallback về `http://localhost:5000`; production để trống sẽ dùng same-origin `''`. |
-| **Mobile App** | [mobile/.env.example](mobile/.env.example) | `EXPO_PUBLIC_API_URL` | API Origin (không gồm `/api`). Mặc định `http://10.0.2.2:5000` (Android Emulator) hoặc `http://localhost:5000` (iOS Simulator); thiết bị thật dùng IP LAN máy chạy Backend. |
 
 ---
 
@@ -226,20 +206,6 @@ cd web
 npm run build
 ```
 
-### C. Mobile App (`mobile/`)
-
-1. Tạo `mobile/.env` từ [mobile/.env.example](mobile/.env.example) và cấu hình `EXPO_PUBLIC_API_URL` nếu chạy trên thiết bị thật.
-2. Cài đặt thư viện và khởi động Expo Metro:
-
-```bash
-cd mobile
-npm ci
-npm start
-```
-
-3. Nhấn `a` trong terminal Expo để mở trên Android Emulator (đã cài Expo Go hỗ trợ SDK 51) hoặc quét QR trên thiết bị dùng Expo Go SDK 51.
-Lưu ý về đường dẫn thư mục có dấu tiếng Việt trên Windows, cấu hình Android Emulator và khắc phục lỗi Metro xem tại [mobile/README.md](mobile/README.md).
-
 ---
 
 ## 10. Kiểm thử và Đảm bảo Chất lượng
@@ -249,14 +215,11 @@ Lưu ý về đường dẫn thư mục có dấu tiếng Việt trên Windows, 
 | **Backend Unit Tests** | `cd backend && npm test` | Chạy unit tests cho các modules (`tickets`, `feedback`, `invoices`, `auth`, `users`, `rooms`, `notifications`, `media`), `error-handler` và `resource-tracker`. |
 | **Backend Integration Tests** | `cd backend && npm run test:integration` | Chạy integration tests trên PostgreSQL thật (`apartment_test` qua role `test_app_user`, xem [backend/README.md](backend/README.md)). |
 | **Backend Typecheck / Build** | `cd backend && npx tsc --noEmit` (hoặc `npm run build`) | Kiểm tra kiểu TypeScript và biên dịch mã nguồn Backend. |
-| **Web Tests & Build** | `cd web && npx tsc --noEmit && npm test && npm run build` | Kiểm tra TypeScript, chạy toàn bộ test theo script `test` (8 file kiểm thử trong `web/package.json`) và build bundle Vite. |
-| **Mobile Checks** | `cd mobile && npm run typecheck && npm test && npm run export:android` | Kiểm tra TypeScript, chạy `test/*.test.cjs` (với API/native giả lập) và xuất bundle Android. |
+| **Web Tests & Build** | `cd web && npx tsc --noEmit && npm test && npm run build` | Kiểm tra TypeScript, chạy toàn bộ test theo script `test` (10 file kiểm thử trong `web/package.json`) và build bundle Vite. |
 | **Dataset Validation** | `cd backend && npm run test:dataset && npm run validate:dataset` | Chạy các bộ test M3–M10 và kiểm định 8 nhóm tiêu chuẩn in-memory (hoặc thêm `--mode=database` kèm `ALLOW_DATASET_VALIDATION=true` và `DATASET_DB_ALLOWLIST`, xem [backend/dataset/README.md](backend/dataset/README.md)). |
 
 - **CI/CD (GitHub Actions):**
   - [.github/workflows/ci.yml](.github/workflows/ci.yml): Tự động kiểm tra `git diff --check`, hygiene & rò rỉ secret mã nguồn/build, Backend `prisma validate`/build/unit tests, đối chiếu `migrations` vs `schema.prisma` (shadow DB), PostgreSQL least-privilege ACL/integration tests, Dataset in-memory tests/validation và Web typecheck/test/build.
-  - [.github/workflows/mobile.yml](.github/workflows/mobile.yml): Tự động kiểm tra Mobile typecheck, `npm test`, `npm run export:android` và quét rò rỉ secret trong bundle khi có thay đổi tại `mobile/` (hoặc chạy thủ công qua `workflow_dispatch`).
-- **Báo cáo kiểm thử Mobile:** Xem kết quả chạy kiểm thử Android Emulator / Expo Go ghi nhận trong đợt ngày **27–28/11/2026** và các hạng mục còn cần nghiệm thu ngoại vi tại [mobile/QA_REPORT_2026-11-27.md](mobile/QA_REPORT_2026-11-27.md).
 
 ---
 
@@ -265,8 +228,7 @@ Lưu ý về đường dẫn thư mục có dấu tiếng Việt trên Windows, 
 | Tài liệu | Nội dung |
 | :--- | :--- |
 | [backend/README.md](backend/README.md) | Thiết lập sạch Backend, Docker test container, quy trình migration và integration tests |
-| [mobile/README.md](mobile/README.md) | Thiết lập Mobile, Android Emulator, Expo Go SDK 51 và xử lý lỗi thường gặp |
-| [mobile/QA_REPORT_2026-11-27.md](mobile/QA_REPORT_2026-11-27.md) | Báo cáo kiểm thử Mobile ngày 27–28/11/2026 và các điều kiện nghiệm thu còn lại |
+| [docs/PROJECT_MAP.md](docs/PROJECT_MAP.md) | Bản đồ mã nguồn tra cứu nhanh theo tính năng |
 | [backend/dataset/README.md](backend/dataset/README.md) | Cấu trúc, quy tắc an toàn database, lệnh seed và validation cho Dataset |
 | [backend/dataset/DATA_DICTIONARY.md](backend/dataset/DATA_DICTIONARY.md) | Từ điển dữ liệu chi tiết cho toàn bộ 8 Prisma models |
 | [docs/api-media.md](docs/api-media.md) | Đặc tả API và luồng bảo mật Cloudinary Direct Signed Upload |

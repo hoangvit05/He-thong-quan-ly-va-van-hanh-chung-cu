@@ -4,7 +4,23 @@
 // =========================================================================
 
 export const WEB_IDEMPOTENCY_STORAGE_KEY = 'web_pending_payment_idempotency';
+export const WEB_TICKET_IDEMPOTENCY_STORAGE_KEY = 'web_pending_ticket_idempotency';
 export const WEB_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+
+export interface TicketPayloadSignatureInput {
+  title?: string;
+  category: string;
+  description: string;
+  roomId?: null;
+  mediaUrl?: string;
+}
+
+export interface PendingTicketIdempotencyEntry {
+  userId: number;
+  idempotencyKey: string;
+  fingerprint: string;
+  createdAt: number;
+}
 
 export interface PaymentPayloadSignatureInput {
   invoiceId: number;
@@ -125,8 +141,91 @@ export function clearAllWebIdempotencyKeys(): void {
   try {
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.removeItem(WEB_IDEMPOTENCY_STORAGE_KEY);
+      sessionStorage.removeItem(WEB_TICKET_IDEMPOTENCY_STORAGE_KEY);
     }
   } catch {
     // ignore storage errors
+  }
+}
+
+export function computeTicketPayloadFingerprint(input: TicketPayloadSignatureInput): string {
+  const normalized = {
+    title: input.title ? input.title.trim() : null,
+    category: String(input.category || '').trim(),
+    description: String(input.description || '').trim(),
+    roomId: input.roomId === null ? null : undefined,
+    mediaUrl: input.mediaUrl ? input.mediaUrl.trim() : null,
+  };
+  return JSON.stringify(normalized);
+}
+
+function readTicketEntries(): Record<string, PendingTicketIdempotencyEntry> {
+  try {
+    if (typeof sessionStorage === 'undefined') return {};
+    const raw = sessionStorage.getItem(WEB_TICKET_IDEMPOTENCY_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as Record<string, PendingTicketIdempotencyEntry>;
+  } catch {
+    return {};
+  }
+}
+
+function writeTicketEntries(entries: Record<string, PendingTicketIdempotencyEntry>): void {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (Object.keys(entries).length === 0) {
+      sessionStorage.removeItem(WEB_TICKET_IDEMPOTENCY_STORAGE_KEY);
+      return;
+    }
+    sessionStorage.setItem(WEB_TICKET_IDEMPOTENCY_STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // Best-effort persistence when sessionStorage is unavailable
+  }
+}
+
+export function getOrCreateTicketIdempotencyKey(
+  userId: number,
+  input: TicketPayloadSignatureInput
+): string {
+  const now = Date.now();
+  const fingerprint = computeTicketPayloadFingerprint(input);
+  const storeKey = `${userId}:ticket`;
+  const entries = readTicketEntries();
+
+  for (const [k, entry] of Object.entries(entries)) {
+    if (!entry || typeof entry.createdAt !== 'number' || now - entry.createdAt > WEB_IDEMPOTENCY_TTL_MS) {
+      delete entries[k];
+    }
+  }
+
+  const existing = entries[storeKey];
+  if (
+    existing &&
+    existing.userId === userId &&
+    existing.fingerprint === fingerprint &&
+    /^[A-Za-z0-9._:-]{1,128}$/.test(existing.idempotencyKey)
+  ) {
+    return existing.idempotencyKey;
+  }
+
+  const nextKey = generateIdempotencyKey('web-tkt');
+  entries[storeKey] = {
+    userId,
+    idempotencyKey: nextKey,
+    fingerprint,
+    createdAt: now,
+  };
+  writeTicketEntries(entries);
+  return nextKey;
+}
+
+export function clearTicketIdempotencyKey(userId: number): void {
+  const storeKey = `${userId}:ticket`;
+  const entries = readTicketEntries();
+  if (storeKey in entries) {
+    delete entries[storeKey];
+    writeTicketEntries(entries);
   }
 }

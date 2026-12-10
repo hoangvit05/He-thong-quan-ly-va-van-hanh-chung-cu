@@ -80,6 +80,11 @@ describe('Prompt 03 Web Hardening & Contract Verification', () => {
       '/feedback',
       '/announcements',
       '/technician/tasks',
+      '/resident/profile',
+      '/resident/tickets',
+      '/resident/invoices',
+      '/resident/feedback',
+      '/resident/notifications',
     ]) {
       assert.ok(appRoutes.includes(routePath), `AppRoutes.tsx must keep route ${routePath}`);
     }
@@ -222,14 +227,27 @@ describe('Prompt 03 Web Hardening & Contract Verification', () => {
     assert.strictEqual(adminRes.isValid, true);
     assert.strictEqual(adminRes.users[0].isActive, false);
 
-    const announcementsSrc = fs.readFileSync(path.join(webRoot, 'src/pages/AnnouncementsPage.tsx'), 'utf8');
+    const readFeature = (pageFile, subFolder) => {
+      const parts = [fs.readFileSync(path.join(webRoot, 'src/pages', pageFile), 'utf8')];
+      const subDir = path.join(webRoot, 'src/pages', subFolder);
+      if (fs.existsSync(subDir)) {
+        for (const f of fs.readdirSync(subDir).sort()) {
+          if (/\.(ts|tsx)$/.test(f)) {
+            parts.push(fs.readFileSync(path.join(subDir, f), 'utf8'));
+          }
+        }
+      }
+      return parts.join('\n');
+    };
+
+    const announcementsSrc = readFeature('AnnouncementsPage.tsx', 'announcements');
     assert.ok(announcementsSrc.includes('pageLimit: 50'), 'AnnouncementsPage must use pageLimit: 50 for /api/notifications');
 
-    const dispatchSrc = fs.readFileSync(path.join(webRoot, 'src/pages/TicketDispatchPage.tsx'), 'utf8');
+    const dispatchSrc = readFeature('TicketDispatchPage.tsx', 'ticket-dispatch');
     assert.ok(dispatchSrc.includes("ticket.status === 'COMPLETED' || ticket.status === 'CLOSED'"));
     assert.ok(dispatchSrc.includes('tech.isActive !== false'));
 
-    const billingSrc = fs.readFileSync(path.join(webRoot, 'src/pages/BillingManagerPage.tsx'), 'utf8');
+    const billingSrc = readFeature('BillingManagerPage.tsx', 'billing');
     assert.ok(billingSrc.includes("'Idempotency-Key'"));
     assert.ok(billingSrc.includes('totalNewInvoiceCents <= 0'));
     assert.ok(billingSrc.includes('qrData.bankId') && billingSrc.includes('qrData.accountNo') && billingSrc.includes('qrData.transferContent'));
