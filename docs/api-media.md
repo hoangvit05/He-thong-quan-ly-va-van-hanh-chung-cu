@@ -1,7 +1,7 @@
 # TÀI LIỆU KỸ THUẬT & API CONTRACT: CLOUDINARY MEDIA UPLOAD
 **Phân hệ:** Tải lên & Quản lý Tệp Đa phương tiện (Media Upload)
 **Công nghệ:** Node.js, Express, TypeScript, Cloudinary v2 SDK, HMAC-SHA256 Intent Tokens
-**Trạng thái tích hợp:** Backend hoàn thiện; Mobile đã tích hợp luồng Direct Signed Upload cho `tickets`; Web `TechnicianTasksPage` hiện nhập/kiểm tra `completedMediaUrl` dạng URL; việc nghiệm thu upload Cloudinary thật phụ thuộc cấu hình `CLOUDINARY_*` trên máy chủ.
+**Trạng thái tích hợp:** Backend hoàn thiện; Web Portal đã tích hợp đầy đủ luồng Direct Signed Upload cho cả Cư dân (`tickets` trong `CreateTicketTab`) và Kỹ thuật viên (`materials` trong `TechnicianTasksPage`); việc nghiệm thu upload Cloudinary thật phụ thuộc cấu hình `CLOUDINARY_*` trên máy chủ.
 
 ---
 
@@ -16,7 +16,7 @@ Hệ thống triển khai cơ chế **Signed Direct Upload** nhằm:
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Client as Web / Mobile App
+    actor Client as Web Portal Client
     participant Backend as Backend API Server
     participant Cloudinary as Cloudinary CDN
     participant DB as PostgreSQL Database
@@ -238,12 +238,12 @@ Backend truy vấn bản ghi `MediaAsset` từ PostgreSQL, từ chối mọi tà
 ## 5. BẢO VỆ QUYỀN RIÊNG TƯ & TÌNH TRẠNG TÍCH HỢP CLIENT
 
 1. **Khi Cư dân hoặc BQL tạo phiếu sự cố (`POST /api/tickets`):**
-   - **Mobile App (`mobile/src/api/media.ts`):** Đã tích hợp đầy đủ quy trình Direct Signed Upload với `purpose: 'tickets'` khi cư dân đính kèm ảnh/video trong `CreateTicketScreen`.
+   - **Web Portal (`web/src/pages/resident-portal/tickets/CreateTicketTab.tsx` & `web/src/utils/mediaUpload.ts`):** Đã tích hợp quy trình Direct Signed Upload với `purpose: 'tickets'` khi cư dân đính kèm ảnh/video.
    - Sau khi xác nhận thành công (`POST /api/media/confirm`, bắt buộc lưu bền vững vào `MediaAsset` PostgreSQL theo chế độ fail-closed), gửi `mediaUrl: secureUrl` khi gọi `POST /api/tickets`.
    - Validator và `verifyTicketMediaOwnership` từ chối mọi URL ngoài domain Cloudinary (`res.cloudinary.com`, khớp `CLOUDINARY_CLOUD_NAME` nếu đã cấu hình), chặn Base64, và xác minh quyền sở hữu `MediaAsset` theo tài khoản thực hiện request (`uploaderId === currentUser.id`, tách biệt với `residentId` khi BQL tạo phiếu hộ cư dân).
 2. **Khi Thợ kỹ thuật hoàn thành sửa chữa (`PUT /api/tickets/:id/status`):**
    - **Backend (`media.service.ts`):** Hỗ trợ đầy đủ `purpose: 'materials'` kèm `ticketId` cho `TECHNICIAN` được phân công khi phiếu ở trạng thái `IN_PROGRESS` hoặc `COMPLETED`.
-   - **Web Portal (`web/src/pages/TechnicianTasksPage.tsx`):** Hiện tại giao diện Web nhận và kiểm tra `completedMediaUrl` dạng URL hợp lệ (`isSafeMediaUrl`) chứ chưa tích hợp luồng chọn file và gọi `/api/media/signature` + `/api/media/confirm` trực tiếp từ trình duyệt (do Backend từ chối URL ngoài Cloudinary đã xác nhận, chỉ URL hợp lệ từ quy trình Cloudinary đã confirm mới qua được bước kiểm duyệt phía máy chủ).
+   - **Web Portal (`web/src/pages/TechnicianTasksPage.tsx`):** Đã tích hợp Direct Signed Upload (`executeDirectSignedUpload` với `purpose: 'materials'`) và hiển thị ảnh/video qua `SecureMediaViewer`.
 
 ---
 

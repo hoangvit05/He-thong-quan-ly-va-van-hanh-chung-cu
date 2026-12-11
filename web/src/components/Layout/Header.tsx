@@ -36,6 +36,8 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobile }) => {
         return 'primary';
       case 'TECHNICIAN':
         return 'success';
+      case 'RESIDENT':
+        return 'info';
       default:
         return 'neutral';
     }
@@ -49,6 +51,8 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobile }) => {
         return 'Ban quản lý';
       case 'TECHNICIAN':
         return 'Kỹ thuật viên';
+      case 'RESIDENT':
+        return 'Cư dân';
       default:
         return role;
     }
@@ -75,7 +79,9 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobile }) => {
             HỆ THỐNG QUẢN LÝ VẬN HÀNH CHUNG CƯ
           </h1>
           <p className="hidden sm:block text-[11px] text-slate-500 font-medium">
-            Trung tâm điều hành và xử lý tác vụ nội bộ
+            {displayRole === 'RESIDENT'
+              ? 'Cổng thông tin & tiện ích dành cho Cư dân'
+              : 'Trung tâm điều hành và xử lý tác vụ nội bộ'}
           </p>
         </div>
       </div>

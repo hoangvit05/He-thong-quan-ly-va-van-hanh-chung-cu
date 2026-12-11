@@ -1,6 +1,6 @@
 # TÀI LIỆU KỸ THUẬT & HỢP ĐỒNG API: PHÂN HỆ THÔNG BÁO TÒA NHÀ & SOCKET.IO REALTIME
 **Phiên bản:** 1.0 (V1 Baseline)
-**Tương thích:** Backend Express + Socket.IO, Mobile App (`mobile/src/api/useNotificationUpdates.ts`), Web Portal (`web/src/pages/AnnouncementsPage.tsx` — REST API)
+**Tương thích:** Backend Express + Socket.IO, Web Portal Cư dân (`web/src/utils/useResidentNotificationSocket.ts`), Web Portal BQL (`web/src/pages/AnnouncementsPage.tsx` — REST API)
 
 ---
 
@@ -13,9 +13,9 @@ Phân hệ Thông báo V1 phục vụ 2 kênh tiếp cận:
 > [!IMPORTANT]
 > **Giới hạn thông báo đẩy & Tích hợp Client hiện tại:**
 > - Model CSDL hiện tại gồm: `id`, `title`, `content`, `targetRoom` (`null` hoặc số phòng), `authorId`, `createdAt` (chưa có trạng thái đọc cá nhân `isRead`).
-> - Socket.IO chỉ hoạt động khi ứng dụng đang mở và duy trì kết nối (`foreground / active`); **thông báo đẩy khi đóng ứng dụng (background/killed push notifications qua FCM/APNs) chưa được triển khai**.
-> - **Mobile App (`mobile/`):** Đã tích hợp `socket.io-client` trong `NotificationScreen` thông qua hook `useNotificationUpdates` khi màn hình đang focus và `AppState === 'active'`.
-> - **Web Portal (`web/`):** Trang `AnnouncementsPage` hiện sử dụng REST API `/api/notifications`, chưa tích hợp `socket.io-client`.
+> - Socket.IO chỉ hoạt động khi tab trình duyệt đang mở và hiển thị (`visibilityState === 'visible'`); **thông báo đẩy khi đóng trình duyệt (background Web Push / FCM / APNs) chưa được triển khai**.
+> - **Web Portal Cư dân (`web/src/pages/resident-portal/ResidentNotificationsPage.tsx`):** Đã tích hợp `socket.io-client` thông qua hook `useResidentNotificationSocket`.
+> - **Web Portal BQL (`web/src/pages/AnnouncementsPage.tsx`):** Sử dụng REST API `/api/notifications`.
 
 ---
 
@@ -123,14 +123,14 @@ Phân hệ Thông báo V1 phục vụ 2 kênh tiếp cận:
 ### A. Kết nối, Xác thực Handshake & Vòng đời Token (Handshake Authentication & Lifecycle)
 Backend lắng nghe kết nối WebSocket tại cổng HTTP Server chính (cùng cổng với Express, mặc định `5000`).
 
-Client (Web React hoặc Mobile React Native) **bắt buộc** truyền JWT Bearer Token trong `auth`:
+Client Web Portal **bắt buộc** truyền JWT Bearer Token trong `auth`:
 
 ```javascript
 import { io } from 'socket.io-client';
 
 const socket = io('http://localhost:5000', {
   auth: {
-    token: getStoredToken(), // Token lấy từ localStorage hoặc SecureStore (TUYỆT ĐỐI KHÔNG in ra console)
+    token: getStoredToken(), // Token lấy từ localStorage (TUYỆT ĐỐI KHÔNG in ra console)
   },
   transports: ['websocket', 'polling'],
   autoConnect: true,
@@ -178,41 +178,9 @@ socket.on('connect', () => {
         - Gọi `socket.connect()` để tái thiết lập kết nối realtime.
      6. **Bảo mật:** Tuyệt đối không ghi hoặc in token, mật khẩu hay thông tin xác thực vào `console.log`.
 
-#### Tình trạng tích hợp trên React Web Portal (`web/`):
-Ứng dụng Web Portal của Quản trị viên / Ban Quản Lý (`web/src/pages/AnnouncementsPage.tsx`) hiện sử dụng **REST API thuần túy** (`GET /api/notifications`, `POST /api/notifications`) và **chưa tích hợp `socket.io-client`**, nên không mở kết nối Socket.IO realtime trong trình duyệt.
-
-#### Ví dụ tích hợp thực tế trên Mobile App (`mobile/src/api/useNotificationUpdates.ts`):
-Mobile App quản lý phiên bằng `tokenStore` (`AsyncStorage`) + `AuthContext` và kết nối Socket.IO **chỉ khi màn hình Bảng tin đang focus và ứng dụng ở trạng thái `active`**. Khi nhận `notification:new`, app tự động gọi lại `GET /api/notifications` để đồng bộ danh sách mới nhất:
-
-```typescript
-// Trích lược cấu hình kết nối thực tế trong mobile/src/api/useNotificationUpdates.ts:
-const client = io(apiClient.defaults.baseURL!, {
-  autoConnect: false,
-  auth: { token: snapshot.token },
-  transports: ['websocket'],
-  reconnectionAttempts: 5,
-  timeout: 10000,
-});
-
-client.on('connect', () => {
-  setConnected(true);
-  latest.current(); // Reload danh sách thông báo
-});
-client.on('notification:new', () => {
-  latest.current(); // Reload khi có thông báo mới
-});
-client.on('disconnect', (reason: string) => {
-  setConnected(false);
-  if (reason === 'io server disconnect') {
-    client.connect();
-  }
-});
-client.on('connect_error', () => {
-  setConnected(false);
-});
-client.connect();
-```
-*(Lưu ý: Khi `AppState` rời khỏi `'active'` hoặc màn hình mất focus, hook tự ngắt kết nối socket; ứng dụng không duy trì kết nối nền và không nhận push qua FCM/APNs khi app đã đóng).*
+#### Tích hợp thực tế trên Web Portal (`web/`):
+- **Trang Quản lý Thông báo BQL (`web/src/pages/AnnouncementsPage.tsx`):** Sử dụng REST API (`GET /api/notifications`, `POST /api/notifications`).
+- **Trang Bảng tin Cư dân (`web/src/pages/resident-portal/ResidentNotificationsPage.tsx` + `web/src/utils/useResidentNotificationSocket.ts`):** Kết nối Socket.IO khi tab trình duyệt đang hiển thị (`visibilityState === 'visible'`), tự làm mới trang 1 khi nhận `notification:new` và giới hạn số lần reconnect khi server chủ động ngắt (`MAX_SERVER_DISCONNECT_RETRIES = 3`, cửa sổ ổn định `30000 ms`).
 
 ---
 
@@ -240,7 +208,7 @@ Khi Admin hoặc BQL tạo thông báo thành công qua REST API, sự kiện `n
 ```javascript
 socket.on('notification:new', (notification) => {
   console.log('🔔 Nhận thông báo mới:', notification.title);
-  // Hiển thị Toast thông báo hoặc popup trên Web/Mobile
+  // Hiển thị thông báo hoặc tự động đồng bộ danh sách trên Web Portal
 });
 ```
 

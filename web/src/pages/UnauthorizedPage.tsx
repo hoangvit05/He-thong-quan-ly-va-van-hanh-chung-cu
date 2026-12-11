@@ -43,23 +43,17 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRole
           Từ Chối Truy Cập (Forbidden)
         </h2>
 
-        {userRole === 'RESIDENT' ? (
-          <p className="text-sm text-gray-600">
-            Tài khoản của bạn có vai trò <b>Cư dân (RESIDENT)</b>. Cổng thông tin Web chỉ dành cho Quản trị viên, Ban quản lý và Thợ kỹ thuật. Vui lòng sử dụng <b>Ứng dụng di động</b> dành cho Cư dân.
-          </p>
-        ) : (
-          <p className="text-sm text-gray-600">
-            Vai trò hiện tại của bạn là <b>[{userRole}]</b>. Bạn không có quyền truy cập vào phân hệ này.
-            {requiredRoles && requiredRoles.length > 0 && (
-              <span className="block mt-1 text-xs text-gray-500">
-                Quyền hạn yêu cầu: <b>{requiredRoles.join(', ')}</b>
-              </span>
-            )}
-          </p>
-        )}
+        <p className="text-sm text-gray-600">
+          Vai trò hiện tại của bạn là <b>[{userRole}]</b>. Bạn không có quyền truy cập vào phân hệ này.
+          {requiredRoles && requiredRoles.length > 0 && (
+            <span className="block mt-1 text-xs text-gray-500">
+              Quyền hạn yêu cầu: <b>{requiredRoles.join(', ')}</b>
+            </span>
+          )}
+        </p>
 
         <div className="pt-2 flex justify-center gap-3">
-          {userRole !== 'RESIDENT' && (
+          {getRootRedirectPath(user?.role) !== '/login' && (
             <button
               type="button"
               onClick={handleGoHome}

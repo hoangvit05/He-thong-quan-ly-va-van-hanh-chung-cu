@@ -18,63 +18,24 @@ import {
   CardTitle,
   StatCard,
   Badge,
-  Modal,
   ConfirmDialog,
   Pagination,
   LoadingSpinner,
   EmptyState,
   AlertBanner,
 } from '../components/common';
+import {
+  ApiErrorShape,
+  PaginationMeta,
+  ResidentItem,
+  RoomFormData,
+  RoomItem,
+  RoomStatusType,
+} from './residents/types';
+import { RoomFormModal } from './residents/RoomFormModal';
+import { AssignRoomModal } from './residents/AssignRoomModal';
 
-// -------------------------------------------------------------------------
-// ĐỊNH NGHĨA KIỂU DỮ LIỆU CỤC BỘ (STRICT TYPESCRIPT)
-// -------------------------------------------------------------------------
-
-export type RoomStatusType = 'VACANT' | 'OCCUPIED' | 'MAINTENANCE';
-
-export interface RoomItem {
-  id: number;
-  roomNumber: string;
-  floor: number;
-  area: number;
-  status: RoomStatusType;
-  residentCount?: number;
-  createdAt?: string;
-  updatedAt?: string;
-}
-
-export interface ResidentItem {
-  id: number;
-  username: string;
-  fullName: string;
-  phone?: string | null;
-  email?: string | null;
-  role: string;
-  roomId?: number | null;
-  isApproved: boolean;
-  createdAt: string;
-  room?: {
-    id: number;
-    roomNumber: string;
-    floor: number;
-    area: number;
-    status?: string;
-  } | null;
-}
-
-interface PaginationMeta {
-  page: number;
-  limit: number;
-  total: number;
-  totalPages: number;
-}
-
-interface ApiErrorShape {
-  status?: number;
-  message?: string;
-  data?: unknown;
-  raw?: unknown;
-}
+export * from './residents/types';
 
 // -------------------------------------------------------------------------
 // COMPONENT CHÍNH: ResidentsPage
@@ -147,7 +108,7 @@ export const ResidentsPage: React.FC = () => {
   // Modal tạo / sửa căn hộ
   const [isRoomModalOpen, setIsRoomModalOpen] = useState<boolean>(false);
   const [editingRoom, setEditingRoom] = useState<RoomItem | null>(null);
-  const [roomFormData, setRoomFormData] = useState({
+  const [roomFormData, setRoomFormData] = useState<RoomFormData>({
     roomNumber: '',
     floor: '',
     area: '',
@@ -1151,173 +1112,32 @@ export const ResidentsPage: React.FC = () => {
         </div>
       )}
 
-      {/* 6. MODAL TẠO / SỬA CĂN HỘ */}
-      <Modal
+      <RoomFormModal
         isOpen={isRoomModalOpen}
-        onClose={() => !roomFormSubmitting && setIsRoomModalOpen(false)}
-        title={editingRoom ? `Cập Nhật Căn Hộ: ${editingRoom.roomNumber}` : 'Tạo Căn Hộ Mới'}
-        description="Điền đầy đủ các thông số kỹ thuật của căn hộ vào hệ thống tòa nhà."
-        maxWidth="md"
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              onClick={() => setIsRoomModalOpen(false)}
-              disabled={roomFormSubmitting}
-            >
-              Hủy bỏ
-            </Button>
-            <Button
-              variant="primary"
-              onClick={handleSubmitRoomForm}
-              isLoading={roomFormSubmitting}
-            >
-              {editingRoom ? 'Lưu cập nhật' : 'Tạo mới'}
-            </Button>
-          </>
-        }
-      >
-        <form onSubmit={handleSubmitRoomForm} className="space-y-4">
-          {roomFormError && <AlertBanner type="error" message={roomFormError} />}
-          {roomFormSuccess && <AlertBanner type="success" message={roomFormSuccess} />}
+        editingRoom={editingRoom}
+        formData={roomFormData}
+        setFormData={setRoomFormData}
+        submitting={roomFormSubmitting}
+        error={roomFormError}
+        success={roomFormSuccess}
+        onClose={() => setIsRoomModalOpen(false)}
+        onSubmit={handleSubmitRoomForm}
+      />
 
-          <div>
-            <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
-              Số căn hộ <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={roomFormData.roomNumber}
-              onChange={(e) => setRoomFormData({ ...roomFormData, roomNumber: e.target.value })}
-              placeholder="Ví dụ: 101, A-202, B-1205"
-              className="w-full px-3 py-2.5 h-11 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
-                Tầng số <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="number"
-                min="1"
-                required
-                value={roomFormData.floor}
-                onChange={(e) => setRoomFormData({ ...roomFormData, floor: e.target.value })}
-                className="w-full px-3 py-2.5 h-11 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
-                Diện tích (m²) <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="number"
-                step="0.1"
-                min="1"
-                required
-                value={roomFormData.area}
-                onChange={(e) => setRoomFormData({ ...roomFormData, area: e.target.value })}
-                className="w-full px-3 py-2.5 h-11 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
-              Trạng thái căn hộ
-            </label>
-            <select
-              value={roomFormData.status}
-              onChange={(e) =>
-                setRoomFormData({ ...roomFormData, status: e.target.value as RoomStatusType })
-              }
-              className="w-full px-3 py-2.5 h-11 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
-            >
-              <option value="VACANT">Phòng trống (VACANT)</option>
-              {editingRoom && <option value="OCCUPIED">Đang có người ở (OCCUPIED)</option>}
-              <option value="MAINTENANCE">Đang bảo trì (MAINTENANCE)</option>
-            </select>
-          </div>
-        </form>
-      </Modal>
-
-      {/* 7. MODAL GÁN / ĐỔI CĂN HỘ CHO CƯ DÂN */}
-      <Modal
+      <AssignRoomModal
         isOpen={isAssignModalOpen}
-        onClose={() => !assignSubmitting && setIsAssignModalOpen(false)}
-        title="Gán Căn Hộ Cho Cư Dân"
-        description={
-          assigningResident
-            ? `Cư dân: ${assigningResident.fullName} (${assigningResident.username})`
-            : ''
-        }
-        maxWidth="md"
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              onClick={() => setIsAssignModalOpen(false)}
-              disabled={assignSubmitting}
-            >
-              Đóng
-            </Button>
-            <Button
-              variant="primary"
-              onClick={handleSubmitAssignRoom}
-              isLoading={assignSubmitting}
-            >
-              Xác nhận gán phòng
-            </Button>
-          </>
-        }
-      >
-        <form onSubmit={handleSubmitAssignRoom} className="space-y-4">
-          {assignError && <AlertBanner type="error" message={assignError} />}
-          {assignRoomsWarning && <AlertBanner type="warning" message={assignRoomsWarning} />}
-          {assignSuccess && <AlertBanner type="success" message={assignSuccess} />}
-
-          <div>
-            <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
-              Chọn Căn Hộ Đích <span className="text-rose-500">*</span>
-            </label>
-            {assignLoadingRooms ? (
-              <LoadingSpinner text="Đang nạp danh sách phòng..." />
-            ) : (
-              <select
-                required
-                value={selectedAssignRoomId}
-                onChange={(e) => setSelectedAssignRoomId(e.target.value)}
-                className="w-full px-3 py-2.5 h-11 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
-              >
-                <option value="">-- Chọn căn hộ --</option>
-                {assignRoomsList.map((r) => {
-                  const isMaintenance = r.status === 'MAINTENANCE';
-                  const label = `Căn ${r.roomNumber} (Tầng ${r.floor}, ${r.area} m²) - ${
-                    r.status === 'OCCUPIED'
-                      ? 'Đang có người ở'
-                      : isMaintenance
-                      ? 'Đang bảo trì (Không gán)'
-                      : 'Trống'
-                  }`;
-
-                  return (
-                    <option key={r.id} value={String(r.id)} disabled={isMaintenance}>
-                      {label}
-                    </option>
-                  );
-                })}
-              </select>
-            )}
-            <p className="mt-1 text-xs text-slate-500">
-              * Lưu ý: Không thể gán cư dân vào các phòng đang trong trạng thái bảo trì (MAINTENANCE).
-            </p>
-          </div>
-        </form>
-      </Modal>
+        resident={assigningResident}
+        roomsList={assignRoomsList}
+        loadingRooms={assignLoadingRooms}
+        selectedRoomId={selectedAssignRoomId}
+        onChangeRoomId={setSelectedAssignRoomId}
+        submitting={assignSubmitting}
+        error={assignError}
+        roomsWarning={assignRoomsWarning}
+        success={assignSuccess}
+        onClose={() => setIsAssignModalOpen(false)}
+        onSubmit={handleSubmitAssignRoom}
+      />
 
       {/* 8. MODAL XÁC NHẬN PHÊ DUYỆT CƯ DÂN */}
       {approvingResident && (

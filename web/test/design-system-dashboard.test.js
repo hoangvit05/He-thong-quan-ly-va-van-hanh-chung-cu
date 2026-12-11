@@ -103,8 +103,8 @@ describe('2. DASHBOARD BQL CALCULATIONS & STATE MANAGEMENT', () => {
 });
 
 describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
-  it('MN-01: MENU_ITEMS có đúng 8 danh mục chức năng phân quyền', () => {
-    assert.strictEqual(MENU_ITEMS.length, 8);
+  it('MN-01: MENU_ITEMS có đúng 13 danh mục chức năng phân quyền (8 nhân sự + 5 cư dân)', () => {
+    assert.strictEqual(MENU_ITEMS.length, 13);
   });
 
   it('MN-02: Route /dashboard được cấp quyền cho cả BQL và ADMIN', () => {
@@ -115,20 +115,25 @@ describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
     assert.strictEqual(dashItem.roles.includes('RESIDENT'), false);
   });
 
-  it('MN-03: getRootRedirectPath tự động chuyển hướng BQL vào Dashboard', () => {
+  it('MN-03: getRootRedirectPath tự động chuyển hướng đúng theo từng vai trò kể cả RESIDENT', () => {
     assert.strictEqual(getRootRedirectPath('BQL'), '/dashboard');
     assert.strictEqual(getRootRedirectPath('ADMIN'), '/admin/accounts');
     assert.strictEqual(getRootRedirectPath('TECHNICIAN'), '/technician/tasks');
-    assert.strictEqual(getRootRedirectPath('RESIDENT'), '/login');
+    assert.strictEqual(getRootRedirectPath('RESIDENT'), '/resident/profile');
   });
 
-  it('MN-04: Cư dân (RESIDENT) không xuất hiện trong bất kỳ mục menu nào trên Web', () => {
+  it('MN-04: Tách biệt tuyệt đối menu Quản lý/Kỹ thuật với menu Cư dân (RESIDENT)', () => {
+    const residentPaths = ['/resident/profile', '/resident/tickets', '/resident/invoices', '/resident/feedback', '/resident/notifications'];
     MENU_ITEMS.forEach((item) => {
-      assert.strictEqual(
-        item.roles.includes('RESIDENT'),
-        false,
-        `Mục [${item.title}] vi phạm cấp quyền cho RESIDENT trên Web`
-      );
+      if (residentPaths.includes(item.path)) {
+        assert.deepStrictEqual(item.roles, ['RESIDENT'], `Mục cư dân [${item.title}] chỉ dành cho RESIDENT`);
+      } else {
+        assert.strictEqual(
+          item.roles.includes('RESIDENT'),
+          false,
+          `Mục vận hành [${item.title}] không được cấp quyền cho RESIDENT`
+        );
+      }
     });
   });
 });

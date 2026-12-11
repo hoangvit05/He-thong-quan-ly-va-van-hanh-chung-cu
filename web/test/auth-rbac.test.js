@@ -103,17 +103,32 @@ describe('1. Production Authentication Contract & Session Utilities', () => {
     assert.strictEqual(isAuthenticated(), true);
   });
 
-  it('TC04: Login RESIDENT trên Web Portal - bị từ chối tuyệt đối, không tạo session', () => {
-    const success = setAuthSession('jwt-resident-token', {
+  it('TC04: Login RESIDENT đã phê duyệt trên Web Portal - thành công, lưu đúng session; RESIDENT chưa duyệt bị từ chối', () => {
+    const ok = setAuthSession('jwt-resident-token', {
       id: 4,
       role: 'RESIDENT',
-      username: 'resident_404',
+      username: 'resident_101',
       fullName: 'Cư Dân Chung Cư',
+      isApproved: true,
+      isActive: true,
     });
-    assert.strictEqual(success, false, 'Tài khoản RESIDENT không được phép tạo session trên Web Management');
-    assert.strictEqual(getStoredToken(), null, 'Token không được lưu vào storage');
-    assert.strictEqual(getStoredUser(), null, 'User không được lưu vào storage');
-    assert.strictEqual(isAuthenticated(), false, 'isAuthenticated() phải trả về false');
+    assert.strictEqual(ok, true, 'Tài khoản RESIDENT đã phê duyệt được phép tạo session trên Web');
+    assert.strictEqual(getStoredToken(), 'jwt-resident-token');
+    assert.strictEqual(getStoredUser()?.role, 'RESIDENT');
+    assert.strictEqual(isAuthenticated(), true);
+
+    mockStorage.clear();
+    const pendingRejected = setAuthSession('jwt-resident-pending', {
+      id: 5,
+      role: 'RESIDENT',
+      username: 'resident_pending',
+      fullName: 'Cư Dân Chờ Duyệt',
+      isApproved: false,
+      isActive: true,
+    });
+    assert.strictEqual(pendingRejected, false, 'RESIDENT chưa phê duyệt không được tạo session');
+    assert.strictEqual(getStoredToken(), null);
+    assert.strictEqual(isAuthenticated(), false);
   });
 
   it('TC05: Token undefined / null / chuỗi rỗng / khoảng trắng - không tạo session', () => {
@@ -248,36 +263,46 @@ describe('2. Role-Based Access Control (RBAC) & Route Guards', () => {
     assert.strictEqual(decision.reason, 'UNAUTHENTICATED');
   });
 
-  it('TC18: RESIDENT cố tình vượt rào truy cập - 403 Forbidden', () => {
-    // Ngay cả khi có token trong storage
-    mockStorage.setItem('token', 'fake-resident-token');
-    const decision = evaluateRouteAccess({ id: 99, role: 'RESIDENT' }, ['ADMIN', 'BQL']);
-    assert.strictEqual(decision.status, 403);
-    assert.strictEqual(decision.allowed, false);
-    assert.strictEqual(decision.reason, 'RESIDENT_OR_INVALID_ROLE');
+  it('TC18: RESIDENT truy cập đúng tuyến Cư dân được 200, truy cập route nhân sự bị 403 Forbidden; BQL truy cập route Cư dân bị 403', () => {
+    mockStorage.setItem('token', 'valid-resident-token');
+    const staffDenied = evaluateRouteAccess({ id: 99, role: 'RESIDENT', isApproved: true }, ['ADMIN', 'BQL']);
+    assert.strictEqual(staffDenied.status, 403);
+    assert.strictEqual(staffDenied.allowed, false);
+    assert.strictEqual(staffDenied.reason, 'ROLE_UNAUTHORIZED');
+
+    const residentAllowed = evaluateRouteAccess({ id: 99, role: 'RESIDENT', isApproved: true }, ['RESIDENT']);
+    assert.strictEqual(residentAllowed.status, 200);
+    assert.strictEqual(residentAllowed.allowed, true);
+
+    const bqlDeniedResident = evaluateRouteAccess({ id: 2, role: 'BQL' }, ['RESIDENT']);
+    assert.strictEqual(bqlDeniedResident.status, 403);
+    assert.strictEqual(bqlDeniedResident.allowed, false);
+    assert.strictEqual(bqlDeniedResident.reason, 'ROLE_UNAUTHORIZED');
   });
 
   it('TC19: getRootRedirectPath điều hướng chuẩn xác theo từng vai trò', () => {
     assert.strictEqual(getRootRedirectPath('ADMIN'), '/admin/accounts');
     assert.strictEqual(getRootRedirectPath('BQL'), '/dashboard');
     assert.strictEqual(getRootRedirectPath('TECHNICIAN'), '/technician/tasks');
-    assert.strictEqual(getRootRedirectPath('RESIDENT'), '/login');
+    assert.strictEqual(getRootRedirectPath('RESIDENT'), '/resident/profile');
     assert.strictEqual(getRootRedirectPath(undefined), '/login');
   });
 
-  it('TC20: Kiểm tra MENU_ITEMS production - Không chứa role MANAGER và không chứa RESIDENT', () => {
-    assert.strictEqual(MENU_ITEMS.length, 8);
+  it('TC20: Kiểm tra MENU_ITEMS production - Có 8 mục nhân sự và 5 mục cư dân, tách biệt vai trò chặt chẽ', () => {
+    assert.strictEqual(MENU_ITEMS.length, 13);
+    const staffItems = MENU_ITEMS.filter((item) => !item.roles.includes('RESIDENT'));
+    const residentItems = MENU_ITEMS.filter((item) => item.roles.includes('RESIDENT'));
+    assert.strictEqual(staffItems.length, 8);
+    assert.strictEqual(residentItems.length, 5);
     MENU_ITEMS.forEach((item) => {
       assert.strictEqual(
         item.roles.includes('MANAGER'),
         false,
         `Menu ${item.title} không được chứa role không tồn tại MANAGER`
       );
-      assert.strictEqual(
-        item.roles.includes('RESIDENT'),
-        false,
-        `Menu ${item.title} không được cấp quyền cho RESIDENT trên Web`
-      );
+      if (item.roles.includes('RESIDENT')) {
+        assert.deepStrictEqual(item.roles, ['RESIDENT'], `Menu cư dân ${item.title} chỉ dành cho RESIDENT`);
+      }
       assert(item.roles.every((r) => WEB_PORTAL_ROLES.includes(r)));
     });
   });
@@ -480,12 +505,12 @@ describe('4. Direct Production Source Assertions & Integrity Checks', () => {
     assert(clientSource.includes('interceptors.response.use'), 'axiosClient phải đăng ký response interceptor');
   });
 
-  it('TC34: Kiểm tra LoginPage.tsx chặn vai trò RESIDENT và sử dụng getRootRedirectPath', () => {
+  it('TC34: Kiểm tra LoginPage.tsx kiểm tra isApproved cho RESIDENT và sử dụng getRootRedirectPath', () => {
     const loginPath = path.join(__dirname, '../src/pages/LoginPage.tsx');
     assert.strictEqual(fs.existsSync(loginPath), true, 'LoginPage.tsx phải tồn tại');
     const loginSource = fs.readFileSync(loginPath, 'utf8');
 
-    assert(loginSource.includes("user.role === 'RESIDENT'"), 'LoginPage phải có check chặn RESIDENT');
+    assert(loginSource.includes("user.role === 'RESIDENT' && user.isApproved === false"), 'LoginPage phải chặn RESIDENT chưa phê duyệt');
     assert(loginSource.includes('getRootRedirectPath(user.role)'), 'LoginPage phải gọi getRootRedirectPath');
     assert(loginSource.includes('setAuthSession(token, user)'), 'LoginPage phải gọi setAuthSession');
   });

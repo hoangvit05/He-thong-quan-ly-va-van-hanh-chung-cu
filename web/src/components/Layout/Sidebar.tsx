@@ -41,7 +41,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen = false, onCloseM
             <div>
               <div className="text-base font-black text-white tracking-wider">BQL CHUNG CƯ</div>
               <div className="text-[11px] font-semibold text-indigo-400 uppercase tracking-widest">
-                Cổng vận hành
+                {userRole === 'RESIDENT' ? 'Cổng cư dân' : 'Cổng vận hành'}
               </div>
             </div>
           </div>

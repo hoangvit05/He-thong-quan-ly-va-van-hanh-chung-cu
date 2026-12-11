@@ -112,12 +112,15 @@ export const LoginPage: React.FC = () => {
         return;
       }
 
-      // 9. Cư dân không được chuyển vào trang quản trị BQL
-      if (user.role === 'RESIDENT') {
+      // Chặn cư dân chưa được Ban quản lý phê duyệt hoặc tài khoản bị vô hiệu hóa
+      if (user.isActive === false) {
         clearAuthSession();
-        setErrorMsg(
-          'Tài khoản Cư dân (RESIDENT) không có quyền truy cập Cổng quản trị Web. Vui lòng đăng nhập trên Ứng dụng di động dành cho Cư dân.'
-        );
+        setErrorMsg('Tài khoản của bạn đã bị vô hiệu hóa. Vui lòng liên hệ Quản trị viên.');
+        return;
+      }
+      if (user.role === 'RESIDENT' && user.isApproved === false) {
+        clearAuthSession();
+        setErrorMsg('Tài khoản cư dân đang chờ Ban quản lý phê duyệt.');
         return;
       }
 
@@ -161,9 +164,12 @@ export const LoginPage: React.FC = () => {
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
       <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 border">
-        <h1 className="text-2xl font-bold text-center text-slate-800 mb-6">
-          Đăng Nhập Cổng Quản Trị
+        <h1 className="text-2xl font-bold text-center text-slate-800 mb-2">
+          Đăng Nhập Hệ Thống Chung Cư
         </h1>
+        <p className="text-xs text-center text-slate-500 mb-6">
+          Dành cho Ban Quản Lý, Quản trị viên, Kỹ thuật viên và Cư dân
+        </p>
         {sessionNotice && !errorMsg && (
           <div role="status" className="mb-4 text-sm text-amber-800 bg-amber-50 p-3 rounded border border-amber-200">
             {sessionNotice}

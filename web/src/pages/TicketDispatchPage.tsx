@@ -23,89 +23,26 @@ import {
   CardTitle,
   StatCard,
   Badge,
-  Modal,
   Pagination,
   LoadingSpinner,
   EmptyState,
   AlertBanner,
-  SecureMediaViewer,
 } from '../components/common';
+import {
+  ApiErrorShape,
+  PaginationMeta,
+  RoomOption,
+  TechnicianUser,
+  TicketItem,
+  TicketStatusType,
+  isSafeMediaUrl,
+} from './ticket-dispatch/types';
+import {
+  AssignTechnicianModal,
+  DispatchDetailModal,
+} from './ticket-dispatch/TicketDispatchModals';
 
-// -------------------------------------------------------------------------
-// ĐỊNH NGHĨA KIỂU DỮ LIỆU CỤC BỘ (STRICT TYPESCRIPT)
-// -------------------------------------------------------------------------
-
-export type TicketStatusType = 'PENDING' | 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CLOSED';
-
-export interface TicketRoomRelation {
-  id: number;
-  roomNumber: string;
-  floor?: number;
-}
-
-export interface TicketResidentRelation {
-  id: number;
-  fullName: string;
-  phone?: string | null;
-  email?: string | null;
-}
-
-export interface TicketTechnicianRelation {
-  id: number;
-  fullName: string;
-  phone?: string | null;
-  username?: string;
-  role?: string;
-}
-
-export interface TicketItem {
-  id: number;
-  title?: string | null;
-  category: string;
-  description: string;
-  mediaUrl?: string | null;
-  completedMediaUrl?: string | null;
-  status: TicketStatusType;
-  roomId?: number | null;
-  residentId: number;
-  technicianId?: number | null;
-  isDuplicate: boolean;
-  createdAt: string;
-  updatedAt: string;
-  room?: TicketRoomRelation | null;
-  resident?: TicketResidentRelation | null;
-  technician?: TicketTechnicianRelation | null;
-}
-
-export interface TechnicianUser {
-  id: number;
-  username: string;
-  fullName: string;
-  phone?: string | null;
-  email?: string | null;
-  role: string;
-  isActive?: boolean;
-}
-
-export interface RoomOption {
-  id: number;
-  roomNumber: string;
-  floor: number;
-}
-
-interface PaginationMeta {
-  page: number;
-  limit: number;
-  total: number;
-  totalPages: number;
-}
-
-interface ApiErrorShape {
-  status?: number;
-  message?: string;
-  data?: unknown;
-  raw?: unknown;
-}
+export * from './ticket-dispatch/types';
 
 // -------------------------------------------------------------------------
 // COMPONENT CHÍNH: TicketDispatchPage
@@ -567,13 +504,6 @@ export const TicketDispatchPage: React.FC = () => {
     }
   };
 
-  // Kiểm tra liên kết ảnh an toàn
-  const isSafeMediaUrl = (url?: string | null): boolean => {
-    if (!url || typeof url !== 'string') return false;
-    const lower = url.trim().toLowerCase();
-    return lower.startsWith('http://') || lower.startsWith('https://');
-  };
-
   // Danh mục gợi ý hạng mục
   const categoryOptions = useMemo(
     () => ['Điện', 'Nước', 'Thang máy', 'PCCC', 'Điều hòa', 'Xây dựng / Cửa', 'Khác'],
@@ -1015,334 +945,33 @@ export const TicketDispatchPage: React.FC = () => {
         )}
       </Card>
 
-      {/* =================================================================== */}
-      {/* MODAL 1: PHÂN CÔNG THỢ KỸ THUẬT (TECHNICIAN ASSIGNMENT)             */}
-      {/* =================================================================== */}
-      {isAssignModalOpen && selectedTicket && (
-        <Modal
-          isOpen={isAssignModalOpen}
-          onClose={() => {
-            if (!assignSubmitting) {
-              setIsAssignModalOpen(false);
-              setSelectedTicket(null);
-            }
-          }}
-          title={`Phân Công Thợ - Phiếu #${selectedTicket.id}`}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {assignSuccess && <AlertBanner type="success" message={assignSuccess} />}
-            {assignError && <AlertBanner type="error" message={assignError} />}
+      <AssignTechnicianModal
+        isOpen={isAssignModalOpen}
+        ticket={selectedTicket}
+        technicians={technicians}
+        loadingTechnicians={loadingTechnicians}
+        selectedTechnicianId={selectedTechnicianId}
+        onChangeTechnicianId={setSelectedTechnicianId}
+        submitting={assignSubmitting}
+        success={assignSuccess}
+        error={assignError}
+        onClose={() => {
+          setIsAssignModalOpen(false);
+          setSelectedTicket(null);
+        }}
+        onConfirm={handleConfirmAssign}
+      />
 
-            {/* TÓM TẮT THÔNG TIN PHIẾU */}
-            <div
-              style={{
-                padding: '0.75rem',
-                borderRadius: '0.5rem',
-                backgroundColor: 'var(--bg-muted, #f8fafc)',
-                border: '1px solid var(--border-color)',
-                fontSize: '0.875rem',
-              }}
-            >
-              <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
-                Hạng mục: {selectedTicket.category}
-              </div>
-              <div style={{ color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
-                Căn hộ:{' '}
-                {selectedTicket.room?.roomNumber
-                  ? `Phòng ${selectedTicket.room.roomNumber}`
-                  : 'Khu vực chung'}
-              </div>
-              <div style={{ color: 'var(--text-secondary)' }}>
-                Nội dung: {selectedTicket.description}
-              </div>
-              {selectedTicket.isDuplicate && (
-                <div style={{ marginTop: '0.5rem' }}>
-                  <Badge variant="warning">
-                    ⚠️ Phiếu được hệ thống ghi nhận trùng lặp trong 24h
-                  </Badge>
-                </div>
-              )}
-            </div>
-
-            {/* DROPDOWN CHỌN THỢ KỸ THUẬT */}
-            <div>
-              <label
-                style={{
-                  display: 'block',
-                  fontSize: '0.875rem',
-                  fontWeight: 600,
-                  color: 'var(--text-primary)',
-                  marginBottom: '0.375rem',
-                }}
-              >
-                Chọn Thợ kỹ thuật tiếp nhận xử lý <span style={{ color: '#ef4444' }}>*</span>
-              </label>
-
-              {loadingTechnicians ? (
-                <div style={{ padding: '0.75rem 0', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <LoadingSpinner size="sm" />
-                  <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-                    Đang nạp danh sách thợ...
-                  </span>
-                </div>
-              ) : (
-                <select
-                  value={selectedTechnicianId}
-                  onChange={(e) => setSelectedTechnicianId(e.target.value)}
-                  disabled={assignSubmitting}
-                  style={{
-                    width: '100%',
-                    padding: '0.625rem 0.75rem',
-                    fontSize: '0.875rem',
-                    borderRadius: '0.375rem',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-surface)',
-                    color: 'var(--text-primary)',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  <option value="">-- Vui lòng chọn thợ kỹ thuật --</option>
-                  {technicians
-                    .filter((tech) => tech.isActive !== false)
-                    .map((tech) => (
-                      <option key={tech.id} value={String(tech.id)}>
-                        {tech.fullName} ({tech.username}) {tech.phone ? `- ${tech.phone}` : ''}
-                      </option>
-                    ))}
-                </select>
-              )}
-            </div>
-
-            {/* NÚT THAO TÁC MODAL */}
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '0.75rem',
-                paddingTop: '0.75rem',
-                borderTop: '1px solid var(--border-color)',
-              }}
-            >
-              <Button
-                variant="secondary"
-                disabled={assignSubmitting}
-                onClick={() => {
-                  setIsAssignModalOpen(false);
-                  setSelectedTicket(null);
-                }}
-              >
-                Hủy bỏ
-              </Button>
-              <Button
-                variant="primary"
-                isLoading={assignSubmitting}
-                onClick={handleConfirmAssign}
-              >
-                Xác nhận phân công
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
-
-      {/* =================================================================== */}
-      {/* MODAL 2: CHI TIẾT PHIẾU SỰ CỐ KỸ THUẬT (TICKET DETAILS VIEW)       */}
-      {/* =================================================================== */}
-      {isDetailModalOpen && detailTicket && (
-        <Modal
-          isOpen={isDetailModalOpen}
-          onClose={() => {
-            setIsDetailModalOpen(false);
-            setDetailTicket(null);
-          }}
-          title={`Chi Tiết Sự Cố #${detailTicket.id} - ${detailTicket.category}`}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: '75vh', overflowY: 'auto' }}>
-            {/* THÔNG TIN CHUNG */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', fontSize: '0.875rem' }}>
-              <div>
-                <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem' }}>
-                  Trạng thái hiện tại:
-                </span>
-                <div style={{ marginTop: '0.25rem' }}>{renderStatusBadge(detailTicket.status)}</div>
-              </div>
-              <div>
-                <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem' }}>
-                  Thời gian gửi:
-                </span>
-                <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                  {new Date(detailTicket.createdAt).toLocaleString('vi-VN')}
-                </span>
-              </div>
-              <div>
-                <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem' }}>
-                  Căn hộ:
-                </span>
-                <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                  {detailTicket.room?.roomNumber
-                    ? `Phòng ${detailTicket.room.roomNumber} (Tầng ${detailTicket.room.floor || 'N/A'})`
-                    : 'Khu vực chung'}
-                </span>
-              </div>
-              <div>
-                <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem' }}>
-                  Người báo hỏng:
-                </span>
-                <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                  {detailTicket.resident?.fullName || `Cư dân #${detailTicket.residentId}`}
-                </span>
-                {detailTicket.resident?.phone && (
-                  <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                    SĐT: {detailTicket.resident.phone}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* CẢNH BÁO TRÙNG LẶP NẾU CÓ */}
-            {detailTicket.isDuplicate && (
-              <AlertBanner
-                type="warning"
-                message="Hệ thống đã nhận diện được sự cố tương tự cùng căn hộ và hạng mục đã được báo trong vòng 24h qua."
-              />
-            )}
-
-            {/* MÔ TẢ CHI TIẾT */}
-            <div>
-              <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem', marginBottom: '0.25rem' }}>
-                Tiêu đề & Nội dung mô tả sự cố:
-              </span>
-              {detailTicket.title && (
-                <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
-                  {detailTicket.title}
-                </div>
-              )}
-              <div
-                style={{
-                  padding: '0.75rem',
-                  borderRadius: '0.375rem',
-                  backgroundColor: 'var(--bg-muted, #f8fafc)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.875rem',
-                  whiteSpace: 'pre-wrap',
-                }}
-              >
-                {detailTicket.description}
-              </div>
-            </div>
-
-            {/* THỢ PHỤ TRÁCH HIỆN TẠI */}
-            <div>
-              <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem', marginBottom: '0.25rem' }}>
-                Thợ kỹ thuật tiếp nhận:
-              </span>
-              {detailTicket.technician ? (
-                <div
-                  style={{
-                    padding: '0.625rem 0.75rem',
-                    borderRadius: '0.375rem',
-                    backgroundColor: 'rgba(59, 130, 246, 0.08)',
-                    border: '1px solid rgba(59, 130, 246, 0.25)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                      🛠️ {detailTicket.technician.fullName}
-                    </div>
-                    {detailTicket.technician.phone && (
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                        SĐT: {detailTicket.technician.phone}
-                      </div>
-                    )}
-                  </div>
-                  {detailTicket.status !== 'COMPLETED' && detailTicket.status !== 'CLOSED' && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => {
-                        setIsDetailModalOpen(false);
-                        handleOpenAssignModal(detailTicket);
-                      }}
-                    >
-                      Đổi thợ
-                    </Button>
-                  )}
-                </div>
-              ) : (
-                <div
-                  style={{
-                    padding: '0.625rem 0.75rem',
-                    borderRadius: '0.375rem',
-                    backgroundColor: 'var(--bg-muted, #f8fafc)',
-                    border: '1px dashed var(--border-color)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}
-                >
-                  <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-                    Chưa phân công thợ kỹ thuật.
-                  </span>
-                  {detailTicket.status !== 'COMPLETED' && detailTicket.status !== 'CLOSED' && (
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => {
-                        setIsDetailModalOpen(false);
-                        handleOpenAssignModal(detailTicket);
-                      }}
-                    >
-                      Phân công ngay
-                    </Button>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* HÌNH ẢNH / VIDEO HIỆN TRƯỜNG & NGHIỆM THU (SIGNED ACCESS URL) */}
-            {isSafeMediaUrl(detailTicket.mediaUrl) && (
-              <div>
-                <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem', marginBottom: '0.375rem' }}>
-                  Tệp hiện trường sự cố do cư dân gửi:
-                </span>
-                <SecureMediaViewer
-                  mediaUrl={detailTicket.mediaUrl!}
-                  alt={`Hiện trường sự cố #${detailTicket.id}`}
-                />
-              </div>
-            )}
-
-            {isSafeMediaUrl(detailTicket.completedMediaUrl) && (
-              <div>
-                <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem', marginBottom: '0.375rem' }}>
-                  Tệp nghiệm thu sau sửa chữa:
-                </span>
-                <SecureMediaViewer
-                  mediaUrl={detailTicket.completedMediaUrl!}
-                  alt={`Nghiệm thu sự cố #${detailTicket.id}`}
-                />
-              </div>
-            )}
-
-            {/* NÚT ĐÓNG */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '0.5rem' }}>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setIsDetailModalOpen(false);
-                  setDetailTicket(null);
-                }}
-              >
-                Đóng
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
+      <DispatchDetailModal
+        isOpen={isDetailModalOpen}
+        ticket={detailTicket}
+        renderStatusBadge={renderStatusBadge}
+        onClose={() => {
+          setIsDetailModalOpen(false);
+          setDetailTicket(null);
+        }}
+        onAssign={handleOpenAssignModal}
+      />
     </div>
   );
 };

@@ -118,7 +118,7 @@ jobs:
             echo "::error::Private key material found in tracked source!"
             exit 1
           fi
-          if git grep -nE 'CLOUDINARY_API_SECRET|upload_preset' -- 'web/src/**' 'mobile/src/**' 'mobile/App.tsx'; then
+          if git grep -nE 'CLOUDINARY_API_SECRET|upload_preset' -- 'web/src/**'; then
             echo "::error::Sensitive Cloudinary config or unsigned upload_preset found in frontend source!"
             exit 1
           fi

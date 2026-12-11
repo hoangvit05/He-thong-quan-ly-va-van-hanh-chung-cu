@@ -1,6 +1,5 @@
 // Phụ trách: Hiếu
-// Chức năng: Luồng Báo hỏng, thuật toán lọc trùng 24h, phân quyền RBAC, kiểm soát chuyển trạng thái, gán thợ, kê khai vật tư, nghiệm thu đánh giá
-// Đã qua kiểm tra và gia cố bảo mật (Security Hardening): Chống giả mạo danh tính, chống rò rỉ dữ liệu chéo phòng, kiểm soát giao dịch ACID
+// Chức năng: Luồng Báo hỏng (/api/tickets), lọc trùng 24h, phân công thợ, đánh giá; re-export technicianTicketsRouter
 import { Router, Request, Response } from 'express';
 import { TicketStatus, Role } from '@prisma/client';
 import prisma from '../../database/prisma';
@@ -16,15 +15,20 @@ import {
   isValidMediaUrl,
   parsePaginationParams,
   parsePositiveInt,
-  sanitizeMaterials,
 } from '../../common/utils/validation';
 import {
   isValidTicketStatus,
-  canTransitionTicketStatus,
   validateTicketInput,
   validateRatingInput,
 } from './tickets.validator';
 import { verifyTicketMediaOwnership } from '../media/media.service';
+import {
+  listTicketsHandler,
+  getTicketDetailHandler,
+  updateTicketStatusHandler,
+  addTicketMaterialsHandler,
+} from './tickets.handlers';
+export { technicianTicketsRouter } from './technician-tickets.routes';
 
 const router = Router();
 
@@ -47,117 +51,6 @@ function cleanOldSubmissions(): void {
 // BẮT BUỘC: Toàn bộ các API phân hệ sự cố kỹ thuật đều phải qua xác thực danh tính
 router.use(extractUser);
 router.use(requireAuth);
-
-// =========================================================================
-// 1. LẤY DANH SÁCH PHIẾU BÁO HỎNG (Có phân trang, bộ lọc và phân quyền xem)
-// GET /api/tickets hoặc GET /api/technician/tickets
-// =========================================================================
-async function listTicketsHandler(req: Request, res: Response) {
-  try {
-    const {
-      status,
-      category,
-      roomId,
-      residentId,
-      technicianId,
-      isDuplicate,
-      search,
-      page = '1',
-      limit = '20',
-    } = req.query;
-
-    const pag = parsePaginationParams(page, limit);
-    if (!pag.isValid) {
-      return res.status(400).json({ success: false, data: null, message: pag.error });
-    }
-    const { page: pageNum, limit: limitNum, skip } = pag;
-
-    const where: any = {};
-    const currentUser = req.user!; // Đã được bảo vệ bởi requireAuth
-    const isTechnicianRoute = req.baseUrl.includes('technician');
-
-    // 1. Phân quyền xem dữ liệu nghiêm ngặt theo vai trò (Record-Level Access Control)
-    if (currentUser.role === Role.RESIDENT) {
-      // Chặn cư dân truy cập trái phép route alias của Thợ kỹ thuật
-      if (isTechnicianRoute) {
-        return res.status(403).json({
-          success: false,
-          data: null,
-          message: 'Cư dân không có quyền truy cập danh sách công việc của Thợ kỹ thuật.',
-        });
-      }
-      // Cư dân TUYỆT ĐỐI CHỈ xem phiếu do chính mình tạo (ngăn chặn rò rỉ dữ liệu sự cố phòng khác, bất kể query params)
-      where.residentId = currentUser.id;
-    } else if (currentUser.role === Role.TECHNICIAN) {
-      // Thợ kỹ thuật chỉ xem các phiếu được phân công cho chính mình (không thể tự nâng quyền qua query technicianId)
-      where.technicianId = currentUser.id;
-    } else if (currentUser.role === Role.ADMIN || currentUser.role === Role.BQL) {
-      // BQL & Admin có quyền lọc theo cư dân hoặc thợ cụ thể (kể cả trên /api/tickets và route alias /api/technician/tickets)
-      const parsedResidentId = parsePositiveInt(residentId);
-      if (parsedResidentId) {
-        where.residentId = parsedResidentId;
-      }
-      const parsedTechnicianId = parsePositiveInt(technicianId);
-      if (parsedTechnicianId) {
-        where.technicianId = parsedTechnicianId;
-      }
-    }
-
-    // 2. Áp dụng các bộ lọc truy vấn an toàn
-    if (status && isValidTicketStatus(status)) {
-      where.status = status;
-    }
-    if (category) {
-      where.category = { contains: String(category).trim().slice(0, 50), mode: 'insensitive' };
-    }
-    const parsedRoomId = parsePositiveInt(roomId);
-    if (parsedRoomId) {
-      where.roomId = parsedRoomId;
-    }
-    if (isDuplicate !== undefined) {
-      where.isDuplicate = isDuplicate === 'true';
-    }
-    if (search && typeof search === 'string' && search.trim().length > 0) {
-      const trimmedSearch = search.trim().slice(0, 100);
-      where.OR = [
-        { title: { contains: trimmedSearch, mode: 'insensitive' } },
-        { description: { contains: trimmedSearch, mode: 'insensitive' } },
-      ];
-    }
-
-    const [total, tickets] = await Promise.all([
-      prisma.ticket.count({ where }),
-      prisma.ticket.findMany({
-        where,
-        include: {
-          room: true,
-          resident: { select: { id: true, fullName: true, phone: true, email: true } },
-          technician: { select: { id: true, fullName: true, phone: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-        skip,
-        take: limitNum,
-      }),
-    ]);
-
-    const totalPages = Math.ceil(total / limitNum);
-
-    res.json({
-      success: true,
-      data: tickets,
-      pagination: {
-        page: pageNum,
-        limit: limitNum,
-        total,
-        totalPages,
-      },
-      message: 'Lấy danh sách phiếu sự cố thành công',
-    });
-  } catch (error: any) {
-    console.error('[Tickets Controller Error - GET /]:', sanitizeForLog(String(error?.message || error)));
-    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lấy danh sách phiếu sự cố.' });
-  }
-}
 
 // =========================================================================
 // 2. CƯ DÂN XEM DANH SÁCH PHIẾU CỦA CHÍNH MÌNH
@@ -235,61 +128,6 @@ router.get('/my-tickets', async (req: Request, res: Response) => {
     res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi tra cứu phiếu sự cố cá nhân.' });
   }
 });
-
-// =========================================================================
-// 3. XEM CHI TIẾT VÀ TIẾN ĐỘ XỬ LÝ CỦA MỘT PHIẾU
-// GET /api/tickets/:id
-// =========================================================================
-async function getTicketDetailHandler(req: Request, res: Response) {
-  try {
-    const ticketId = parsePositiveInt(req.params.id);
-    if (!ticketId) {
-      return res.status(400).json({ success: false, data: null, message: 'ID phiếu không hợp lệ.' });
-    }
-
-    const ticket = await prisma.ticket.findUnique({
-      where: { id: ticketId },
-      include: {
-        room: true,
-        resident: { select: { id: true, fullName: true, phone: true, email: true } },
-        technician: { select: { id: true, fullName: true, phone: true } },
-      },
-    });
-
-    if (!ticket) {
-      return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy phiếu sự cố.' });
-    }
-
-    // KIỂM TRA PHÂN QUYỀN TRUY CẬP TỪNG BẢN GHI (Record-Level Access Control):
-    const currentUser = req.user!;
-    if (currentUser.role === Role.RESIDENT) {
-      // Cư dân chỉ được xem nếu chính mình tạo HOẶC thuộc cùng căn hộ của mình
-      const isOwner = ticket.residentId === currentUser.id;
-      const isRoomResident = !!(ticket.roomId && currentUser.roomId && ticket.roomId === currentUser.roomId);
-      if (!isOwner && !isRoomResident) {
-        return res.status(403).json({
-          success: false,
-          data: null,
-          message: 'Bạn không có quyền xem thông tin phiếu sự cố của căn hộ khác.',
-        });
-      }
-    } else if (currentUser.role === Role.TECHNICIAN) {
-      // Thợ kỹ thuật CHỈ có quyền xem chi tiết phiếu được phân công trực tiếp cho mình
-      if (ticket.technicianId !== currentUser.id) {
-        return res.status(403).json({
-          success: false,
-          data: null,
-          message: 'Thợ kỹ thuật chỉ có quyền xem chi tiết các phiếu sự cố được phân công trực tiếp cho mình.',
-        });
-      }
-    }
-
-    res.json({ success: true, data: ticket, message: 'Chi tiết phiếu sự cố và tiến độ xử lý' });
-  } catch (error: any) {
-    console.error('[Tickets Controller Error - GET /:id]:', sanitizeForLog(String(error?.message || error)));
-    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lấy chi tiết phiếu sự cố.' });
-  }
-}
 
 router.get('/', listTicketsHandler);
 router.get('/:id', getTicketDetailHandler);
@@ -682,222 +520,7 @@ router.put('/:id/assign', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
   }
 });
 
-// =========================================================================
-// 6. CẬP NHẬT TRẠNG THÁI TIẾN ĐỘ XỬ LÝ (Kiểm soát nghiêm ngặt Record-Level Access + State Machine)
-// PUT /api/tickets/:id/status hoặc PUT /api/technician/tickets/:id/status
-// =========================================================================
-async function updateTicketStatusHandler(req: Request, res: Response) {
-  try {
-    const ticketId = parsePositiveInt(req.params.id);
-    const { status, completedMediaUrl } = req.body;
-
-    if (!ticketId) {
-      return res.status(400).json({ success: false, data: null, message: 'ID phiếu không hợp lệ.' });
-    }
-
-    if (!status || !isValidTicketStatus(status)) {
-      return res.status(400).json({
-        success: false,
-        data: null,
-        message: `Trạng thái mới không hợp lệ. Danh sách hợp lệ: [${Object.values(TicketStatus).join(', ')}]`,
-      });
-    }
-
-    // Chặn ảnh Base64 nếu có gửi ảnh nghiệm thu
-    if (completedMediaUrl && !isValidMediaUrl(completedMediaUrl)) {
-      return res.status(400).json({
-        success: false,
-        data: null,
-        message: 'Ảnh nghiệm thu không hợp lệ hoặc chứa mã Base64! Vui lòng tải ảnh lên Cloud trước.',
-      });
-    }
-
-    const currentUser = req.user!;
-
-    const updated = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "Ticket" WHERE "id" = ${ticketId} FOR UPDATE`;
-
-      const ticket = await tx.ticket.findUnique({ where: { id: ticketId } });
-      if (!ticket) {
-        throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
-      }
-
-      const isAssignedTech = ticket.technicianId === currentUser.id;
-      const isCreator = ticket.residentId === currentUser.id;
-
-      // 1. KIỂM TRA PHÂN QUYỀN & STATE MACHINE TRƯỚC MỌI THAO TÁC KHÁC (P0 F-01)
-      const transitionCheck = canTransitionTicketStatus(
-        ticket.status,
-        status as TicketStatus,
-        currentUser.role,
-        isAssignedTech,
-        isCreator,
-        {
-          hasTechnician: ticket.technicianId !== null,
-          hasCompletedMediaUrl: Boolean(completedMediaUrl),
-        }
-      );
-
-      if (!transitionCheck.allowed) {
-        if (transitionCheck.errorType === 'FORBIDDEN') {
-          throw new Error(`FORBIDDEN: ${transitionCheck.reason || 'Bạn không có quyền thao tác trên phiếu sự cố này.'}`);
-        }
-        throw new Error(`INVALID_TRANSITION: ${transitionCheck.reason || 'Bước chuyển trạng thái không hợp lệ.'}`);
-      }
-
-      // 2. Xác minh quyền sở hữu ảnh nghiệm thu sau khi đã qua kiểm tra quyền bản ghi
-      let completedMediaAssetId: number | undefined;
-      if (completedMediaUrl) {
-        const mediaOwnership = await verifyTicketMediaOwnership({
-          mediaUrl: completedMediaUrl,
-          userId: currentUser.id,
-          purpose: 'materials',
-          ticketId,
-        });
-        if (!mediaOwnership.isValid) {
-          throw new Error(
-            `FORBIDDEN: ${mediaOwnership.error || 'Ảnh nghiệm thu không hợp lệ hoặc không thuộc quyền sở hữu của bạn.'}`
-          );
-        }
-        completedMediaAssetId = mediaOwnership.assetId;
-      }
-
-      const updateData: any = { status: status as TicketStatus };
-
-      // Thu hồi phân công về PENDING -> xóa sạch technicianId cũ để không còn quyền truy cập dư thừa
-      if (ticket.status === TicketStatus.ASSIGNED && status === TicketStatus.PENDING) {
-        updateData.technicianId = null;
-      }
-
-      if (completedMediaUrl) {
-        updateData.completedMediaUrl = completedMediaUrl;
-      }
-
-      const updatedTicket = await tx.ticket.update({
-        where: { id: ticketId },
-        data: updateData,
-        include: {
-          room: true,
-          resident: { select: { id: true, fullName: true, phone: true } },
-          technician: { select: { id: true, fullName: true, phone: true } },
-        },
-      });
-
-      // Liên kết bền vững MediaAsset nghiệm thu với Ticket trong cùng transaction
-      if (completedMediaAssetId) {
-        const claimResult = await tx.mediaAsset.updateMany({
-          where: {
-            id: completedMediaAssetId,
-            uploaderId: currentUser.id,
-            purpose: 'materials',
-            isConfirmed: true,
-            OR: [
-              { ticketId: null },
-              { ticketId: ticketId },
-            ],
-          },
-          data: { ticketId },
-        });
-
-        if (claimResult.count === 0) {
-          throw new Error('ASSET_CLAIM_FAILED: Ảnh nghiệm thu đã được sử dụng cho phiếu sự cố khác hoặc không còn khả dụng.');
-        }
-      }
-
-      return updatedTicket;
-    });
-
-    res.json({ success: true, data: updated, message: `Cập nhật trạng thái thành công: ${status}` });
-  } catch (error: any) {
-    if (error.message?.startsWith('FORBIDDEN:')) {
-      return res.status(403).json({ success: false, data: null, message: error.message.split(': ')[1] });
-    }
-    if (error.message?.startsWith('ASSET_CLAIM_FAILED:')) {
-      return res.status(409).json({ success: false, data: null, message: error.message.split(': ')[1] });
-    }
-    if (error.message?.startsWith('NOT_FOUND:')) {
-      return res.status(404).json({ success: false, data: null, message: error.message.split(': ')[1] });
-    }
-    if (error.message?.startsWith('INVALID_TRANSITION:')) {
-      return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] });
-    }
-    console.error('[Tickets Controller Error - PUT /:id/status]:', sanitizeForLog(String(error?.message || error)));
-    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi cập nhật trạng thái phiếu.' });
-  }
-}
-
 router.put('/:id/status', updateTicketStatusHandler);
-
-// =========================================================================
-// 7. THỢ KỸ THUẬT KÊ KHAI VẬT TƯ THAY THẾ (Chặn Base64, Khóa khi đã CLOSED)
-// POST /api/tickets/:id/materials hoặc POST /api/technician/tickets/:id/materials
-// =========================================================================
-async function addTicketMaterialsHandler(req: Request, res: Response) {
-  try {
-    const ticketId = parsePositiveInt(req.params.id);
-    const { materials } = req.body;
-
-    if (!ticketId) {
-      return res.status(400).json({ success: false, data: null, message: 'ID phiếu không hợp lệ.' });
-    }
-
-    if (materials === undefined || materials === null || (typeof materials === 'string' && !materials.trim())) {
-      return res.status(400).json({ success: false, data: null, message: 'Vui lòng nhập nội dung vật tư thay thế (materials).' });
-    }
-
-    const validation = sanitizeMaterials(materials);
-    if (!validation.isValid) {
-      return res.status(400).json({ success: false, data: null, message: validation.error });
-    }
-
-    const currentUser = req.user!;
-
-    const updated = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "Ticket" WHERE "id" = ${ticketId} FOR UPDATE`;
-
-      const ticket = await tx.ticket.findUnique({ where: { id: ticketId } });
-      if (!ticket) {
-        throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
-      }
-
-      // 1. Phân quyền: Chỉ thợ được chỉ định hoặc Ban quản lý mới được kê khai vật tư
-      if (currentUser.role === Role.TECHNICIAN && ticket.technicianId !== currentUser.id) {
-        throw new Error('FORBIDDEN: Bạn không được chỉ định phụ trách phiếu này nên không thể kê khai vật tư.');
-      }
-      if (currentUser.role === Role.RESIDENT) {
-        throw new Error('FORBIDDEN: Cư dân không có quyền kê khai vật tư kỹ thuật.');
-      }
-
-      // 2. Trạng thái: Chỉ được kê khai khi đang sửa hoặc mới xong chưa đóng
-      if (ticket.status === TicketStatus.CLOSED) {
-        throw new Error('LOCKED: Phiếu đã nghiệm thu đóng hoàn tất (CLOSED). Danh mục vật tư đã bị khóa và không thể chỉnh sửa.');
-      }
-      if (ticket.status !== TicketStatus.IN_PROGRESS && ticket.status !== TicketStatus.COMPLETED) {
-        throw new Error(`INVALID_STATUS: Chỉ có thể kê khai vật tư khi phiếu đang ở trạng thái [IN_PROGRESS] hoặc [COMPLETED] (Hiện tại: ${ticket.status}).`);
-      }
-
-      return tx.ticket.update({
-        where: { id: ticketId },
-        data: { materials: validation.sanitized },
-      });
-    });
-
-    res.json({ success: true, data: updated, message: 'Kê khai vật tư thay thế thành công' });
-  } catch (error: any) {
-    if (error.message?.startsWith('NOT_FOUND:')) {
-      return res.status(404).json({ success: false, data: null, message: error.message.split(': ')[1] });
-    }
-    if (error.message?.startsWith('FORBIDDEN:')) {
-      return res.status(403).json({ success: false, data: null, message: error.message.split(': ')[1] });
-    }
-    if (error.message?.startsWith('LOCKED:') || error.message?.startsWith('INVALID_STATUS:')) {
-      return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] });
-    }
-    console.error('[Tickets Controller Error - POST /:id/materials]:', sanitizeForLog(String(error?.message || error)));
-    res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi kê khai vật tư thay thế.' });
-  }
-}
-
 router.post('/:id/materials', addTicketMaterialsHandler);
 
 // =========================================================================
@@ -974,14 +597,5 @@ router.post('/:id/rate', async (req: Request, res: Response) => {
     res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lưu đánh giá nghiệm thu.' });
   }
 });
-
-// Router chuyên biệt cho /api/technician/tickets (chỉ lộ diện đúng các endpoint thợ cần, giảm over-exposure)
-export const technicianTicketsRouter = Router();
-technicianTicketsRouter.use(extractUser);
-technicianTicketsRouter.use(requireAuth);
-technicianTicketsRouter.get('/', listTicketsHandler);
-technicianTicketsRouter.get('/:id', getTicketDetailHandler);
-technicianTicketsRouter.put('/:id/status', updateTicketStatusHandler);
-technicianTicketsRouter.post('/:id/materials', addTicketMaterialsHandler);
 
 export default router;

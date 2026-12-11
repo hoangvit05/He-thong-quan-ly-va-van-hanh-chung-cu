@@ -15,6 +15,7 @@ export interface StoredUser {
   roomId?: number | null;
   roomNumber?: string | null;
   isApproved?: boolean;
+  isActive?: boolean;
 }
 
 export interface LoginResponseData {
@@ -35,7 +36,7 @@ export interface ApiEnvelope<T = unknown> {
 }
 
 export const ALL_ROLES: AppRole[] = ['ADMIN', 'BQL', 'TECHNICIAN', 'RESIDENT'];
-export const WEB_PORTAL_ROLES: AppRole[] = ['ADMIN', 'BQL', 'TECHNICIAN'];
+export const WEB_PORTAL_ROLES: AppRole[] = ['ADMIN', 'BQL', 'TECHNICIAN', 'RESIDENT'];
 
 /**
  * Đọc token an toàn từ localStorage (chống lưu chuỗi 'undefined' / 'null')
@@ -72,15 +73,20 @@ export function getStoredUser(): StoredUser | null {
 }
 
 /**
- * Thiết lập phiên đăng nhập vào localStorage một cách an toàn.
- * Cổng Quản trị Web chỉ cho phép các vai trò Quản lý/Kỹ thuật (WEB_PORTAL_ROLES).
- * Tuyệt đối từ chối tạo session cho vai trò RESIDENT.
+ * Thiết lập phiên đăng nhập vào localStorage một cách an toàn cho Web Portal
+ * (ADMIN, BQL, TECHNICIAN và RESIDENT đã phê duyệt, đang hoạt động).
  */
 export function setAuthSession(token: string, user: StoredUser): boolean {
   if (!token || typeof token !== 'string' || token === 'undefined' || token === 'null' || !token.trim()) {
     return false;
   }
   if (!user || typeof user !== 'object' || !user.role || !WEB_PORTAL_ROLES.includes(user.role)) {
+    return false;
+  }
+  if (user.isActive === false) {
+    return false;
+  }
+  if (user.role === 'RESIDENT' && user.isApproved === false) {
     return false;
   }
   try {
@@ -169,12 +175,17 @@ export async function logoutSession(
 }
 
 /**
- * Kiểm tra trạng thái đã đăng nhập và có vai trò hợp lệ trên Web Management Portal
+ * Kiểm tra trạng thái đã đăng nhập và có vai trò hợp lệ trên Web Portal
  */
 export function isAuthenticated(): boolean {
   const token = getStoredToken();
   const user = getStoredUser();
-  return Boolean(token && user && user.role && WEB_PORTAL_ROLES.includes(user.role));
+  if (!token || !user || !user.role || !WEB_PORTAL_ROLES.includes(user.role)) {
+    return false;
+  }
+  if (user.isActive === false) return false;
+  if (user.role === 'RESIDENT' && user.isApproved === false) return false;
+  return true;
 }
 
 /**
@@ -189,6 +200,7 @@ export function getRootRedirectPath(role?: AppRole): string {
     case 'TECHNICIAN':
       return '/technician/tasks';
     case 'RESIDENT':
+      return '/resident/profile';
     default:
       return '/login';
   }
@@ -216,8 +228,12 @@ export function evaluateRouteAccess(
     return { allowed: false, status: 302, redirect: '/login', reason: 'UNAUTHENTICATED' };
   }
 
-  if (user.role === 'RESIDENT' || !WEB_PORTAL_ROLES.includes(user.role)) {
-    return { allowed: false, status: 403, reason: 'RESIDENT_OR_INVALID_ROLE' };
+  if (!WEB_PORTAL_ROLES.includes(user.role)) {
+    return { allowed: false, status: 403, reason: 'INVALID_ROLE' };
+  }
+
+  if (user.isActive === false || (user.role === 'RESIDENT' && user.isApproved === false)) {
+    return { allowed: false, status: 403, reason: 'ACCOUNT_INACTIVE_OR_UNAPPROVED' };
   }
 
   if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {

@@ -101,7 +101,20 @@ describe('2. Phân hệ Ticket Dispatch (Điều phối sự cố & phân công 
 });
 
 describe('3. Phân hệ Billing Manager (Quản lý hóa đơn & đối soát)', () => {
-  const billingSource = fs.readFileSync(path.join(webPagesDir, 'BillingManagerPage.tsx'), 'utf8');
+  function readBillingFeatureSource() {
+    const parts = [fs.readFileSync(path.join(webPagesDir, 'BillingManagerPage.tsx'), 'utf8')];
+    const subDir = path.join(webPagesDir, 'billing');
+    if (fs.existsSync(subDir)) {
+      for (const f of fs.readdirSync(subDir).sort()) {
+        if (/\.(ts|tsx)$/.test(f)) {
+          parts.push(fs.readFileSync(path.join(subDir, f), 'utf8'));
+        }
+      }
+    }
+    return parts.join('\n');
+  }
+
+  const billingSource = readBillingFeatureSource();
 
   test('BM-01: Bắt lỗi 409 trùng hóa đơn với thông điệp chuẩn xác', () => {
     assert.ok(
