@@ -480,7 +480,7 @@ Lược đồ hiện tại gồm **9 models** và **5 enums** (`Role`, `TicketSt
 
 ## 12. Các hạn chế đã biết
 
-Các lỗi Frontend đã được khắc phục trong đợt ổn định hóa: chuẩn hóa danh mục sự cố thống nhất (`web/src/constants/ticketCategories.ts`), cô lập CSS tại 3 file stylesheet (`technician-tasks.css`, `feedback-management.css`, `announcements.css`), cập nhật tiêu đề Dashboard theo role `ADMIN`, hiển thị `Còn thiếu` trên hóa đơn cư dân & nhãn phòng tiếng Việt, và bổ sung `favicon.ico` / `favicon.svg`.
+Các lỗi Frontend, Backend và Dataset đã được khắc phục trong các đợt ổn định hóa: chuẩn hóa danh mục sự cố thống nhất (`web/src/constants/ticketCategories.ts`) kèm mở rộng bộ lọc alias đa chiều ở Backend (`expandTicketCategoryFilterTerms` trong `tickets.validator.ts` / `tickets.handlers.ts` kết hợp an toàn với `search` qua `where.AND`), đồng bộ room Socket.IO khi đổi tên phòng (`renameSocketRoom`), bổ sung khóa hàng `FOR UPDATE` chống race condition khi vô hiệu hóa `ADMIN` hoạt động cuối cùng, khắc phục thứ tự dọn orphan `MediaAsset` tránh TOCTOU, siết kiểm tra tham số phân trang/số nguyên `MAX_POSTGRES_INT4`, cô lập CSS 3 stylesheet (`technician-tasks.css`, `feedback-management.css`, `announcements.css`), cập nhật tiêu đề Dashboard theo role `ADMIN`, đồng bộ Dataset generators/validator (`User.isActive`, `User.tokenVersion`, `Feedback.repliedById`, `Notification.targetRoomId`) cùng `backend/README.md`, `backend/dataset/README.md`, `DATA_DICTIONARY.md`.
 
 Các hạn chế thực tế còn tồn tại được ghi nhận trung thực:
 
@@ -490,8 +490,7 @@ Các hạn chế thực tế còn tồn tại được ghi nhận trung thực:
 4. **Chưa có Web Push khi đóng trình duyệt:** Socket.IO chỉ duy trì kết nối và cập nhật bảng tin khi tab của `RESIDENT` đang mở và hiển thị (`document.visibilityState === 'visible'`).
 5. **Chưa có chức năng Cư dân tự đăng ký tài khoản:** Backend không có endpoint `/api/auth/register`; tài khoản cư dân hiện cần tạo qua DB/Dataset/quản trị trước khi `BQL` phê duyệt.
 6. **Chưa mở UI Web cho hủy phiếu hoặc từ chối nghiệm thu:** Dù Backend (`tickets.validator.ts`) có định nghĩa chuyển trạng thái `PENDING -> CLOSED` và `COMPLETED -> IN_PROGRESS`, giao diện `/resident/tickets` hiện chưa cung cấp nút thao tác 2 bước này.
-7. **Lọc danh mục giữa giá trị cũ `'PCCC'` và `'Phòng cháy chữa cháy & cứu nạn'`:** Backend (`tickets.handlers.ts` đóng băng) lọc `category` bằng `contains` chuỗi đơn nên từ khóa `'cháy'` khớp toàn bộ phiếu chuẩn/Dataset, chưa đồng thời khớp bản ghi lịch sử ghi ngắn đúng 4 ký tự `'PCCC'`.
-8. **Dataset Validator và một số tài liệu con đã lỗi thời so với Schema mới:** `validate.ts` và `counts.check.ts` kiểm tra 8 models trước khi bổ sung `IdempotencyRecord`, `User.isActive`, `User.tokenVersion`, `Feedback.repliedById`, `Notification.targetRoomId` và kiểm đếm cứng theo `DATASET_CONFIG.TARGET_COUNTS`, nên chỉ phù hợp cho sandbox Dataset ban đầu. Một số tài liệu phụ trong thư mục đóng băng (`backend/README.md`, `backend/dataset/README.md`, `backend/dataset/DATA_DICTIONARY.md`) vẫn ghi thông tin cũ (ví dụ `8 models` hoặc ghi chú cũ về `tokenVersion`).
+7. **Dataset `counts.check.ts` kiểm đếm theo quy mô cố định của bộ sinh mẫu:** Quy chuẩn kiểm định Dataset (`DATASET_CONFIG.TARGET_COUNTS`) chỉ phục vụ thẩm định sandbox Dataset khởi tạo, không áp dụng cho Database vận hành thực tế hoặc Database đã phát sinh thêm dữ liệu.
 
 ---
 
@@ -508,5 +507,5 @@ Các hạn chế thực tế còn tồn tại được ghi nhận trung thực:
 ## 14. Hướng phát triển
 
 1. Kiểm thử nghiệm thu trực tiếp **Cloudinary Direct Signed Upload** với tài khoản sandbox/production hợp lệ và kiểm thử **REAL MODE** trên môi trường Staging tách biệt có Database và Backend độc lập trước khi go-live.
-2. Xem xét bổ sung (khi bỏ đóng băng Backend): API cư dân tự đăng ký chờ duyệt, hỗ trợ lọc alias `'PCCC'` ↔ `'Phòng cháy chữa cháy & cứu nạn'` trên Backend, nút UI hủy phiếu (`PENDING`) / từ chối nghiệm thu (`COMPLETED`), webhook đối soát ngân hàng tự động, Web Push Service Worker, và đồng bộ `backend/dataset/validation/` với Schema 9 models.
+2. Xem xét bổ sung khi mở rộng tính năng: API cư dân tự đăng ký chờ duyệt, nút UI hủy phiếu (`PENDING`) / từ chối nghiệm thu (`COMPLETED`), webhook đối soát ngân hàng tự động và Web Push Service Worker.
 3. Tiếp tục chuẩn hóa tài liệu hướng dẫn người dùng và kịch bản demo tại [demo.md](demo.md).

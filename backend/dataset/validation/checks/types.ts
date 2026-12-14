@@ -52,6 +52,8 @@ export interface SnapshotUser {
   role: Role;
   roomId: number | null;
   isApproved: boolean;
+  isActive?: boolean;
+  tokenVersion?: number;
   createdAt: Date;
   updatedAt?: Date;
 }
@@ -108,6 +110,7 @@ export interface SnapshotFeedback {
   title: string;
   content: string;
   reply: string | null;
+  repliedById?: number | null;
   isResolved: boolean;
   repliedAt: Date | null;
   createdAt: Date;
@@ -119,6 +122,7 @@ export interface SnapshotNotification {
   title: string;
   content: string;
   targetRoom: string | null;
+  targetRoomId?: number | null;
   authorId: number | null;
   createdAt: Date;
 }

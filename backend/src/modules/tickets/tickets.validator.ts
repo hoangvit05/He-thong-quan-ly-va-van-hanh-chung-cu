@@ -321,3 +321,39 @@ export function validateRatingInput(rating: any, comment?: any): { isValid: bool
 
   return { isValid: true };
 }
+
+const TICKET_CATEGORY_ALIAS_GROUPS: ReadonlyArray<ReadonlyArray<string>> = [
+  ['cháy', 'pccc', 'cứu nạn'],
+  ['khóa', 'cửa', 'nhôm kính'],
+  ['xây dựng', 'chống thấm', 'kết cấu'],
+  ['mạng', 'internet', 'viễn thông', 'wifi'],
+  ['điều hòa', 'thông gió', 'máy lạnh'],
+  ['nước', 'thoát nước'],
+  ['điện'],
+  ['thang máy'],
+];
+
+/**
+ * Mở rộng từ khóa lọc danh mục sự cố theo các nhóm đồng nghĩa giữa bản Web chuẩn hóa và dữ liệu cũ/Dataset.
+ */
+export function expandTicketCategoryFilterTerms(rawCategory: string): string[] {
+  const trimmed = String(rawCategory || '').trim().slice(0, 50);
+  if (!trimmed) {
+    return [];
+  }
+
+  const normalizedInput = trimmed.toLowerCase();
+  const matchedTerms = new Map<string, string>([[normalizedInput, trimmed]]);
+
+  for (const group of TICKET_CATEGORY_ALIAS_GROUPS) {
+    if (group.some((alias) => normalizedInput.includes(alias))) {
+      for (const alias of group) {
+        if (!matchedTerms.has(alias)) {
+          matchedTerms.set(alias, alias);
+        }
+      }
+    }
+  }
+
+  return Array.from(matchedTerms.values());
+}

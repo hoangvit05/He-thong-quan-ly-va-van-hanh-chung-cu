@@ -310,6 +310,80 @@ export async function updateUserSocketRoom(
 }
 
 /**
+ * Đồng bộ Socket.IO room membership cho tất cả cư dân đang kết nối vào một căn hộ khi số phòng (roomNumber) bị đổi tên.
+ */
+export async function renameSocketRoom(
+  roomId: number,
+  oldRoomNumber: string | null | undefined,
+  newRoomNumber: string | null | undefined
+): Promise<SocketRoomUpdateResult> {
+  if (!ioInstance || !oldRoomNumber || !newRoomNumber || oldRoomNumber === newRoomNumber) {
+    return { success: true, fallbackDisconnected: false };
+  }
+
+  const roomByIdKey = `room:id:${roomId}`;
+  const oldRoomNumberKey = `room:${oldRoomNumber}`;
+  const newRoomNumberKey = `room:${newRoomNumber}`;
+
+  try {
+    const [socketsById, socketsByNumber] = await Promise.all([
+      ioInstance.in(roomByIdKey).fetchSockets(),
+      ioInstance.in(oldRoomNumberKey).fetchSockets(),
+    ]);
+
+    const seenSocketIds = new Set<string>();
+    const uniqueSockets = [...socketsById, ...socketsByNumber].filter((s) => {
+      if (seenSocketIds.has(s.id)) return false;
+      seenSocketIds.add(s.id);
+      return true;
+    });
+
+    ioInstance.in(roomByIdKey).socketsLeave(oldRoomNumberKey);
+    ioInstance.in(oldRoomNumberKey).socketsLeave(oldRoomNumberKey);
+    ioInstance.in(roomByIdKey).socketsJoin(newRoomNumberKey);
+
+    for (const socket of uniqueSockets) {
+      if (socket.data?.user?.roomId === roomId) {
+        socket.data.user.roomNumber = newRoomNumber;
+      }
+      if (socket.data?.user?.roomId === roomId && typeof socket.join === 'function') {
+        socket.join(newRoomNumberKey);
+      }
+    }
+
+    return { success: true, fallbackDisconnected: false };
+  } catch (err: any) {
+    const errorMsg = sanitizeForLog(err?.message || String(err));
+    console.error(
+      `[Socket Error - Room Rename Resync Failed]: Room [${roomId}] từ [${oldRoomNumber}] sang [${newRoomNumber}]: ${errorMsg}`
+    );
+
+    let disconnected = false;
+    try {
+      ioInstance.to(roomByIdKey).to(oldRoomNumberKey).emit('auth:revoked', { reason: 'ROOM_MEMBERSHIP_RESYNC' });
+      if (typeof (ioInstance.in(roomByIdKey) as any).disconnectSockets === 'function') {
+        ioInstance.in(roomByIdKey).disconnectSockets(true);
+      }
+      if (typeof (ioInstance.in(oldRoomNumberKey) as any).disconnectSockets === 'function') {
+        ioInstance.in(oldRoomNumberKey).disconnectSockets(true);
+      }
+      disconnected = true;
+    } catch (disconnectErr: any) {
+      console.error(
+        `[Socket Critical Error]: Không thể ngắt kết nối fallback khi đổi tên phòng [${roomId}]:`,
+        sanitizeForLog(String(disconnectErr?.message || disconnectErr))
+      );
+    }
+
+    return {
+      success: false,
+      fallbackDisconnected: disconnected,
+      error: errorMsg,
+    };
+  }
+}
+
+/**
  * Phát sự kiện thông báo mới (notification:new) tới đúng phạm vi được phép.
  * Ưu tiên room:id:<targetRoomId> (bất biến theo ID phòng), giữ tương thích room:<targetRoom> khi không có targetRoomId.
  */

@@ -40,7 +40,7 @@ function assert(condition: boolean, testName: string, detail?: string) {
  * Helper thực thi HTTP request trực tiếp qua Express Application cấp Root (/api prefix)
  */
 function invokeRootApp(options: {
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   url: string;
   user?: any;
   headers?: Record<string, string>;
@@ -129,7 +129,7 @@ function invokeRootApp(options: {
  * Helper thực thi HTTP request qua Admin Users Router
  */
 function invokeAdminUsersRouter(options: {
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   url: string;
   user?: any;
   headers?: Record<string, string>;
@@ -284,6 +284,18 @@ async function runAllTests() {
 
   const v4 = validateAdminUsersQuery({ page: '-5', limit: '999' });
   assert(!v4.isValid && v4.errors.length === 2, 'Chặn page âm và limit vượt quá 100');
+
+  const vOverflow = validateAdminUsersQuery({ page: '999999999999' });
+  assert(!vOverflow.isValid, 'Chặn tham số page vượt giới hạn PostgreSQL INT4 ở Admin query');
+
+  const vSkipOverflow = validateAdminUsersQuery({ page: '100000000', limit: '50' });
+  assert(!vSkipOverflow.isValid, 'Chặn tràn OFFSET (skip > MAX_POSTGRES_INT4) ở Admin query');
+
+  const rRoomOverflow = validateResidentsQuery({ roomId: '999999999999' });
+  assert(!rRoomOverflow.isValid, 'Chặn roomId vượt giới hạn PostgreSQL INT4 ở Residents query');
+
+  const rSkipOverflow = validateResidentsQuery({ page: '100000000', limit: '50' });
+  assert(!rSkipOverflow.isValid, 'Chặn tràn OFFSET (skip > MAX_POSTGRES_INT4) ở Residents query');
 
   // 1.2 validateCreateStaffInput
   const s1 = validateCreateStaffInput({
@@ -1274,6 +1286,53 @@ async function runAllTests() {
 
     const arrayBodyAssign = validateAssignRoomInput([]);
     assert(!arrayBodyAssign.isValid, 'Chặn body dạng mảng [] khi gán phòng cư dân');
+
+    // 8.6B PATCH /api/admin/users/:id/status: Khóa FOR UPDATE trước khi đếm ADMIN hoạt động cuối cùng
+    const savedFindUnique = prisma.user.findUnique;
+    const savedCount = prisma.user.count;
+    const savedQueryRaw = (prisma as any).$queryRaw;
+    let adminStatusLockSql = '';
+    try {
+      (prisma.user as any).findUnique = async (args: any) => {
+        if (args?.where?.id === 99) {
+          return {
+            id: 99,
+            username: 'admin_other',
+            role: Role.ADMIN,
+            roomId: null,
+            isApproved: true,
+            isActive: true,
+            tokenVersion: 0,
+          };
+        }
+        return savedFindUnique(args);
+      };
+      (prisma.user as any).count = async (args: any) => {
+        if (args?.where?.role === Role.ADMIN && args?.where?.isActive === true) {
+          return 0;
+        }
+        return savedCount(args);
+      };
+      (prisma as any).$queryRaw = async (strings: TemplateStringsArray) => {
+        adminStatusLockSql = strings.join('?');
+        return [];
+      };
+
+      const lastAdminDeactivateRes = await invokeRootApp({
+        method: 'PATCH',
+        url: '/api/admin/users/1/status',
+        user: { id: 99, role: Role.ADMIN },
+        body: { isActive: false },
+      });
+      assert(
+        adminStatusLockSql.includes('FOR UPDATE') && lastAdminDeactivateRes.statusCode === 400,
+        'PATCH /api/admin/users/:id/status khóa FOR UPDATE hàng ADMIN và chặn vô hiệu hóa ADMIN hoạt động cuối cùng (400)'
+      );
+    } finally {
+      (prisma.user as any).findUnique = savedFindUnique;
+      (prisma.user as any).count = savedCount;
+      (prisma as any).$queryRaw = savedQueryRaw;
+    }
 
     // 8.7 Non-existent Route
     const rootNotFound = await invokeRootApp({

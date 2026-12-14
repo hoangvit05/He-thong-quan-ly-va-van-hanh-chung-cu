@@ -1263,9 +1263,10 @@ async function runAllTests() {
       'area', 'createdAt', 'floor', 'id', 'roomNumber', 'status', 'updatedAt'
     ].sort());
 
-    // 2. User: 11 fields
+    // 2. User: 13 fields (đồng bộ isActive, tokenVersion trong schema.prisma)
     assert.deepStrictEqual([...PRISMA_SCHEMA_EXPECTED_FIELDS.users].sort(), [
-      'createdAt', 'email', 'fullName', 'id', 'isApproved', 'password', 'phone', 'role', 'roomId', 'updatedAt', 'username'
+      'createdAt', 'email', 'fullName', 'id', 'isActive', 'isApproved', 'password', 'phone', 'role', 'roomId',
+      'tokenVersion', 'updatedAt', 'username'
     ].sort());
 
     // 3. Ticket: 16 fields
@@ -1285,14 +1286,15 @@ async function runAllTests() {
       'amount', 'id', 'invoiceId', 'note', 'paidAt', 'paymentMethod', 'transactionCode'
     ].sort());
 
-    // 6. Feedback: 10 fields
+    // 6. Feedback: 11 fields (đồng bộ repliedById trong schema.prisma)
     assert.deepStrictEqual([...PRISMA_SCHEMA_EXPECTED_FIELDS.feedbacks].sort(), [
-      'content', 'createdAt', 'id', 'isResolved', 'repliedAt', 'reply', 'residentId', 'roomId', 'title', 'updatedAt'
+      'content', 'createdAt', 'id', 'isResolved', 'repliedAt', 'repliedById', 'reply', 'residentId', 'roomId',
+      'title', 'updatedAt'
     ].sort());
 
-    // 7. Notification: 6 fields (Không có updatedAt)
+    // 7. Notification: 7 fields (đồng bộ targetRoomId trong schema.prisma)
     assert.deepStrictEqual([...PRISMA_SCHEMA_EXPECTED_FIELDS.notifications].sort(), [
-      'authorId', 'content', 'createdAt', 'id', 'targetRoom', 'title'
+      'authorId', 'content', 'createdAt', 'id', 'targetRoom', 'targetRoomId', 'title'
     ].sort());
 
     // 8. MediaAsset: 17 fields

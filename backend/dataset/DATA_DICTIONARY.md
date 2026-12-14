@@ -1,7 +1,7 @@
 # TỪ ĐIỂN DỮ LIỆU DATASET (DATA DICTIONARY)
 ## Hệ thống Quản lý và Vận hành Chung cư
 
-Tài liệu mô tả chi tiết toàn bộ các thực thể, trường dữ liệu, ràng buộc kỹ thuật và quy tắc sinh dữ liệu (Data Generation Rules) tương thích 100% với `backend/src/database/schema.prisma`.
+Tài liệu mô tả chi tiết toàn bộ các thực thể nghiệp vụ, trường dữ liệu, ràng buộc kỹ thuật và quy tắc sinh dữ liệu (Data Generation Rules) tương thích 100% với `backend/src/database/schema.prisma` (gồm 8 models nghiệp vụ được Dataset sinh + 1 bảng runtime `IdempotencyRecord`).
 
 ---
 
@@ -34,6 +34,8 @@ Quản lý toàn bộ người dùng trong hệ thống (Quản trị viên, Ban
 | `role` | `Role` | Không | `RESIDENT` | `@@index([role, isApproved])` | Vai trò người dùng | 1 `ADMIN`, 2 `BQL`, 5 `TECHNICIAN`, 100–150 `RESIDENT` (mặc định 120). |
 | `roomId` | `Int` | Có | `null` | `@@index([roomId])`, FK $\rightarrow$ `Room.id` | Căn hộ cư dân đang cư trú | `null` cho Admin, BQL, Thợ. Với Cư dân: liên kết với các phòng có `status = OCCUPIED`. |
 | `isApproved` | `Boolean` | Không | `false` | `@@index([role, isApproved])` | Đã phê duyệt tài khoản | Admin, BQL, Thợ: luôn `true`. Cư dân: ~95% `true`, ~5% `false` (chờ duyệt). |
+| `isActive` | `Boolean` | Không | `true` | `@@index([role, isActive])` | Trạng thái hoạt động tài khoản | Luôn đặt `true` trong dataset ban đầu (`user.generator.ts`). |
+| `tokenVersion` | `Int` | Không | `0` | Không | Phiên bản thu hồi JWT (`tv`) | Khởi tạo `0`; tăng khi logout / đổi mật khẩu / vô hiệu hóa tài khoản. |
 | `createdAt` | `DateTime` | Không | `now()` | Không | Thời điểm tạo tài khoản | Nhân sự (`ADMIN`, `BQL`, `TECHNICIAN`): mốc cố định `2026-05-01T00:00:00.000Z`; Cư dân (`RESIDENT`): sau `Room.createdAt` từ 1 đến 15 ngày. |
 | `updatedAt` | `DateTime` | Không | `@updatedAt` | Không | Thời điểm cập nhật cuối | $\ge createdAt$. |
 
@@ -110,6 +112,7 @@ Góp ý của cư dân về vệ sinh, an ninh, dịch vụ và phản hồi c�
 | `title` | `String` | Không | Không | Không | Tiêu đề phản ánh | Tiêu đề tiếng Việt thực tế (vd: "Phản ánh tiếng ồn sau 22h", "Mùi rác tầng 7"). |
 | `content` | `String` | Không | Không | Không | Nội dung kiến nghị chi tiết | Văn bản phản ánh từ 20 đến 200 ký tự. |
 | `reply` | `String` | Có | `null` | Không | Phản hồi của BQL | Câu trả lời lịch sự, rõ phương án xử lý từ BQL khi `isResolved = true`. |
+| `repliedById` | `Int` | Có | `null` | `@@index([repliedById])`, FK $\rightarrow$ `User.id` | Cán bộ trả lời góp ý | User `BQL`/`ADMIN` khi `reply != null` (gán đơn định theo `managers[i % managers.length].id`); `null` khi chưa có trả lời. |
 | `isResolved` | `Boolean` | Không | `false` | `@@index([isResolved])` | Trạng thái giải quyết | `repliedRate = 75%` (trong đó ~65% `isResolved = true`, ~35% đã trả lời nhưng đang theo dõi); khi chưa trả lời vẫn có ~10% `isResolved = true`. |
 | `repliedAt` | `DateTime` | Có | `null` | Không | Thời điểm BQL trả lời | $\ge createdAt$ nếu `reply != null`; `null` nếu `reply == null`. |
 | `createdAt` | `DateTime` | Không | `now()` | Không | Thời điểm gửi phản ánh | Phân bổ trong 3 tháng qua. |
@@ -125,7 +128,8 @@ Bản tin phát hành từ Ban quản lý hoặc Quản trị viên tới cư d�
 | `id` | `Int` | Không | `autoincrement()` | `@id` | Khóa chính tự tăng | Tự động tăng |
 | `title` | `String` | Không | Không | Không | Tiêu đề thông báo | Tiêu đề tiếng Việt chuẩn mực (vd: "Thông báo bảo trì thang máy tòa nhà", "Lịch phun thuốc muỗi"). |
 | `content` | `String` | Không | Không | Không | Nội dung chi tiết thông báo | Văn bản hành chính chung cư từ 30 đến 500 ký tự. |
-| `targetRoom` | `String` | Có | `null` | `@@index([targetRoom])` | Căn hộ nhận đích danh | `null` (phát toàn khu, ~76%) hoặc chuỗi số phòng (vd: `"101"`, gửi riêng, ~24%). **Lưu ý: Không lưu Room.id**. |
+| `targetRoom` | `String` | Có | `null` | `@@index([targetRoom])` | Số phòng nhận đích danh | `null` (phát toàn khu, ~76%) hoặc chuỗi `roomNumber` (vd: `"101"`, gửi riêng, ~24%). |
+| `targetRoomId` | `Int` | Có | `null` | `@@index([targetRoomId])`, FK $\rightarrow$ `Room.id` | ID căn hộ nhận đích danh | Khóa ngoại bất biến trỏ tới `Room.id` tương ứng `targetRoom` (tự đồng bộ khi đổi tên phòng); `null` với thông báo toàn khu. |
 | `authorId` | `Int` | Có | `null` | FK $\rightarrow$ `User.id` | Người phát hành thông báo | Bắt buộc là User có `role = ADMIN` hoặc `role = BQL`. |
 | `createdAt` | `DateTime` | Không | `now()` | Không | Thời điểm phát hành | Phân bổ đều trong 3–6 tháng qua. |
 
@@ -154,3 +158,10 @@ Bảng metadata quản lý tệp tin đã xác thực từ Cloudinary Admin API.
 | `createdAt` | `DateTime` | Không | `now()` | Không | Thời điểm tạo | DateTime |
 | `updatedAt` | `DateTime` | Không | `@updatedAt` | Không | Thời điểm cập nhật cuối | DateTime |
 | **Quy tắc Dataset:** | | | | | | **Số lượng mặc định = 0** (không tạo dữ liệu giả mạo cho bảng này). |
+
+---
+
+## 9. THỰC THỂ RUNTIME: `IdempotencyRecord` (Bản ghi Chống gửi trùng HTTP)
+Bảng kỹ thuật của `schema.prisma` dùng để lưu `Idempotency-Key` cho các request `POST` quan trọng (`POST /api/tickets`, `POST /api/invoices/:id/pay`).
+
+- **Quy tắc Dataset:** Không nằm trong snapshot dữ liệu nghiệp vụ của Dataset (`0` bản ghi được seed sẵn; chỉ phát sinh trong quá trình Backend xử lý request HTTP).

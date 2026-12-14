@@ -117,8 +117,11 @@ export function validateConfirmRequest(body: any): { isValid: boolean; data?: Co
 
   let resolvedBytes: number | undefined;
   if (bytes !== undefined && bytes !== null) {
+    if (typeof bytes === 'boolean' || (typeof bytes === 'string' && !bytes.trim())) {
+      return { isValid: false, error: 'Dung lượng tệp (bytes) phải là số dương hợp lệ.' };
+    }
     const numBytes = Number(bytes);
-    if (isNaN(numBytes) || numBytes <= 0) {
+    if (!Number.isFinite(numBytes) || numBytes <= 0) {
       return { isValid: false, error: 'Dung lượng tệp (bytes) phải là số dương hợp lệ.' };
     }
     resolvedBytes = numBytes;

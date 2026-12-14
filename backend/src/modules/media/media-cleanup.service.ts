@@ -30,6 +30,7 @@ export interface OrphanReconcileResult {
   eligibleCount: number;
   deletedCloudinaryCount: number;
   deletedDbCount: number;
+  skippedCount: number;
   failedCount: number;
   candidates: Array<{
     id: number;
@@ -110,6 +111,7 @@ export async function reconcileOrphanedMediaAssets(
       eligibleCount: candidates.length,
       deletedCloudinaryCount: 0,
       deletedDbCount: 0,
+      skippedCount: 0,
       failedCount: 0,
       candidates,
       errors: [],
@@ -125,24 +127,34 @@ export async function reconcileOrphanedMediaAssets(
 
   let deletedCloudinaryCount = 0;
   let deletedDbCount = 0;
+  let skippedCount = 0;
   const errors: Array<{ id: number; publicId: string; error: string }> = [];
 
   for (const item of safeCandidates) {
     try {
-      await destroyFn(item.publicId, {
-        resource_type: item.resourceType || 'image',
-        type: item.deliveryType || 'authenticated',
-      });
-      deletedCloudinaryCount++;
-
-      // Xóa có điều kiện trong DB để không bao giờ xóa nếu asset vừa được claim trong lúc chạy
+      // Xóa có điều kiện trong DB trước khi xóa Cloudinary để chống TOCTOU nếu asset vừa được claim vào Ticket
       const delRes = await prisma.mediaAsset.deleteMany({
         where: {
           id: item.id,
           ticketId: null,
         },
       });
+      if (!delRes || delRes.count === 0) {
+        skippedCount++;
+        log({
+          action: 'ORPHAN_ASSET_SKIPPED_CONCURRENT_CLAIM',
+          assetId: item.id,
+          publicId: item.publicId,
+        });
+        continue;
+      }
       deletedDbCount += delRes.count;
+
+      await destroyFn(item.publicId, {
+        resource_type: item.resourceType || 'image',
+        type: item.deliveryType || 'authenticated',
+      });
+      deletedCloudinaryCount++;
 
       log({
         action: 'ORPHAN_ASSET_PURGED',
@@ -169,6 +181,7 @@ export async function reconcileOrphanedMediaAssets(
     eligibleCount: candidates.length,
     deletedCloudinaryCount,
     deletedDbCount,
+    skippedCount,
     failedCount: errors.length,
     candidates,
     errors,

@@ -8,6 +8,7 @@ import {
   canTransitionTicketStatus,
   validateTicketInput,
   validateRatingInput,
+  expandTicketCategoryFilterTerms,
 } from './tickets.validator';
 import { isValidMediaUrl, sanitizeMaterials, containsBase64Payload } from '../../common/utils/validation';
 import ticketsRouter from './tickets.controller';
@@ -783,6 +784,45 @@ async function runAsyncTests() {
   assert(
     capturedFindManyWhere?.residentId === 15,
     'HIEU-002.7: BQL truy vấn /api/tickets?residentId=15 nhận danh sách lọc theo cư dân chính xác'
+  );
+
+  // 6.8 Mở rộng alias danh mục sự cố & kết hợp an toàn với search qua where.AND
+  const pcccTerms = expandTicketCategoryFilterTerms('PCCC').map((t) => t.toLowerCase());
+  const doorTerms = expandTicketCategoryFilterTerms('Khóa cửa').map((t) => t.toLowerCase());
+  const netTerms = expandTicketCategoryFilterTerms('Internet').map((t) => t.toLowerCase());
+  const customTerms = expandTicketCategoryFilterTerms('Thủy lực riêng');
+  assert(
+    pcccTerms.includes('pccc') &&
+      pcccTerms.includes('cháy') &&
+      doorTerms.includes('cửa') &&
+      netTerms.includes('viễn thông') &&
+      customTerms.length === 1 &&
+      customTerms[0] === 'Thủy lực riêng',
+    'expandTicketCategoryFilterTerms: Mở rộng đúng alias giữa nhãn Web, dữ liệu cũ và Dataset'
+  );
+
+  await invokeTicketsRouter({
+    method: 'GET',
+    url: '/',
+    baseUrl: '/api/tickets',
+    user: { id: 2, role: Role.BQL },
+    query: { category: 'PCCC', search: 'sảnh' },
+  });
+  const hasCategoryAndOr =
+    Array.isArray(capturedFindManyWhere?.AND) &&
+    capturedFindManyWhere.AND.some(
+      (clause: any) =>
+        Array.isArray(clause?.OR) && clause.OR.some((cond: any) => cond?.category?.contains?.toLowerCase() === 'cháy')
+    );
+  const hasSearchAndOr =
+    Array.isArray(capturedFindManyWhere?.AND) &&
+    capturedFindManyWhere.AND.some(
+      (clause: any) =>
+        Array.isArray(clause?.OR) && clause.OR.some((cond: any) => cond?.title?.contains === 'sảnh')
+    );
+  assert(
+    hasCategoryAndOr && hasSearchAndOr && capturedFindManyWhere?.OR === undefined,
+    'GET /api/tickets kết hợp category alias OR và search OR trong where.AND mà không ghi đè lẫn nhau'
   );
 
   // -------------------------------------------------------------------------

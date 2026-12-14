@@ -21,7 +21,7 @@ Dataset phục vụ:
 ```text
 backend/dataset/
 ├── README.md                      # Tài liệu tổng quan và hướng dẫn vận hành
-├── DATA_DICTIONARY.md             # Từ điển dữ liệu toàn diện (8 models)
+├── DATA_DICTIONARY.md             # Từ điển dữ liệu toàn diện (8 models Dataset + IdempotencyRecord)
 ├── config/
 │   └── dataset.config.ts          # Cấu hình quy mô, phân bổ và random seed
 ├── seed/
@@ -320,14 +320,14 @@ Hệ thống kiểm định áp dụng nguyên tắc **Fail-Closed**, đối chi
       - Model có giá trị null, undefined hoặc kiểu dữ liệu không phải array: Ghi nhận vi phạm và kết luận FAIL.
       - Model có mảng rỗng `[]` (ví dụ `mediaAssets` theo chính sách Zero-Asset): Hợp lệ và PASS sau khi đã xác thực đúng kiểu mảng.
     - **Tập trường mong đợi theo Prisma Schema (`PRISMA_SCHEMA_EXPECTED_FIELDS`)**:
-      Đối chiếu 100% tất cả các trường vô hướng (scalar fields) của toàn bộ 8 models theo `schema.prisma`:
+      Đối chiếu 100% tất cả các trường vô hướng (scalar fields) của cả 8 models nghiệp vụ theo `schema.prisma` (ngoài ra `schema.prisma` có thêm model kỹ thuật runtime `IdempotencyRecord` không nằm trong Dataset snapshot):
       - `Room` (7 trường): `id`, `roomNumber`, `floor`, `area`, `status`, `createdAt`, `updatedAt`.
-      - `User` (11 trường): `id`, `username`, `password`, `fullName`, `phone`, `email`, `role`, `roomId`, `isApproved`, `createdAt`, `updatedAt`.
+      - `User` (13 trường): `id`, `username`, `password`, `fullName`, `phone`, `email`, `role`, `roomId`, `isApproved`, `isActive`, `tokenVersion`, `createdAt`, `updatedAt`.
       - `Ticket` (16 trường): `id`, `title`, `category`, `description`, `mediaUrl`, `status`, `roomId`, `residentId`, `technicianId`, `materials`, `completedMediaUrl`, `rating`, `ratingComment`, `isDuplicate`, `createdAt`, `updatedAt`.
       - `Invoice` (13 trường): `id`, `roomId`, `month`, `managementFee`, `parkingFee`, `waterFee`, `otherFee`, `totalAmount`, `paidAmount`, `dueDate`, `status`, `createdAt`, `updatedAt`.
       - `Payment` (7 trường): `id`, `invoiceId`, `amount`, `paymentMethod`, `transactionCode`, `note`, `paidAt` (không có createdAt/updatedAt theo schema).
-      - `Feedback` (10 trường): `id`, `residentId`, `roomId`, `title`, `content`, `reply`, `isResolved`, `repliedAt`, `createdAt`, `updatedAt`.
-      - `Notification` (6 trường): `id`, `title`, `content`, `targetRoom`, `authorId`, `createdAt` (không có updatedAt theo schema).
+      - `Feedback` (11 trường): `id`, `residentId`, `roomId`, `title`, `content`, `reply`, `repliedById`, `isResolved`, `repliedAt`, `createdAt`, `updatedAt`.
+      - `Notification` (7 trường): `id`, `title`, `content`, `targetRoom`, `targetRoomId`, `authorId`, `createdAt` (không có updatedAt theo schema).
       - `MediaAsset` (17 trường): `id`, `publicId`, `url`, `resourceType`, `deliveryType`, `purpose`, `bytes`, `format`, `width`, `height`, `duration`, `uploaderId`, `ticketId`, `isConfirmed`, `confirmedAt`, `createdAt`, `updatedAt`.
     - **Thẩm định Sự Hiện Diện Của Trường Schema Trên Từng Bản Ghi**:
       Validator kiểm tra sự tồn tại của 100% các trường schema trên mọi bản ghi. Nếu bất kỳ trường schema nào bị thiếu ở snapshot 1, snapshot 2, hoặc thiếu ở cả hai snapshots, phép so sánh lập tức ghi nhận vi phạm và kết luận FAIL.
