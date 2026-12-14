@@ -1,6 +1,12 @@
 import axios from 'axios';
 import type { InternalAxiosRequestConfig, AxiosResponse } from 'axios';
-import { applyRequestAuth, formatAxiosError } from '../utils/auth.ts';
+import {
+  applyRequestAuth,
+  formatAxiosError,
+  getActiveSessionAbortSignal,
+  getAuthSessionEpoch,
+  type RequestAuthStampedConfig,
+} from '../utils/auth.ts';
 
 /**
  * Xác định Base URL cho API theo môi trường:
@@ -9,7 +15,6 @@ import { applyRequestAuth, formatAxiosError } from '../utils/auth.ts';
  *   để tuyệt đối không gọi nhầm về localhost trên máy người dùng trong bản production.
  * - Ghi chú quan trọng: VITE_API_URL là API origin (ví dụ: 'http://localhost:5000' hoặc 'https://api.chungcu.vn').
  *   Không bao gồm tiền tố '/api' ở cuối vì các endpoints trong endpoints.ts đã chứa sẵn tiền tố '/api'.
- *   Hàm tự động chuẩn hóa loại bỏ trailing slash và trailing /api nếu người dùng lỡ cấu hình dư.
  */
 export function getApiBaseUrl(customEnvUrl?: string, customIsDev?: boolean): string {
   const envUrl =
@@ -25,8 +30,6 @@ export function getApiBaseUrl(customEnvUrl?: string, customIsDev?: boolean): str
     return cleaned;
   }
 
-  // Xác định môi trường Development:
-  // Nếu có customIsDev truyền vào thì ưu tiên; nếu không, đọc từ import.meta.env.DEV
   const isDev =
     typeof customIsDev === 'boolean'
       ? customIsDev
@@ -36,8 +39,42 @@ export function getApiBaseUrl(customEnvUrl?: string, customIsDev?: boolean): str
     return 'http://localhost:5000';
   }
 
-  // Bản Production không cấu hình URL: sử dụng same-origin relative URL (không gọi localhost máy client)
   return '';
+}
+
+function attachSessionAbortSignal(config: RequestAuthStampedConfig): void {
+  if (config._bypassSessionAbort) return;
+  const sessionSignal = getActiveSessionAbortSignal();
+  if (!sessionSignal) return;
+
+  const callerSignal = config.signal;
+  if (!callerSignal) {
+    config.signal = sessionSignal;
+    return;
+  }
+
+  if (typeof AbortController === 'undefined') {
+    return;
+  }
+
+  const combined = new AbortController();
+  const abortCombined = () => {
+    try {
+      combined.abort();
+    } catch {
+      // Ignore duplicate abort
+    }
+    sessionSignal.removeEventListener('abort', abortCombined);
+    callerSignal.removeEventListener('abort', abortCombined);
+  };
+
+  if (sessionSignal.aborted || callerSignal.aborted) {
+    abortCombined();
+  } else {
+    sessionSignal.addEventListener('abort', abortCombined, { once: true });
+    callerSignal.addEventListener('abort', abortCombined, { once: true });
+  }
+  config.signal = combined.signal;
 }
 
 export const axiosClient = axios.create({
@@ -49,12 +86,34 @@ export const axiosClient = axios.create({
 });
 
 axiosClient.interceptors.request.use(
-  (config) => applyRequestAuth(config as any) as InternalAxiosRequestConfig,
+  (config) => {
+    const processed = applyRequestAuth(config as unknown as RequestAuthStampedConfig);
+    attachSessionAbortSignal(processed);
+    return processed as unknown as InternalAxiosRequestConfig;
+  },
   (error) => Promise.reject(error)
 );
 
 axiosClient.interceptors.response.use(
-  (response: AxiosResponse) => response.data,
+  (response: AxiosResponse) => {
+    const cfg = response?.config as unknown as RequestAuthStampedConfig | undefined;
+    if (
+      cfg &&
+      !cfg._bypassSessionAbort &&
+      typeof cfg.__authSessionEpoch === 'number' &&
+      cfg.__authSessionEpoch !== getAuthSessionEpoch()
+    ) {
+      return Promise.reject(
+        formatAxiosError({
+          code: 'ERR_CANCELED',
+          name: 'CanceledError',
+          config: cfg,
+          message: 'Stale response discarded after actor switch',
+        })
+      );
+    }
+    return response.data;
+  },
   (error) => Promise.reject(formatAxiosError(error))
 );
 

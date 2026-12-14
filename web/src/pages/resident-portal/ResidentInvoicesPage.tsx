@@ -6,6 +6,7 @@ import {
   RESIDENT_INVOICE_STATUS_LABELS,
   ResidentInvoice,
   ResidentVietQr,
+  computeResidentRemainingAmount,
   formatResidentDate,
   formatResidentMoney,
   friendlyVietQrError,
@@ -224,38 +225,45 @@ export const ResidentInvoicesPage: React.FC = () => {
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {invoices.map((invoice) => (
-            <Card key={invoice.id}>
-              <div className="flex flex-col h-full justify-between gap-4">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-base font-bold text-slate-900">Tháng {invoice.month}</span>
-                    <Badge variant={invoiceBadgeVariant(invoice.status)} dot>
-                      {RESIDENT_INVOICE_STATUS_LABELS[invoice.status] || invoice.status}
-                    </Badge>
+          {invoices.map((invoice) => {
+            const remaining = computeResidentRemainingAmount(invoice.totalAmount, invoice.paidAmount);
+            return (
+              <Card key={invoice.id}>
+                <div className="flex flex-col h-full justify-between gap-4">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-base font-bold text-slate-900">Tháng {invoice.month}</span>
+                      <Badge variant={invoiceBadgeVariant(invoice.status)} dot>
+                        {RESIDENT_INVOICE_STATUS_LABELS[invoice.status] || invoice.status}
+                      </Badge>
+                    </div>
+                    <dl className="space-y-1.5 text-sm">
+                      <div className="flex justify-between">
+                        <dt className="text-slate-500">Tổng tiền</dt>
+                        <dd className="font-bold text-slate-900">{formatResidentMoney(invoice.totalAmount)}</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-slate-500">Đã thanh toán</dt>
+                        <dd className="font-semibold text-emerald-700">{formatResidentMoney(invoice.paidAmount)}</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-slate-500">Còn thiếu</dt>
+                        <dd className="font-semibold text-rose-600">{formatResidentMoney(remaining)}</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-slate-500">Hạn thanh toán</dt>
+                        <dd className="text-slate-700">{formatResidentDate(invoice.dueDate)}</dd>
+                      </div>
+                    </dl>
                   </div>
-                  <dl className="space-y-1.5 text-sm">
-                    <div className="flex justify-between">
-                      <dt className="text-slate-500">Tổng tiền</dt>
-                      <dd className="font-bold text-slate-900">{formatResidentMoney(invoice.totalAmount)}</dd>
-                    </div>
-                    <div className="flex justify-between">
-                      <dt className="text-slate-500">Đã thanh toán</dt>
-                      <dd className="font-semibold text-emerald-700">{formatResidentMoney(invoice.paidAmount)}</dd>
-                    </div>
-                    <div className="flex justify-between">
-                      <dt className="text-slate-500">Hạn thanh toán</dt>
-                      <dd className="text-slate-700">{formatResidentDate(invoice.dueDate)}</dd>
-                    </div>
-                  </dl>
-                </div>
 
-                <Button variant="primary" size="sm" onClick={() => openInvoiceDetail(invoice)}>
-                  Xem chi tiết và thanh toán
-                </Button>
-              </div>
-            </Card>
-          ))}
+                  <Button variant="primary" size="sm" onClick={() => openInvoiceDetail(invoice)}>
+                    Xem chi tiết và thanh toán
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
         </div>
       )}
 
@@ -326,6 +334,15 @@ export const ResidentInvoicesPage: React.FC = () => {
                 <span className="text-slate-500">Đã thanh toán</span>
                 <span className="font-semibold text-emerald-700">
                   {formatResidentMoney(qrData?.paidAmount ?? selectedInvoice.paidAmount)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Còn thiếu</span>
+                <span className="font-semibold text-rose-600">
+                  {formatResidentMoney(
+                    qrData?.remainingAmount ??
+                      computeResidentRemainingAmount(selectedInvoice.totalAmount, selectedInvoice.paidAmount)
+                  )}
                 </span>
               </div>
               <div className="flex justify-between">

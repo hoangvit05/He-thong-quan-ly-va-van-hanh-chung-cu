@@ -7,6 +7,7 @@ import {
   Modal,
   SecureMediaViewer,
 } from '../../components/common';
+import { formatTicketCategoryLabel } from '../../constants/ticketCategories';
 import {
   TechnicianUser,
   TicketItem,
@@ -69,7 +70,7 @@ export const AssignTechnicianModal: React.FC<AssignTechnicianModalProps> = ({
           }}
         >
           <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
-            Hạng mục: {ticket.category}
+            Hạng mục: {formatTicketCategoryLabel(ticket.category)}
           </div>
           <div style={{ color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
             Căn hộ:{' '}
@@ -181,7 +182,7 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`Chi Tiết Sự Cố #${ticket.id} - ${ticket.category}`}
+      title={`Chi Tiết Sự Cố #${ticket.id} - ${formatTicketCategoryLabel(ticket.category)}`}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: '75vh', overflowY: 'auto' }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', fontSize: '0.875rem' }}>

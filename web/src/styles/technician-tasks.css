@@ -10,7 +10,7 @@
 }
 
 /* 1. HEADER & GREETING BANNER */
-.tech-header-card {
+.tech-tasks-page .tech-header-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 0.875rem;
@@ -22,26 +22,26 @@
   gap: 1rem;
 }
 @media (min-width: 768px) {
-  .tech-header-card {
+  .tech-tasks-page .tech-header-card {
     flex-direction: row;
     justify-content: space-between;
     align-items: center;
   }
 }
-.tech-greeting-title {
+.tech-tasks-page .tech-greeting-title {
   font-size: 1.5rem;
   font-weight: 700;
   color: #0f172a;
   margin: 0 0 0.375rem 0;
   line-height: 1.25;
 }
-.tech-greeting-sub {
+.tech-tasks-page .tech-greeting-sub {
   font-size: 0.9375rem;
   color: #64748b;
   margin: 0;
   line-height: 1.4;
 }
-.tech-user-pill {
+.tech-tasks-page .tech-user-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -55,19 +55,19 @@
   align-self: flex-start;
 }
 @media (min-width: 768px) {
-  .tech-user-pill {
+  .tech-tasks-page .tech-user-pill {
     align-self: center;
   }
 }
 
 /* 2. OVERVIEW KPI CARDS */
-.tech-kpi-grid {
+.tech-tasks-page .tech-kpi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 1rem;
   margin-bottom: 1.5rem;
 }
-.kpi-card {
+.tech-tasks-page .kpi-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 0.75rem;
@@ -78,17 +78,17 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
   text-align: left;
 }
-.kpi-card:hover {
+.tech-tasks-page .kpi-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.08);
   border-color: #cbd5e1;
 }
-.kpi-card-active {
+.tech-tasks-page .kpi-card-active {
   border-color: #0284c7;
   background-color: #f0f9ff;
   box-shadow: 0 0 0 2px #38bdf8;
 }
-.kpi-label {
+.tech-tasks-page .kpi-label {
   font-size: 0.875rem;
   font-weight: 600;
   color: #64748b;
@@ -97,21 +97,21 @@
   align-items: center;
   justify-content: space-between;
 }
-.kpi-value {
+.tech-tasks-page .kpi-value {
   font-size: 1.875rem;
   font-weight: 700;
   color: #0f172a;
   margin: 0;
   line-height: 1;
 }
-.kpi-subtext {
+.tech-tasks-page .kpi-subtext {
   font-size: 0.75rem;
   color: #94a3b8;
   margin-top: 0.375rem;
 }
 
 /* 3. FILTER & SEARCH SECTION */
-.tech-controls-card {
+.tech-tasks-page .tech-controls-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 0.75rem;
@@ -122,12 +122,12 @@
   flex-direction: column;
   gap: 1rem;
 }
-.status-pills-row {
+.tech-tasks-page .status-pills-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
-.status-pill-btn {
+.tech-tasks-page .status-pill-btn {
   min-height: 44px;
   padding: 0.5rem 1rem;
   border-radius: 9999px;
@@ -142,26 +142,26 @@
   align-items: center;
   gap: 0.375rem;
 }
-.status-pill-btn:hover {
+.tech-tasks-page .status-pill-btn:hover {
   background: #f8fafc;
   border-color: #94a3b8;
 }
-.status-pill-btn-active {
+.tech-tasks-page .status-pill-btn-active {
   background: #0f172a;
   color: #ffffff;
   border-color: #0f172a;
 }
-.filter-inputs-row {
+.tech-tasks-page .filter-inputs-row {
   display: grid;
   grid-template-columns: 1fr;
   gap: 0.75rem;
 }
 @media (min-width: 768px) {
-  .filter-inputs-row {
+  .tech-tasks-page .filter-inputs-row {
     grid-template-columns: 2fr 1fr auto;
   }
 }
-.form-input, .form-select {
+.tech-tasks-page .form-input, .tech-tasks-page .form-select {
   min-height: 44px;
   padding: 0.625rem 0.875rem;
   font-size: 0.9375rem;
@@ -172,12 +172,12 @@
   box-sizing: border-box;
   width: 100%;
 }
-.form-input:focus, .form-select:focus {
+.tech-tasks-page .form-input:focus, .tech-tasks-page .form-select:focus {
   outline: none;
   border-color: #0284c7;
   box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
 }
-.refresh-btn {
+.tech-tasks-page .refresh-btn {
   min-height: 44px;
   padding: 0.625rem 1.25rem;
   background: #f1f5f9;
@@ -194,24 +194,24 @@
   gap: 0.5rem;
   transition: all 0.15s ease;
 }
-.refresh-btn:hover {
+.tech-tasks-page .refresh-btn:hover {
   background: #e2e8f0;
 }
 
 /* 4. TASK CARDS GRID */
-.tasks-grid {
+.tech-tasks-page .tasks-grid {
   display: grid;
   grid-template-columns: 1fr;
   gap: 1.25rem;
   margin-bottom: 2rem;
 }
 @media (min-width: 900px) {
-  .tasks-grid {
+  .tech-tasks-page .tasks-grid {
     grid-template-columns: repeat(2, 1fr);
   }
 }
 
-.task-card {
+.tech-tasks-page .task-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 0.875rem;
@@ -221,11 +221,11 @@
   overflow: hidden;
   transition: box-shadow 0.2s ease, border-color 0.2s ease;
 }
-.task-card:hover {
+.tech-tasks-page .task-card:hover {
   box-shadow: 0 6px 12px -2px rgba(0, 0, 0, 0.08);
   border-color: #cbd5e1;
 }
-.task-card-header {
+.tech-tasks-page .task-card-header {
   padding: 1rem 1.25rem;
   background-color: #f8fafc;
   border-bottom: 1px solid #f1f5f9;
@@ -235,7 +235,7 @@
   flex-wrap: wrap;
   gap: 0.5rem;
 }
-.task-ticket-id {
+.tech-tasks-page .task-ticket-id {
   font-size: 0.9375rem;
   font-weight: 700;
   color: #0f172a;
@@ -243,14 +243,14 @@
   align-items: center;
   gap: 0.375rem;
 }
-.task-card-body {
+.tech-tasks-page .task-card-body {
   padding: 1.25rem;
   display: flex;
   flex-direction: column;
   gap: 0.875rem;
   flex-grow: 1;
 }
-.task-location-row {
+.tech-tasks-page .task-location-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -262,7 +262,7 @@
   border-radius: 0.375rem;
   border: 1px solid #bae6fd;
 }
-.task-resident-row {
+.tech-tasks-page .task-resident-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -273,7 +273,7 @@
   border-radius: 0.375rem;
   border: 1px solid #f1ede4;
 }
-.phone-link {
+.tech-tasks-page .phone-link {
   color: #0284c7;
   text-decoration: none;
   font-weight: 600;
@@ -285,17 +285,17 @@
   border-radius: 0.25rem;
   border: 1px solid #e0f2fe;
 }
-.phone-link:hover {
+.tech-tasks-page .phone-link:hover {
   text-decoration: underline;
 }
-.task-title {
+.tech-tasks-page .task-title {
   font-size: 1.125rem;
   font-weight: 700;
   color: #0f172a;
   margin: 0;
   line-height: 1.35;
 }
-.task-category-tag {
+.tech-tasks-page .task-category-tag {
   display: inline-block;
   font-size: 0.75rem;
   font-weight: 600;
@@ -305,7 +305,7 @@
   color: #475569;
   margin-bottom: 0.375rem;
 }
-.task-desc {
+.tech-tasks-page .task-desc {
   font-size: 0.9375rem;
   color: #334155;
   line-height: 1.5;
@@ -313,7 +313,7 @@
   background: #ffffff;
   word-break: break-word;
 }
-.task-materials-box {
+.tech-tasks-page .task-materials-box {
   background-color: #fffbeb;
   border: 1px solid #fde68a;
   border-radius: 0.5rem;
@@ -321,25 +321,25 @@
   font-size: 0.875rem;
   color: #92400e;
 }
-.task-materials-title {
+.tech-tasks-page .task-materials-title {
   font-weight: 700;
   margin-bottom: 0.25rem;
   display: flex;
   align-items: center;
   gap: 0.375rem;
 }
-.task-materials-content {
+.tech-tasks-page .task-materials-content {
   margin: 0;
   white-space: pre-wrap;
   line-height: 1.4;
   color: #78350f;
 }
-.task-photos-row {
+.tech-tasks-page .task-photos-row {
   display: flex;
   gap: 0.75rem;
   flex-wrap: wrap;
 }
-.photo-thumb-btn {
+.tech-tasks-page .photo-thumb-btn {
   background: none;
   border: 1px solid #cbd5e1;
   border-radius: 0.375rem;
@@ -350,18 +350,18 @@
   height: 72px;
   position: relative;
 }
-.photo-thumb-img {
+.tech-tasks-page .photo-thumb-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.task-rating-box {
+.tech-tasks-page .task-rating-box {
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 0.5rem;
   padding: 0.75rem;
 }
-.task-card-footer {
+.tech-tasks-page .task-card-footer {
   padding: 1rem 1.25rem;
   background-color: #f8fafc;
   border-top: 1px solid #e2e8f0;
@@ -369,14 +369,14 @@
   flex-direction: column;
   gap: 0.625rem;
 }
-.task-actions-row {
+.tech-tasks-page .task-actions-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.625rem;
 }
 
 /* 5. BUTTONS (TOUCH TARGET >= 44PX) */
-.btn {
+.tech-tasks-page .btn {
   min-height: 44px;
   padding: 0.625rem 1.125rem;
   border-radius: 0.5rem;
@@ -393,43 +393,43 @@
   text-decoration: none;
   flex: 1;
 }
-.btn-primary {
+.tech-tasks-page .btn-primary {
   background-color: #0f172a;
   color: #ffffff;
 }
-.btn-primary:hover {
+.tech-tasks-page .btn-primary:hover {
   background-color: #1e293b;
 }
-.btn-success {
+.tech-tasks-page .btn-success {
   background-color: #047857;
   color: #ffffff;
 }
-.btn-success:hover {
+.tech-tasks-page .btn-success:hover {
   background-color: #065f46;
 }
-.btn-secondary {
+.tech-tasks-page .btn-secondary {
   background-color: #ffffff;
   border-color: #cbd5e1;
   color: #334155;
 }
-.btn-secondary:hover {
+.tech-tasks-page .btn-secondary:hover {
   background-color: #f8fafc;
   border-color: #94a3b8;
 }
-.btn-warning {
+.tech-tasks-page .btn-warning {
   background-color: #b45309;
   color: #ffffff;
 }
-.btn-warning:hover {
+.tech-tasks-page .btn-warning:hover {
   background-color: #92400e;
 }
-.btn:disabled {
+.tech-tasks-page .btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
 
 /* 6. STATUS BADGES */
-.badge {
+.tech-tasks-page .badge {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
@@ -439,69 +439,69 @@
   font-weight: 600;
   line-height: 1;
 }
-.badge-dot {
+.tech-tasks-page .badge-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
 }
-.badge-assigned {
+.tech-tasks-page .badge-assigned {
   background-color: #fef3c7;
   color: #92400e;
   border: 1px solid #fde68a;
 }
-.dot-assigned { background-color: #d97706; }
+.tech-tasks-page .dot-assigned { background-color: #d97706; }
 
-.badge-in-progress {
+.tech-tasks-page .badge-in-progress {
   background-color: #dbeafe;
   color: #1e40af;
   border: 1px solid #bfdbfe;
 }
-.dot-in-progress { background-color: #2563eb; }
+.tech-tasks-page .dot-in-progress { background-color: #2563eb; }
 
-.badge-completed {
+.tech-tasks-page .badge-completed {
   background-color: #d1fae5;
   color: #065f46;
   border: 1px solid #a7f3d0;
 }
-.dot-completed { background-color: #059669; }
+.tech-tasks-page .dot-completed { background-color: #059669; }
 
-.badge-closed {
+.tech-tasks-page .badge-closed {
   background-color: #f1f5f9;
   color: #475569;
   border: 1px solid #e2e8f0;
 }
-.dot-closed { background-color: #64748b; }
+.tech-tasks-page .dot-closed { background-color: #64748b; }
 
-.badge-pending {
+.tech-tasks-page .badge-pending {
   background-color: #f3f4f6;
   color: #4b5563;
 }
-.dot-pending { background-color: #9ca3af; }
+.tech-tasks-page .dot-pending { background-color: #9ca3af; }
 
 /* 7. STAR RATING */
-.rating-container {
+.tech-tasks-page .rating-container {
   display: flex;
   align-items: center;
   gap: 0.5rem;
 }
-.stars-row {
+.tech-tasks-page .stars-row {
   display: flex;
   gap: 0.125rem;
 }
-.star-item {
+.tech-tasks-page .star-item {
   font-size: 1.125rem;
   line-height: 1;
 }
-.star-filled { color: #f59e0b; }
-.star-empty { color: #cbd5e1; }
-.rating-text {
+.tech-tasks-page .star-filled { color: #f59e0b; }
+.tech-tasks-page .star-empty { color: #cbd5e1; }
+.tech-tasks-page .rating-text {
   font-size: 0.8125rem;
   font-weight: 600;
   color: #475569;
 }
 
 /* 8. MODALS & POPUPS */
-.modal-overlay {
+.tech-tasks-page .modal-overlay {
   position: fixed;
   top: 0;
   left: 0;
@@ -516,7 +516,7 @@
   padding: 1rem;
   box-sizing: border-box;
 }
-.modal-card {
+.tech-tasks-page .modal-card {
   background: #ffffff;
   border-radius: 0.875rem;
   border: 1px solid #e2e8f0;
@@ -528,7 +528,7 @@
   display: flex;
   flex-direction: column;
 }
-.modal-header {
+.tech-tasks-page .modal-header {
   padding: 1.125rem 1.5rem;
   border-bottom: 1px solid #e2e8f0;
   background-color: #f8fafc;
@@ -536,13 +536,13 @@
   justify-content: space-between;
   align-items: center;
 }
-.modal-title {
+.tech-tasks-page .modal-title {
   font-size: 1.125rem;
   font-weight: 700;
   color: #0f172a;
   margin: 0;
 }
-.modal-close-btn {
+.tech-tasks-page .modal-close-btn {
   min-height: 40px;
   min-width: 40px;
   background: none;
@@ -555,17 +555,17 @@
   justify-content: center;
   border-radius: 0.375rem;
 }
-.modal-close-btn:hover {
+.tech-tasks-page .modal-close-btn:hover {
   color: #0f172a;
   background: #f1f5f9;
 }
-.modal-body {
+.tech-tasks-page .modal-body {
   padding: 1.5rem;
   display: flex;
   flex-direction: column;
   gap: 1.125rem;
 }
-.modal-footer {
+.tech-tasks-page .modal-footer {
   padding: 1rem 1.5rem;
   border-top: 1px solid #f1f5f9;
   background-color: #f8fafc;
@@ -575,7 +575,7 @@
 }
 
 /* 9. TOAST NOTIFICATION */
-.toast-banner {
+.tech-tasks-page .toast-banner {
   position: fixed;
   bottom: 1.5rem;
   right: 1.5rem;
@@ -590,17 +590,17 @@
   font-size: 0.9375rem;
   font-weight: 500;
 }
-.toast-success {
+.tech-tasks-page .toast-success {
   background-color: #065f46;
   color: #ffffff;
   border: 1px solid #047857;
 }
-.toast-error {
+.tech-tasks-page .toast-error {
   background-color: #991b1b;
   color: #ffffff;
   border: 1px solid #b91c1c;
 }
-.toast-close-btn {
+.tech-tasks-page .toast-close-btn {
   background: none;
   border: none;
   color: #ffffff;
@@ -611,7 +611,7 @@
 }
 
 /* 10. EMPTY & LOADING STATES */
-.state-empty-box {
+.tech-tasks-page .state-empty-box {
   background: #ffffff;
   border: 1px dashed #cbd5e1;
   border-radius: 0.875rem;
@@ -619,20 +619,20 @@
   text-align: center;
   margin: 1.5rem 0;
 }
-.state-empty-title {
+.tech-tasks-page .state-empty-title {
   font-size: 1.125rem;
   font-weight: 700;
   color: #334155;
   margin: 0.5rem 0;
 }
-.state-empty-desc {
+.tech-tasks-page .state-empty-desc {
   font-size: 0.9375rem;
   color: #64748b;
   margin: 0;
 }
 
 /* 11. PAGINATION ROW */
-.pagination-bar {
+.tech-tasks-page .pagination-bar {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -643,15 +643,15 @@
   flex-wrap: wrap;
   gap: 0.75rem;
 }
-.pagination-info {
+.tech-tasks-page .pagination-info {
   font-size: 0.875rem;
   color: #475569;
 }
-.pagination-btns {
+.tech-tasks-page .pagination-btns {
   display: flex;
   gap: 0.5rem;
 }
-.pagination-btn {
+.tech-tasks-page .pagination-btn {
   min-height: 40px;
   padding: 0.375rem 0.875rem;
   border: 1px solid #cbd5e1;
@@ -662,10 +662,10 @@
   color: #334155;
   cursor: pointer;
 }
-.pagination-btn:hover:not(:disabled) {
+.tech-tasks-page .pagination-btn:hover:not(:disabled) {
   background: #f1f5f9;
 }
-.pagination-btn:disabled {
+.tech-tasks-page .pagination-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }

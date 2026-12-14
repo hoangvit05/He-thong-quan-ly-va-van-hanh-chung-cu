@@ -1,5 +1,6 @@
 import React from 'react';
 import { SecureMediaViewer } from '../../components/common';
+import { formatTicketCategoryLabel } from '../../constants/ticketCategories';
 import {
   ConfirmedMediaAsset,
   MediaResourceType,
@@ -60,9 +61,9 @@ export const AcceptTaskModal: React.FC<AcceptTaskModalProps> = ({
             </strong>.
           </p>
           <div style={{ background: '#f8fafc', padding: '0.875rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: '0.875rem', color: '#64748b' }}>Hạng mục: {ticket.category}</div>
+            <div style={{ fontSize: '0.875rem', color: '#64748b' }}>Hạng mục: {formatTicketCategoryLabel(ticket.category)}</div>
             <div style={{ fontSize: '0.9375rem', fontWeight: 600, color: '#0f172a', marginTop: '0.25rem' }}>
-              {ticket.title || ticket.category}
+              {ticket.title || formatTicketCategoryLabel(ticket.category)}
             </div>
             <div style={{ fontSize: '0.875rem', color: '#475569', marginTop: '0.25rem' }}>
               Mô tả: {ticket.description}
@@ -505,13 +506,13 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({ ticket, on
         </div>
         <div className="modal-body">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="task-category-tag">Phân loại: {ticket.category}</span>
+            <span className="task-category-tag">Phân loại: {formatTicketCategoryLabel(ticket.category)}</span>
             {renderTicketStatusBadge(ticket.status)}
           </div>
 
           <div>
             <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.25rem', color: '#0f172a' }}>
-              {ticket.title || ticket.category}
+              {ticket.title || formatTicketCategoryLabel(ticket.category)}
             </h3>
             <p style={{ margin: 0, fontSize: '0.9375rem', color: '#334155', lineHeight: 1.5 }}>
               {ticket.description}

@@ -4,7 +4,7 @@
 // Mục tiêu: Kiểm thử trực tiếp production functions từ auth.ts, menu.ts & axiosClient.ts
 // =========================================================================
 
-import { describe, it, beforeEach } from 'node:test';
+import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,7 +45,21 @@ import {
   evaluateRouteAccess,
   applyRequestAuth,
   formatAxiosError,
+  setSlotAuthSession,
+  switchTestActorSession,
+  logoutSlotSession,
+  readTestSessionVault,
+  clearAllTestSessions,
+  resetMemoryTestVaultForTests,
+  getAuthSessionEpoch,
+  getActiveSessionAbortSignal,
+  getAuthSnapshot,
 } from '../src/utils/auth.ts';
+
+import {
+  resolvePortalMode,
+  getPortalModeConfig,
+} from '../src/utils/portalMode.ts';
 
 import { MENU_ITEMS } from '../src/constants/menu.ts';
 
@@ -903,5 +917,249 @@ describe('5. Pagination Recovery & Request Flow Regression Suite', () => {
     assert(envSource.includes('Development'), 'Chứa hướng dẫn Development');
     assert(envSource.includes('Production'), 'Chứa hướng dẫn Production');
     assert(envSource.includes('Same-Origin'), 'Chứa hướng dẫn Same-Origin');
+  });
+});
+
+describe('6. Unified Web Portal - PortalMode & Multi-Actor Session Vault (Prompt 2)', () => {
+  const prevSessionStorage = globalThis.sessionStorage;
+
+  beforeEach(() => {
+    mockStorage.clear();
+    globalThis.sessionStorage = new MockLocalStorage();
+    resetMemoryTestVaultForTests();
+  });
+
+  afterEach(() => {
+    clearAllTestSessions();
+    globalThis.sessionStorage = prevSessionStorage;
+  });
+
+  it('TC46: portalMode Fail-Closed - Production build luôn khóa về REAL MODE, chỉ bật TEST MODE khi đủ cả 4 điều kiện Dev + Test', () => {
+    // Kịch bản 1: Vite Development + mode=test + VITE_PORTAL_MODE=test -> TEST MODE
+    assert.strictEqual(
+      resolvePortalMode({ portalModeEnv: 'test', viteMode: 'test', isDev: true, isProd: false }),
+      'test',
+      'Chỉ mở TEST MODE khi đồng thời DEV=true, PROD=false, MODE=test và VITE_PORTAL_MODE=test'
+    );
+
+    // Kịch bản 2: Vite Development + mode=real (kể cả VITE_PORTAL_MODE=test) -> REAL MODE
+    assert.strictEqual(
+      resolvePortalMode({ portalModeEnv: 'real', viteMode: 'real', isDev: true, isProd: false }),
+      'real'
+    );
+    assert.strictEqual(
+      resolvePortalMode({ portalModeEnv: 'test', viteMode: 'real', isDev: true, isProd: false }),
+      'real',
+      'Vite dev mode=real vẫn phải khóa về real kể cả khi VITE_PORTAL_MODE=test'
+    );
+    assert.strictEqual(
+      resolvePortalMode({ portalModeEnv: 'test', viteMode: 'development', isDev: true, isProd: false }),
+      'real',
+      'Vite dev mặc định (mode=development) cũng phải khóa về real nếu không chạy --mode test'
+    );
+
+    // Kịch bản 3: Production Build + mode=production -> REAL MODE
+    assert.strictEqual(
+      resolvePortalMode({ portalModeEnv: 'test', viteMode: 'production', isDev: false, isProd: true }),
+      'real',
+      'Production build mode=production bắt buộc Fail-Closed về real'
+    );
+
+    // Kịch bản 4: Production Build + mode=test -> REAL MODE (Không ngoại lệ khi PROD === true)
+    assert.strictEqual(
+      resolvePortalMode({ portalModeEnv: 'test', viteMode: 'test', isDev: false, isProd: true }),
+      'real',
+      'Production build với --mode test vẫn bắt buộc Fail-Closed về real khi PROD=true'
+    );
+    assert.strictEqual(
+      resolvePortalMode({ portalModeEnv: 'test', viteMode: 'test', isDev: true, isProd: true }),
+      'real',
+      'Chỉ cần PROD=true phải luôn ép về real không ngoại lệ'
+    );
+
+    // Kịch bản 5: Không có biến môi trường -> REAL MODE
+    assert.strictEqual(
+      resolvePortalMode({ portalModeEnv: undefined, viteMode: undefined, isDev: undefined, isProd: undefined }),
+      'real'
+    );
+    assert.strictEqual(resolvePortalMode(), 'real');
+
+    // Kịch bản 6: Giá trị môi trường không hợp lệ -> REAL MODE
+    assert.strictEqual(
+      resolvePortalMode({ portalModeEnv: 'sandbox', viteMode: 'test', isDev: true, isProd: false }),
+      'real'
+    );
+    assert.strictEqual(
+      resolvePortalMode({ portalModeEnv: 'true', viteMode: 'test', isDev: true, isProd: false }),
+      'real'
+    );
+    assert.strictEqual(
+      resolvePortalMode({ portalModeEnv: 'test', viteMode: 'staging', isDev: true, isProd: false }),
+      'real'
+    );
+
+    const realCfg = getPortalModeConfig('real');
+    assert.strictEqual(realCfg.allowActorSwitching, false);
+    assert.strictEqual(realCfg.allowMultiSessionVault, false);
+    assert.strictEqual(realCfg.storageType, 'localStorage');
+
+    const testCfg = getPortalModeConfig('test');
+    assert.strictEqual(testCfg.allowActorSwitching, true);
+    assert.strictEqual(testCfg.allowMultiSessionVault, true);
+    assert.strictEqual(testCfg.storageType, 'sessionStorage');
+  });
+
+  it('TC47: TEST MODE Session Vault giữ độc lập 4 actor trong sessionStorage và chuyển đổi không mất phiên', () => {
+    const r1 = setSlotAuthSession('ADMIN', 'jwt-admin-1', { id: 1, role: 'ADMIN', username: 'admin' }, { mode: 'test' });
+    const r2 = setSlotAuthSession('BQL', 'jwt-bql-2', { id: 2, role: 'BQL', username: 'bql_01' }, { mode: 'test' });
+    const r3 = setSlotAuthSession('TECHNICIAN', 'jwt-tech-3', { id: 3, role: 'TECHNICIAN', username: 'tech_01' }, { mode: 'test' });
+    const r4 = setSlotAuthSession(
+      'RESIDENT',
+      'jwt-res-4',
+      { id: 4, role: 'RESIDENT', username: 'cudan_101_1', isApproved: true },
+      { mode: 'test' }
+    );
+    assert.strictEqual(r1.ok && r2.ok && r3.ok && r4.ok, true);
+
+    // Chuyển qua lại giữa các actor: tuyệt đối không chạm localStorage và giữ đủ 4 JWT trong sessionStorage
+    assert.strictEqual(mockStorage.getItem('token'), null, 'TEST MODE không ghi đè token vào localStorage');
+    assert.strictEqual(getStoredToken('test'), 'jwt-res-4');
+
+    const swBql = switchTestActorSession('BQL', 'test');
+    assert.strictEqual(swBql.ok, true);
+    assert.strictEqual(swBql.hasSession, true);
+    assert.strictEqual(getStoredToken('test'), 'jwt-bql-2');
+    assert.strictEqual(getStoredUser('test')?.username, 'bql_01');
+
+    const vault = readTestSessionVault();
+    assert.strictEqual(vault.slots.ADMIN?.token, 'jwt-admin-1');
+    assert.strictEqual(vault.slots.BQL?.token, 'jwt-bql-2');
+    assert.strictEqual(vault.slots.TECHNICIAN?.token, 'jwt-tech-3');
+    assert.strictEqual(vault.slots.RESIDENT?.token, 'jwt-res-4');
+  });
+
+  it('TC48: TEST MODE chặn gán sai Role vào slot và chặn dùng chung 1 user cho nhiều slot', () => {
+    const mismatch = setSlotAuthSession(
+      'TECHNICIAN',
+      'jwt-bql-fake-slot',
+      { id: 20, role: 'BQL', username: 'bql_02' },
+      { mode: 'test' }
+    );
+    assert.strictEqual(mismatch.ok, false);
+    assert.match(mismatch.error || '', /không khớp với khe TECHNICIAN/);
+
+    const validAdmin = setSlotAuthSession('ADMIN', 'jwt-a', { id: 99, role: 'ADMIN', username: 'admin' }, { mode: 'test' });
+    assert.strictEqual(validAdmin.ok, true);
+
+    // Ngay cả khi một bản ghi có id trùng bị tiêm vào cấu trúc hợp đồng, phải bị từ chối ở cấp kiểm tra trùng user.id
+    const duplicateId = setSlotAuthSession('BQL', 'jwt-b', { id: 99, role: 'BQL', username: 'bql_dup' }, { mode: 'test' });
+    assert.strictEqual(duplicateId.ok, false);
+    assert.match(duplicateId.error || '', /Không được dùng chung/);
+  });
+
+  it('TC49: Logout một slot trong TEST MODE gọi /logout bằng đúng JWT slot đó và giữ nguyên 3 slot còn lại', async () => {
+    setSlotAuthSession('ADMIN', 'jwt-admin-keep', { id: 1, role: 'ADMIN', username: 'admin' }, { mode: 'test' });
+    setSlotAuthSession('BQL', 'jwt-bql-keep', { id: 2, role: 'BQL', username: 'bql_01' }, { mode: 'test' });
+    setSlotAuthSession('TECHNICIAN', 'jwt-tech-logout', { id: 3, role: 'TECHNICIAN', username: 'tech_01' }, { mode: 'test' });
+    setSlotAuthSession('RESIDENT', 'jwt-res-keep', { id: 4, role: 'RESIDENT', username: 'cudan_101', isApproved: true }, { mode: 'test' });
+
+    switchTestActorSession('BQL', 'test');
+    const capturedLogoutTokens = [];
+
+    // Chủ động đăng xuất slot TECHNICIAN trong khi đang đứng ở BQL
+    await logoutSlotSession(
+      'TECHNICIAN',
+      async (slotToken) => {
+        capturedLogoutTokens.push(slotToken);
+      },
+      'test'
+    );
+
+    assert.deepStrictEqual(capturedLogoutTokens, ['jwt-tech-logout']);
+    const vault = readTestSessionVault();
+    assert.strictEqual(vault.slots.TECHNICIAN, undefined, 'Slot TECHNICIAN phải bị xóa');
+    assert.strictEqual(vault.slots.ADMIN?.token, 'jwt-admin-keep');
+    assert.strictEqual(vault.slots.BQL?.token, 'jwt-bql-keep');
+    assert.strictEqual(vault.slots.RESIDENT?.token, 'jwt-res-keep');
+    assert.strictEqual(getStoredToken('test'), 'jwt-bql-keep', 'Phiên BQL đang active phải còn nguyên');
+  });
+
+  it('TC50: Cô lập in-flight request khi chuyển actor (AbortSignal, epoch check) và phân biệt 401/403 trong TEST MODE', () => {
+    setSlotAuthSession('BQL', 'jwt-bql-in-flight', { id: 2, role: 'BQL', username: 'bql_01' }, { mode: 'test' });
+    setSlotAuthSession('RESIDENT', 'jwt-res-current', { id: 4, role: 'RESIDENT', username: 'cudan_101', isApproved: true }, { mode: 'test' });
+
+    switchTestActorSession('BQL', 'test');
+    const bqlSignal = getActiveSessionAbortSignal();
+    const staleConfig = applyRequestAuth({ headers: {} }, () => getStoredToken('test'));
+    const bqlEpoch = getAuthSessionEpoch();
+    assert.strictEqual(staleConfig.__authSessionEpoch, bqlEpoch);
+    assert.strictEqual(staleConfig.headers.Authorization, 'Bearer jwt-bql-in-flight');
+
+    // Chuyển sang RESIDENT -> hủy signal của BQL và tăng epoch
+    switchTestActorSession('RESIDENT', 'test');
+    assert.strictEqual(bqlSignal?.aborted, true, 'Signal của actor cũ phải bị abort khi chuyển phiên');
+    assert.notStrictEqual(getAuthSessionEpoch(), bqlEpoch);
+
+    // Nếu response lỗi 401 của request cũ từ BQL đến muộn -> chỉ xử lý slot BQL cũ, không đụng phiên RESIDENT đang active
+    formatAxiosError(
+      {
+        config: staleConfig,
+        response: { status: 401, data: { message: 'Old BQL token expired' } },
+      },
+      clearAuthSession,
+      '/resident/profile',
+      undefined,
+      'test'
+    );
+    assert.strictEqual(getStoredToken('test'), 'jwt-res-current', 'Request 401 cũ không được xóa phiên RESIDENT mới');
+    assert.strictEqual(readTestSessionVault().slots.BQL, undefined, 'Slot BQL có token hết hạn phải bị thu dọn');
+
+    // Lỗi 403 thiếu quyền trên slot đang active: giữ nguyên phiên hiện tại
+    const activeReqCfg = applyRequestAuth({ headers: {} }, () => getStoredToken('test'));
+    activeReqCfg.__authActorRole = 'RESIDENT';
+    const err403 = formatAxiosError(
+      {
+        config: activeReqCfg,
+        response: { status: 403, data: { message: 'Bạn không có quyền truy cập tài nguyên này.' } },
+      },
+      clearAuthSession,
+      '/resident/profile',
+      undefined,
+      'test'
+    );
+    assert.strictEqual(err403.status, 403);
+    assert.strictEqual(getStoredToken('test'), 'jwt-res-current', '403 thiếu quyền không được làm mất phiên');
+
+    const snapshot = getAuthSnapshot('test');
+    assert.strictEqual(snapshot.activeActor, 'RESIDENT');
+    assert.strictEqual(snapshot.isAuthenticated, true);
+  });
+
+  it('TC51: Kiểm tra hợp đồng Unified Portal UI (Header 4 actor, AuthContext, Sidebar động, Socket reactive, Outlet key)', () => {
+    const readSrc = (rel) => fs.readFileSync(path.join(__dirname, '../src', rel), 'utf8');
+
+    const appSrc = readSrc('App.tsx');
+    assert(appSrc.includes('AuthProvider'), 'App.tsx phải bọc <AuthProvider>');
+
+    const headerSrc = readSrc('components/Layout/Header.tsx');
+    for (const actor of ['ADMIN', 'BQL', 'TECHNICIAN', 'RESIDENT']) {
+      assert(headerSrc.includes(`'${actor}'`) || headerSrc.includes(`>${actor}<`), `Header phải có nút ${actor}`);
+    }
+    assert(headerSrc.includes('switchActor'), 'Header phải gọi switchActor từ AuthContext');
+    assert(headerSrc.includes('logoutActiveSlot'), 'Header phải gọi logoutActiveSlot');
+
+    const sidebarSrc = readSrc('components/Layout/Sidebar.tsx');
+    assert(sidebarSrc.includes('useAuth'), 'Sidebar phải dùng AuthContext');
+    assert(!sidebarSrc.includes('BQL CHUNG CƯ'), 'Sidebar không được hardcode thương hiệu BQL CHUNG CƯ cho mọi actor');
+
+    const layoutSrc = readSrc('components/Layout/AppLayout.tsx');
+    assert(layoutSrc.includes('<Outlet key={'), 'AppLayout phải gán key theo phiên lên <Outlet> để remount sạch khi chuyển actor');
+
+    const socketSrc = readSrc('utils/useResidentNotificationSocket.ts');
+    assert(socketSrc.includes('subscribeAuthSessionChanges'), 'Socket hook phải theo dõi thay đổi phiên');
+    assert(socketSrc.includes("sessionState.role !== 'RESIDENT'"), 'Socket hook chỉ kết nối khi actor hiện tại là RESIDENT');
+
+    const guardSrc = readSrc('routes/RouteGuard.tsx');
+    assert(guardSrc.includes('useAuth'), 'RouteGuard phải đọc phiên từ AuthContext');
   });
 });

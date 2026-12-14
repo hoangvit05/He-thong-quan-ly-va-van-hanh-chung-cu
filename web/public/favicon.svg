@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Apartment Portal">
+  <rect width="64" height="64" rx="14" fill="#4f46e5" />
+  <path d="M16 50V18a2 2 0 0 1 2-2h18a2 2 0 0 1 2 2v32" fill="#ffffff" />
+  <path d="M38 50V26a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v24" fill="#c7d2fe" />
+  <rect x="21" y="21" width="4" height="5" rx="0.8" fill="#4f46e5" />
+  <rect x="29" y="21" width="4" height="5" rx="0.8" fill="#4f46e5" />
+  <rect x="21" y="30" width="4" height="5" rx="0.8" fill="#4f46e5" />
+  <rect x="29" y="30" width="4" height="5" rx="0.8" fill="#4f46e5" />
+  <rect x="24" y="40" width="6" height="10" rx="1" fill="#312e81" />
+  <rect x="42" y="30" width="4" height="5" rx="0.8" fill="#4f46e5" />
+  <rect x="42" y="39" width="4" height="5" rx="0.8" fill="#4f46e5" />
+</svg>

@@ -1,19 +1,66 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { MENU_ITEMS, AppRole } from '../../constants/menu';
-import { getStoredUser } from '../../utils/auth';
+import { useAuth } from '../../contexts/AuthContext';
 
 export interface SidebarProps {
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen = false, onCloseMobile }) => {
-  const user = getStoredUser();
-  const userRole = (user?.role || '') as AppRole;
+const SIDEBAR_BRAND_META: Record<
+  AppRole,
+  {
+    title: string;
+    subtitle: string;
+    badgeBg: string;
+    shortCode: string;
+    roleLabel: string;
+  }
+> = {
+  ADMIN: {
+    title: 'QUẢN TRỊ HỆ THỐNG',
+    subtitle: 'Cổng quản trị',
+    badgeBg: 'bg-rose-600',
+    shortCode: 'AD',
+    roleLabel: 'Quản trị viên (ADMIN)',
+  },
+  BQL: {
+    title: 'BAN QUẢN LÝ',
+    subtitle: 'Cổng vận hành',
+    badgeBg: 'bg-indigo-600',
+    shortCode: 'BQ',
+    roleLabel: 'Ban quản lý (BQL)',
+  },
+  TECHNICIAN: {
+    title: 'ĐỘI KỸ THUẬT',
+    subtitle: 'Cổng bảo trì',
+    badgeBg: 'bg-emerald-600',
+    shortCode: 'KT',
+    roleLabel: 'Kỹ thuật viên (TECHNICIAN)',
+  },
+  RESIDENT: {
+    title: 'CỔNG CƯ DÂN',
+    subtitle: 'Tiện ích căn hộ',
+    badgeBg: 'bg-sky-600',
+    shortCode: 'CD',
+    roleLabel: 'Cư dân (RESIDENT)',
+  },
+};
 
-  // Lọc danh sách menu chuẩn xác theo role thực tế nhận từ Backend
+export const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen = false, onCloseMobile }) => {
+  const { activeUser, activeRole } = useAuth();
+  const userRole = (activeRole || '') as AppRole;
+
+  // Lọc danh sách menu chuẩn xác theo role thực tế đang hoạt động trong AuthContext
   const accessibleMenu = MENU_ITEMS.filter((item) => item.roles.includes(userRole));
+  const brand = SIDEBAR_BRAND_META[userRole] ?? {
+    title: 'CỔNG CHUNG CƯ',
+    subtitle: 'Unified Portal',
+    badgeBg: 'bg-indigo-600',
+    shortCode: 'AP',
+    roleLabel: userRole || 'Chưa xác thực',
+  };
 
   return (
     <>
@@ -32,16 +79,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen = false, onCloseM
           isMobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        {/* Header thương hiệu */}
+        {/* Header thương hiệu thay đổi động theo active role */}
         <div className="flex items-center justify-between mb-6 px-2 pt-2 border-b border-slate-800 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center font-black text-white text-base shadow">
-              🏢
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`w-9 h-9 rounded-lg ${brand.badgeBg} flex items-center justify-center font-black text-white text-xs tracking-wider shadow shrink-0`}
+            >
+              {brand.shortCode}
             </div>
-            <div>
-              <div className="text-base font-black text-white tracking-wider">BQL CHUNG CƯ</div>
-              <div className="text-[11px] font-semibold text-indigo-400 uppercase tracking-widest">
-                {userRole === 'RESIDENT' ? 'Cổng cư dân' : 'Cổng vận hành'}
+            <div className="min-w-0">
+              <div className="text-sm font-black text-white tracking-wide truncate">{brand.title}</div>
+              <div className="text-[11px] font-semibold text-indigo-300 uppercase tracking-widest truncate">
+                {brand.subtitle}
               </div>
             </div>
           </div>
@@ -50,7 +99,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen = false, onCloseM
           <button
             type="button"
             onClick={onCloseMobile}
-            className="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition min-h-[44px] min-w-[44px] flex items-center justify-center"
+            className="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
             aria-label="Đóng thanh điều hướng"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -84,8 +133,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen = false, onCloseM
 
         {/* Footer Sidebar: Thông tin phiên làm việc */}
         <div className="mt-auto pt-4 border-t border-slate-800 px-2 text-xs text-slate-400">
-          <div className="font-semibold text-slate-300 truncate">{user?.fullName || user?.username}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Vai trò: {userRole}</div>
+          <div className="font-semibold text-slate-200 truncate">
+            {activeUser?.fullName || activeUser?.username || 'Chưa đăng nhập'}
+          </div>
+          <div className="text-[11px] text-slate-400 mt-0.5 truncate">Vai trò: {brand.roleLabel}</div>
         </div>
       </aside>
     </>

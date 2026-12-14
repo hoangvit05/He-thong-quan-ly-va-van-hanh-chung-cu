@@ -1,4 +1,5 @@
 import { MediaResourceType } from '../../utils/mediaUpload';
+import { TICKET_CATEGORY_FILTER_OPTIONS } from '../../constants/ticketCategories';
 
 // =========================================================================
 // KIỂU DỮ LIỆU & HELPER HIỂN THỊ CHO KHÔNG GIAN KỸ THUẬT VIÊN
@@ -78,12 +79,7 @@ export interface PreviewMediaState {
 
 export const CATEGORY_OPTIONS: { value: string; label: string }[] = [
   { value: '', label: 'Tất cả phân loại sự cố' },
-  { value: 'Điện', label: 'Điện & Chiếu sáng' },
-  { value: 'Nước', label: 'Nước & Hệ thống cấp thoát nước' },
-  { value: 'Thang máy', label: 'Thang máy & Cửa tự động' },
-  { value: 'PCCC', label: 'PCCC & Cảnh báo cháy' },
-  { value: 'Khóa cửa', label: 'Khóa thông minh & Cửa ra vào' },
-  { value: 'Khác', label: 'Sự cố khác' },
+  ...TICKET_CATEGORY_FILTER_OPTIONS,
 ];
 
 export function formatTechnicianDateTime(isoString?: string | null): string {

@@ -1,5 +1,6 @@
 import React from 'react';
 import { SecureMediaViewer } from '../../components/common';
+import { formatTicketCategoryLabel } from '../../constants/ticketCategories';
 import { isSafeMediaUrl } from '../../utils/technicianTaskValidation';
 import {
   PreviewMediaState,
@@ -86,10 +87,10 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
 
         <div>
           <span className="task-category-tag">
-            🏷️ Phân loại: {ticket.category || 'Chưa phân loại'}
+            🏷️ Phân loại: {formatTicketCategoryLabel(ticket.category)}
           </span>
           <h3 className="task-title">
-            {ticket.title || `Báo hỏng: ${ticket.category}`}
+            {ticket.title || `Báo hỏng: ${formatTicketCategoryLabel(ticket.category)}`}
           </h3>
           <p className="task-desc" style={{ marginTop: '0.375rem' }}>
             {ticket.description}

@@ -1,19 +1,46 @@
 import { useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { getApiBaseUrl } from '../api/axiosClient';
-import { getStoredToken } from './auth';
+import { getStoredToken, getStoredUser, subscribeAuthSessionChanges } from './auth';
 
 export const MAX_SERVER_DISCONNECT_RETRIES = 3;
 export const SOCKET_STABILITY_WINDOW_MS = 30000;
 
 /**
  * Kết nối Socket.IO realtime để tự động làm mới bảng tin cư dân khi có `notification:new`.
- * Chỉ giữ kết nối khi tab trình duyệt đang hiển thị, có giới hạn retry khi server ngắt kết nối.
+ * Luôn đồng bộ với active session hiện tại: ngắt kết nối cũ ngay khi đổi actor hoặc thu hồi JWT,
+ * và chỉ giữ kết nối khi tab đang hiển thị cho vai trò RESIDENT hợp lệ.
  */
 export function useResidentNotificationSocket(onRefresh: () => void): boolean {
   const latestRefreshRef = useRef(onRefresh);
   latestRefreshRef.current = onRefresh;
   const [connected, setConnected] = useState(false);
+
+  const [sessionState, setSessionState] = useState(() => ({
+    token: getStoredToken(),
+    role: getStoredUser()?.role,
+    userId: getStoredUser()?.id,
+  }));
+
+  useEffect(() => {
+    const syncSession = () => {
+      const nextToken = getStoredToken();
+      const nextUser = getStoredUser();
+      setSessionState((prev) => {
+        if (
+          prev.token === nextToken &&
+          prev.role === nextUser?.role &&
+          prev.userId === nextUser?.id
+        ) {
+          return prev;
+        }
+        return { token: nextToken, role: nextUser?.role, userId: nextUser?.id };
+      });
+    };
+
+    syncSession();
+    return subscribeAuthSessionChanges(syncSession);
+  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -41,9 +68,12 @@ export function useResidentNotificationSocket(onRefresh: () => void): boolean {
       if (disposed) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
 
-      const token = getStoredToken();
+      const token = sessionState.token;
       const baseUrl = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : '');
-      if (!token || !baseUrl) return;
+      if (!token || sessionState.role !== 'RESIDENT' || !baseUrl) {
+        stop();
+        return;
+      }
 
       stop();
       const attempt = generation;
@@ -80,7 +110,7 @@ export function useResidentNotificationSocket(onRefresh: () => void): boolean {
         });
 
         client.on('auth:revoked', () => {
-          if (disposed || socket !== client || attempt !== generation) return;
+          if (disposed || socket === client || attempt !== generation) return;
           exhausted = true;
           stop();
         });
@@ -101,6 +131,7 @@ export function useResidentNotificationSocket(onRefresh: () => void): boolean {
 
         client.on('connect_error', () => {
           clearStabilityTimer();
+          if (!disposed && socket === client && attempt !== generation) return;
           if (!disposed && socket === client && attempt === generation) {
             setConnected(false);
           }
@@ -132,7 +163,7 @@ export function useResidentNotificationSocket(onRefresh: () => void): boolean {
       }
       stop();
     };
-  }, []);
+  }, [sessionState.role, sessionState.token, sessionState.userId]);
 
   return connected;
 }

@@ -74,3 +74,8 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['RESIDENT'],
   },
 ];
+
+export function getMenuItemsForRole(role?: AppRole): MenuItem[] {
+  if (!role) return [];
+  return MENU_ITEMS.filter((item) => item.roles.includes(role));
+}

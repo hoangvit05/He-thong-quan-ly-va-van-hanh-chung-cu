@@ -2,17 +2,18 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
+import { Header } from '../components/Layout/Header';
 import { MENU_ITEMS } from '../constants/menu';
+import { useAuth } from '../contexts/AuthContext';
 import {
   setAuthSession,
   clearAuthSession,
   getRootRedirectPath,
   consumeAuthRedirectNotice,
-  isAuthenticated,
-  getStoredUser,
   ApiEnvelope,
   LoginResponseData,
   AppRole,
+  WEB_PORTAL_ROLES,
 } from '../utils/auth';
 
 function resolvePostLoginDestination(role: AppRole | undefined, fromState: unknown): string {
@@ -34,6 +35,13 @@ function resolvePostLoginDestination(role: AppRole | undefined, fromState: unkno
   return defaultTarget;
 }
 
+const SLOT_DESCRIPTIONS: Record<AppRole, string> = {
+  ADMIN: 'Quản trị hệ thống & tài khoản nhân sự',
+  BQL: 'Ban quản lý tòa nhà, cư dân, sự cố & thu phí',
+  TECHNICIAN: 'Kỹ thuật viên xử lý bảo trì & vật tư',
+  RESIDENT: 'Cổng cư dân tra cứu căn hộ, hóa đơn & báo hỏng',
+};
+
 export const LoginPage: React.FC = () => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -41,10 +49,37 @@ export const LoginPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [sessionNotice, setSessionNotice] = useState('');
   const [loading, setLoading] = useState(false);
+
   const navigate = useNavigate();
   const location = useLocation();
   const isMountedRef = useRef(true);
   const submitLockRef = useRef(false);
+
+  const {
+    isTestMode,
+    activeActor,
+    activeUser,
+    isAuthenticated,
+    actorSlots,
+    loginIntoSession,
+    getActorDestinationPath,
+  } = useAuth();
+
+  const stateTargetSlot = (location.state as { targetSlot?: unknown } | null)?.targetSlot;
+  const initialSlot: AppRole =
+    typeof stateTargetSlot === 'string' && WEB_PORTAL_ROLES.includes(stateTargetSlot as AppRole)
+      ? (stateTargetSlot as AppRole)
+      : activeActor ?? 'ADMIN';
+
+  const [selectedSlot, setSelectedSlot] = useState<AppRole>(initialSlot);
+
+  useEffect(() => {
+    if (isTestMode && activeActor) {
+      setSelectedSlot(activeActor);
+      setErrorMsg('');
+      setPassword('');
+    }
+  }, [activeActor, isTestMode]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -52,9 +87,10 @@ export const LoginPage: React.FC = () => {
     if (notice) {
       setSessionNotice(notice);
     }
-    if (isAuthenticated()) {
-      const existingUser = getStoredUser();
-      const target = getRootRedirectPath(existingUser?.role);
+    if (isAuthenticated && activeUser?.role) {
+      const target = isTestMode
+        ? getActorDestinationPath(activeUser.role)
+        : getRootRedirectPath(activeUser.role);
       if (target !== '/login') {
         navigate(target, { replace: true });
       }
@@ -62,7 +98,7 @@ export const LoginPage: React.FC = () => {
     return () => {
       isMountedRef.current = false;
     };
-  }, [navigate]);
+  }, [activeUser?.role, getActorDestinationPath, isAuthenticated, isTestMode, navigate]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,55 +131,77 @@ export const LoginPage: React.FC = () => {
     setLoading(true);
 
     try {
-      const res = (await axiosClient.post(API_ENDPOINTS.AUTH.LOGIN, {
-        username: cleanUsername,
-        password,
-      })) as unknown as ApiEnvelope<LoginResponseData> | { token?: string; user?: LoginResponseData['user'] };
+      const res = (await axiosClient.post(
+        API_ENDPOINTS.AUTH.LOGIN,
+        {
+          username: cleanUsername,
+          password,
+        },
+        {
+          _bypassSessionAbort: true,
+          _skipSessionInvalidation: true,
+        } as Record<string, unknown>
+      )) as unknown as ApiEnvelope<LoginResponseData> | { token?: string; user?: LoginResponseData['user'] };
 
       // 1. Trích xuất đúng token và user theo Backend response envelope: { success: true, data: { token, user }, message }
       const envelopeData = (res as ApiEnvelope<LoginResponseData>)?.data;
       const token = envelopeData?.token || (res as { token?: string })?.token;
       const user = envelopeData?.user || (res as { user?: LoginResponseData['user'] })?.user;
 
-      // 4. Nếu response thiếu token hoặc user, phải báo lỗi và không điều hướng
+      // 2. Kiểm tra token và user hợp lệ từ Backend
       if (!token || typeof token !== 'string' || !user || typeof user !== 'object' || !user.role) {
-        clearAuthSession();
+        if (!isTestMode) clearAuthSession();
         setErrorMsg('Phản hồi từ máy chủ không hợp lệ: Thiếu token xác thực hoặc dữ liệu người dùng.');
         return;
       }
 
-      // Chặn cư dân chưa được Ban quản lý phê duyệt hoặc tài khoản bị vô hiệu hóa
+      // 3. Chặn tài khoản bị vô hiệu hóa hoặc cư dân chưa được phê duyệt
       if (user.isActive === false) {
-        clearAuthSession();
+        if (!isTestMode) clearAuthSession();
         setErrorMsg('Tài khoản của bạn đã bị vô hiệu hóa. Vui lòng liên hệ Quản trị viên.');
         return;
       }
       if (user.role === 'RESIDENT' && user.isApproved === false) {
-        clearAuthSession();
+        if (!isTestMode) clearAuthSession();
         setErrorMsg('Tài khoản cư dân đang chờ Ban quản lý phê duyệt.');
         return;
       }
 
-      // 2 & 3. Lưu phiên đăng nhập an toàn, tuyệt đối không bao giờ lưu 'undefined'
-      const sessionSaved = setAuthSession(token, user);
-      if (!sessionSaved) {
-        clearAuthSession();
-        setErrorMsg('Không thể khởi tạo phiên đăng nhập an toàn. Vui lòng thử lại.');
-        return;
+      // 4. Trong TEST MODE: bắt buộc Role từ Backend phải khớp khe đang chọn và lưu vào Session Vault độc lập
+      if (isTestMode) {
+        if (user.role !== selectedSlot) {
+          setErrorMsg(
+            `Tài khoản [${user.username || cleanUsername}] có vai trò ${user.role}, không khớp với khe [${selectedSlot}] đang chọn. Vui lòng chọn nút ${user.role} ở thanh trên hoặc đăng nhập bằng tài khoản ${selectedSlot}.`
+          );
+          return;
+        }
+        const slotResult = loginIntoSession(token, user, selectedSlot);
+        if (!slotResult.ok) {
+          setErrorMsg(slotResult.error || 'Không thể lưu phiên vào khe đã chọn.');
+          return;
+        }
+      } else {
+        // REAL MODE: lưu 1 phiên duy nhất qua setAuthSession(token, user)
+        const sessionSaved = setAuthSession(token, user);
+        if (!sessionSaved) {
+          clearAuthSession();
+          setErrorMsg('Không thể khởi tạo phiên đăng nhập an toàn. Vui lòng thử lại.');
+          return;
+        }
       }
 
-      // 5, 6, 7, 8. Kiểm tra role và điều hướng đúng phân hệ qua helper getRootRedirectPath
+      // 5. Điều hướng đúng phân hệ theo role
       const targetPath = getRootRedirectPath(user.role);
       if (targetPath === '/login') {
-        clearAuthSession();
+        if (!isTestMode) clearAuthSession();
         setErrorMsg(`Vai trò người dùng [${user.role}] không được hỗ trợ trên cổng quản trị.`);
         return;
       }
+      setPassword('');
       const fromState = (location.state as { from?: unknown } | null)?.from;
       navigate(resolvePostLoginDestination(user.role, fromState), { replace: true });
     } catch (err: unknown) {
       if (!isMountedRef.current) return;
-      // 10. Xử lý đúng các mã lỗi 400 (validation), 401 (sai pass), 403 (chưa duyệt), 429 (rate-limit), 500/503 (máy chủ)
       const errObj = err as { status?: number; message?: string; data?: { message?: string }; raw?: { message?: string } };
       const message =
         errObj?.status === 503
@@ -161,74 +219,117 @@ export const LoginPage: React.FC = () => {
     }
   };
 
+  const activeSlotInfo = actorSlots.find((s) => s.role === selectedSlot);
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
-      <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 border">
-        <h1 className="text-2xl font-bold text-center text-slate-800 mb-2">
-          Đăng Nhập Hệ Thống Chung Cư
-        </h1>
-        <p className="text-xs text-center text-slate-500 mb-6">
-          Dành cho Ban Quản Lý, Quản trị viên, Kỹ thuật viên và Cư dân
-        </p>
-        {sessionNotice && !errorMsg && (
-          <div role="status" className="mb-4 text-sm text-amber-800 bg-amber-50 p-3 rounded border border-amber-200">
-            {sessionNotice}
-          </div>
-        )}
-        {errorMsg && (
-          <div role="alert" className="mb-4 text-sm text-red-600 bg-red-50 p-3 rounded border border-red-200">
-            {errorMsg}
-          </div>
-        )}
-        <form onSubmit={handleLogin} className="space-y-4">
-          <div>
-            <label htmlFor="login-username" className="block text-sm font-medium text-slate-700 mb-1">
-              Tài khoản / Email / Số điện thoại
-            </label>
-            <input
-              id="login-username"
-              type="text"
-              required
-              autoComplete="username"
-              className="w-full min-h-[44px] border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Nhập tên đăng nhập, email hoặc SĐT"
-            />
-          </div>
-          <div>
-            <label htmlFor="login-password" className="block text-sm font-medium text-slate-700 mb-1">
-              Mật khẩu
-            </label>
-            <div className="relative">
-              <input
-                id="login-password"
-                type={showPassword ? 'text' : 'password'}
-                required
-                autoComplete="current-password"
-                className="w-full min-h-[44px] border rounded-lg pl-3 pr-20 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Nhập mật khẩu"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                className="absolute inset-y-0 right-0 px-3 text-xs font-semibold text-slate-600 hover:text-indigo-600"
-              >
-                {showPassword ? 'Ẩn' : 'Hiện'}
-              </button>
+    <div className="min-h-screen flex flex-col bg-slate-100">
+      {isTestMode && (
+        <Header
+          variant="login"
+          selectedLoginSlot={selectedSlot}
+          onSelectLoginSlot={(role) => {
+            setSelectedSlot(role);
+            setErrorMsg('');
+            setPassword('');
+          }}
+        />
+      )}
+
+      <div className="flex-1 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-6 sm:p-8 border border-slate-200">
+          <h1 className="text-2xl font-bold text-center text-slate-800 mb-2">
+            Đăng Nhập Hệ Thống Chung Cư
+          </h1>
+          <p className="text-xs text-center text-slate-500 mb-5">
+            Dành cho Ban Quản Lý, Quản trị viên, Kỹ thuật viên và Cư dân
+          </p>
+
+          {isTestMode && (
+            <div className="mb-4 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-600">Khe đăng nhập (TEST MODE):</span>
+                <span className="inline-flex items-center px-2 py-0.5 rounded font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                  {selectedSlot}
+                </span>
+              </div>
+              <p className="text-slate-500">{SLOT_DESCRIPTIONS[selectedSlot]}</p>
+              {activeSlotInfo?.isLoggedIn ? (
+                <p className="text-emerald-700 font-medium">
+                  Khe này đã có phiên hợp lệ ({activeSlotInfo.user?.username}). Bạn có thể chuyển trực tiếp từ thanh trên.
+                </p>
+              ) : (
+                <p className="text-amber-700 font-medium">
+                  Khe {selectedSlot} chưa đăng nhập. Vui lòng xác thực bằng tài khoản đúng vai trò {selectedSlot}.
+                </p>
+              )}
             </div>
-          </div>
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full min-h-[44px] bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 rounded-lg transition disabled:bg-indigo-400"
-          >
-            {loading ? 'Đang xác thực...' : 'Đăng Nhập'}
-          </button>
-        </form>
+          )}
+
+          {sessionNotice && !errorMsg && (
+            <div role="status" className="mb-4 text-sm text-amber-800 bg-amber-50 p-3 rounded border border-amber-200">
+              {sessionNotice}
+            </div>
+          )}
+          {errorMsg && (
+            <div role="alert" className="mb-4 text-sm text-red-600 bg-red-50 p-3 rounded border border-red-200">
+              {errorMsg}
+            </div>
+          )}
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label htmlFor="login-username" className="block text-sm font-medium text-slate-700 mb-1">
+                Tài khoản / Email / Số điện thoại
+              </label>
+              <input
+                id="login-username"
+                type="text"
+                required
+                autoComplete="username"
+                className="w-full min-h-[44px] border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Nhập tên đăng nhập, email hoặc SĐT"
+              />
+            </div>
+            <div>
+              <label htmlFor="login-password" className="block text-sm font-medium text-slate-700 mb-1">
+                Mật khẩu
+              </label>
+              <div className="relative">
+                <input
+                  id="login-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  className="w-full min-h-[44px] border rounded-lg pl-3 pr-20 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Nhập mật khẩu"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  className="absolute inset-y-0 right-0 px-3 text-xs font-semibold text-slate-600 hover:text-indigo-600"
+                >
+                  {showPassword ? 'Ẩn' : 'Hiện'}
+                </button>
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full min-h-[44px] bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 rounded-lg transition disabled:bg-indigo-400"
+            >
+              {loading
+                ? 'Đang xác thực...'
+                : isTestMode
+                ? `Đăng Nhập Slot ${selectedSlot}`
+                : 'Đăng Nhập'}
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   );

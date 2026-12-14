@@ -123,6 +123,60 @@ export const RESIDENT_INVOICE_STATUS_LABELS: Record<string, string> = {
   PAID: 'Đã thanh toán',
 };
 
+export const RESIDENT_ROOM_STATUS_LABELS: Record<string, string> = {
+  OCCUPIED: 'Đang có cư dân ở',
+  VACANT: 'Phòng trống',
+  MAINTENANCE: 'Đang bảo trì',
+};
+
+export function getResidentRoomStatusLabel(status?: string | null): string {
+  if (!status) return 'Chưa xác định';
+  return RESIDENT_ROOM_STATUS_LABELS[status] ?? status;
+}
+
+function parseNonNegativeCents(value: string | number | null | undefined): bigint | null {
+  if (value === null || value === undefined || value === '') return null;
+  let raw: string;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value < 0 || Math.abs(value) > Number.MAX_SAFE_INTEGER) {
+      return null;
+    }
+    raw = String(value);
+  } else if (typeof value === 'string') {
+    raw = value.trim();
+    if (!raw) return null;
+  } else {
+    return null;
+  }
+
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(raw);
+  if (!match) return null;
+  const intPart = BigInt(match[1]);
+  const fracRaw = (match[2] || '').padEnd(2, '0');
+  const fracPart = BigInt(fracRaw.slice(0, 2));
+  return intPart * 100n + fracPart;
+}
+
+/**
+ * Tính số tiền còn thiếu chính xác theo chuỗi thập phân (không dùng số thực IEEE-754).
+ */
+export function computeResidentRemainingAmount(
+  totalAmount: string | number | null | undefined,
+  paidAmount: string | number | null | undefined
+): string | null {
+  const totalCents = parseNonNegativeCents(totalAmount);
+  const paidCents = parseNonNegativeCents(paidAmount);
+  if (totalCents === null || paidCents === null) return null;
+
+  const remainingCents = totalCents > paidCents ? totalCents - paidCents : 0n;
+  const whole = remainingCents / 100n;
+  const frac = remainingCents % 100n;
+  if (frac === 0n) {
+    return whole.toString();
+  }
+  return `${whole.toString()}.${frac.toString().padStart(2, '0').replace(/0+$/, '')}`;
+}
+
 export function getResidentTicketStatusLabel(status: string): string {
   return RESIDENT_TICKET_STEPS.find((step) => step.status === status)?.label ?? status;
 }
