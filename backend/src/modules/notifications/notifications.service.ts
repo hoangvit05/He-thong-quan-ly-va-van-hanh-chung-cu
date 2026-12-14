@@ -147,10 +147,12 @@ export class NotificationService {
       } else {
         // Cư dân chưa được gán phòng (hoặc đã bị gỡ khỏi phòng): Chỉ nhận thông báo chung
         where.targetRoom = null;
+        where.targetRoomId = null;
       }
     } else if (user.role === Role.TECHNICIAN) {
       // Thợ kỹ thuật: Chỉ xem thông báo chung toàn tòa nhà
       where.targetRoom = null;
+      where.targetRoomId = null;
     } else {
       const error: any = new Error('Vai trò người dùng không được phép xem thông báo.');
       error.statusCode = 403;

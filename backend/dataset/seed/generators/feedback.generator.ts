@@ -19,6 +19,7 @@ export interface GeneratedFeedback {
   title: string;
   content: string;
   reply: string | null;
+  repliedById: number | null;
   isResolved: boolean;
   repliedAt: Date | null;
   createdAt: Date;
@@ -141,6 +142,7 @@ export function generateFeedbacks(
   const roomMap = new Map<number, GeneratedRoom>(rooms.map((r) => [r.id, r]));
   const residentsWithRoom = residents.filter((r) => r.roomId !== null && roomMap.has(r.roomId));
   const residentsWithoutRoom = residents.filter((r) => r.roomId === null);
+  const managers = users.filter((u) => u.role === Role.BQL || u.role === Role.ADMIN);
 
   // Neo thời gian tham chiếu: Tháng 10 năm 2026
   const BASE_YEAR = 2026;
@@ -186,6 +188,7 @@ export function generateFeedbacks(
     // Tỷ lệ có phản hồi: ~repliedRate (mặc định 75%)
     const hasReply = prng.next() < repliedRate;
     let replyText: string | null = null;
+    let repliedById: number | null = null;
     let repliedAt: Date | null = null;
     let isResolved = false;
     let updatedAt = new Date(createdAt.getTime());
@@ -194,6 +197,7 @@ export function generateFeedbacks(
       // BQL đã trả lời phản ánh
       const replyTemplate = prng.pickOne(replyTemplates);
       replyText = replyTemplate.content;
+      repliedById = managers.length > 0 ? managers[i % managers.length].id : null;
 
       // Thời điểm trả lời: sau lúc tạo từ 2 đến 72 giờ
       const replyDelayHours = prng.nextInt(2, 72);
@@ -227,6 +231,7 @@ export function generateFeedbacks(
       title,
       content,
       reply: replyText,
+      repliedById,
       isResolved,
       repliedAt,
       createdAt,

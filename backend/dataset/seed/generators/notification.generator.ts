@@ -17,6 +17,7 @@ export interface GeneratedNotification {
   title: string;
   content: string;
   targetRoom: string | null;
+  targetRoomId: number | null;
   authorId: number | null;
   createdAt: Date;
 }
@@ -120,16 +121,19 @@ export function generateNotifications(
     const author = prng.pickOne(managers);
     const authorId = author.id;
 
-    // 2. Quyết định phạm vi gửi: Thông báo chung toàn tòa (null) hoặc đích danh phòng (roomNumber)
+    // 2. Quyết định phạm vi gửi: Thông báo chung toàn tòa (null) hoặc đích danh phòng (roomNumber + targetRoomId)
     const isRoomSpecific = prng.next() < roomSpecificRate;
     let targetRoom: string | null = null;
+    let targetRoomId: number | null = null;
 
     if (isRoomSpecific) {
-      // BẮT BUỘC dùng roomNumber (String, ví dụ "101", "205"), TUYỆT ĐỐI không dùng roomId số nguyên
+      // Lưu cả roomNumber (hiển thị) và targetRoomId (khóa ngoại bất biến)
       const targetRoomObj = prng.pickOne(rooms);
       targetRoom = targetRoomObj.roomNumber;
+      targetRoomId = targetRoomObj.id;
     } else {
       targetRoom = null;
+      targetRoomId = null;
     }
 
     // 3. Chọn nội dung thông báo từ reference data
@@ -156,6 +160,7 @@ export function generateNotifications(
       title,
       content,
       targetRoom,
+      targetRoomId,
       authorId,
       createdAt,
     });

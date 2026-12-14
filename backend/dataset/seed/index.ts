@@ -576,6 +576,14 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
         `[Pre-write Validation Failed] Feedback #${f.id} có roomId (${f.roomId}) không khớp với resident.roomId (${resident.roomId}).`
       );
     }
+    if (f.repliedById !== undefined && f.repliedById !== null) {
+      const replier = userMap.get(f.repliedById);
+      if (!replier || (replier.role !== Role.ADMIN && replier.role !== Role.BQL)) {
+        throw new Error(
+          `[Pre-write Validation Failed] Feedback #${f.id} repliedById ${f.repliedById} không phải ADMIN hoặc BQL.`
+        );
+      }
+    }
   }
 
   // Ticket relations & technician role
@@ -745,6 +753,8 @@ export async function executeSeed(options: SeedOrchestrationOptions = {}): Promi
               role: u.role,
               roomId: mappedRoomId,
               isApproved: u.isApproved,
+              isActive: u.isActive ?? true,
+              tokenVersion: u.tokenVersion ?? 0,
               createdAt: u.createdAt,
               updatedAt: u.updatedAt,
             },
@@ -826,6 +836,7 @@ export async function executeSeed(options: SeedOrchestrationOptions = {}): Promi
         for (const f of dataset.feedbacks) {
           const mappedResidentId = userIdMap.get(f.residentId)!;
           const mappedRoomId = f.roomId ? roomIdMap.get(f.roomId) ?? null : null;
+          const mappedRepliedById = f.repliedById ? userIdMap.get(f.repliedById) ?? null : null;
 
           await tx.feedback.create({
             data: {
@@ -834,6 +845,7 @@ export async function executeSeed(options: SeedOrchestrationOptions = {}): Promi
               title: f.title,
               content: f.content,
               reply: f.reply,
+              repliedById: mappedRepliedById,
               isResolved: f.isResolved,
               repliedAt: f.repliedAt,
               createdAt: f.createdAt,
@@ -853,7 +865,11 @@ export async function executeSeed(options: SeedOrchestrationOptions = {}): Promi
         }
         for (const n of dataset.notifications) {
           const mappedAuthorId = n.authorId ? userIdMap.get(n.authorId) ?? null : null;
-          const mappedTargetRoomId = n.targetRoom ? roomNumberToDbId.get(n.targetRoom) ?? null : null;
+          const mappedTargetRoomId = n.targetRoomId
+            ? roomIdMap.get(n.targetRoomId) ?? null
+            : n.targetRoom
+              ? roomNumberToDbId.get(n.targetRoom) ?? null
+              : null;
 
           await tx.notification.create({
             data: {

@@ -42,8 +42,7 @@ Phân biệt 3 phạm vi cấu hình biến môi trường:
 
 > [!IMPORTANT]
 > **Kiến trúc bảo mật & giới hạn vận hành đã biết:**
-> - **Đồng bộ danh tính & Fail-Closed:** `extractUser` (HTTP) và Socket.IO handshake đều truy vấn `prisma.user.findUnique` để lấy `role`, `roomId` và `isApproved` mới nhất từ PostgreSQL. Nếu tài khoản bị xóa, thu hồi duyệt (`isApproved = false`), đổi role hoặc chuyển phòng, quyền truy cập thay đổi ngay lập tức; nếu CSDL gián đoạn, middleware trả lỗi `503` (fail-closed).
-> - **Phiên JWT sau khi đổi mật khẩu:** Do schema hiện tại dùng JWT stateless chưa có bảng session/thu hồi token (`tokenVersion`), token cũ đã phát hành vẫn giữ chữ ký hợp lệ cho tới khi hết hạn (`1d`) sau khi gọi `POST /api/auth/change-password` (tuy nhiên vẫn chịu kiểm tra trạng thái người dùng live trong DB).
+> - **Đồng bộ danh tính & Thu hồi phiên Fail-Closed:** `extractUser` (HTTP) và Socket.IO handshake đều truy vấn `prisma.user.findUnique` để lấy `role`, `roomId`, `isApproved`, `isActive` và `tokenVersion` mới nhất từ PostgreSQL. JWT mang claim `tv` (`tokenVersion`); khi người dùng gọi `POST /api/auth/logout`, `POST /api/auth/change-password` hoặc Admin vô hiệu hóa tài khoản (`PATCH /api/admin/users/:id/status`), `tokenVersion` được tăng nguyên tử trong CSDL và mọi Socket.IO đang mở của user bị ngắt ngay lập tức (token cũ bị từ chối `401`). Nếu CSDL gián đoạn, middleware trả lỗi `503` (fail-closed).
 > - **Rate limiter & Proxy:** Bộ đếm chống brute-force đăng nhập lưu trong bộ nhớ tiến trình Node.js (giới hạn dung lượng map để chống cạn RAM) chỉ bảo vệ trên từng instance; khi scale nhiều instance cần bổ sung shared store (như Redis) hoặc rate limit tại Reverse Proxy (hệ thống mặc định tắt `trust proxy`).
 > - **Cloudinary & Media Persistence:** `POST /api/media/confirm` yêu cầu ghi nhận bền vững `MediaAsset` vào PostgreSQL trước khi trả thành công (trừ khi chạy unit test bật `NODE_ENV=test` và `MEDIA_ALLOW_IN_MEMORY_FALLBACK=true`), và `POST /api/tickets` từ chối mọi URL ngoài Cloudinary hợp lệ đã xác nhận.
 
@@ -98,6 +97,7 @@ docker compose -f docker-compose.test.yml -p apartment-test ps
 Hệ thống quản lý phiên bản cơ sở dữ liệu qua thư mục chuẩn `src/database/migrations`:
 - `0_init`: Migration đường cơ sở (Baseline) bao gồm 5 Enums, 7 bảng nghiệp vụ (`Room`, `User`, `Ticket`, `Invoice`, `Payment`, `Feedback`, `Notification`), 15 indexes và 9 foreign keys.
 - `20261023000000_add_media_asset`: Migration gia tăng bổ sung bảng `MediaAsset`, các indexes và foreign keys.
+- `20261209000000_hardening_security_idempotency_constraints`: Migration gia cố bảo mật và toàn vẹn dữ liệu — bổ sung `User.isActive`, `User.tokenVersion`, `Feedback.repliedById`, `Notification.targetRoomId`, bảng `IdempotencyRecord` (nâng tổng cộng lên 9 Prisma models), cùng các `CHECK` constraints tài chính/trạng thái ở tầng PostgreSQL.
 
 > [!IMPORTANT]
 > **Quy tắc an toàn sống còn:**

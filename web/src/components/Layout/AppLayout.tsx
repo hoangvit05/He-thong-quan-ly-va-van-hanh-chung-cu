@@ -1,8 +1,8 @@
-import React, { Suspense, useState } from 'react';
-import { Outlet, Navigate } from 'react-router-dom';
+import React, { Suspense, useEffect, useState } from 'react';
+import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
-import { getStoredToken } from '../../utils/auth';
+import { useAuth } from '../../contexts/AuthContext';
 
 export const RouteLoadingFallback: React.FC = () => (
   <div className="flex items-center justify-center min-h-[400px] text-slate-500 font-medium">
@@ -22,16 +22,27 @@ export const RouteLoadingFallback: React.FC = () => (
 );
 
 export const AppLayout: React.FC = () => {
-  const token = getStoredToken();
+  const { isAuthenticated, activeUser, activeRole, sessionEpoch, rememberActorPath } = useAuth();
+  const location = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
 
-  if (!token) {
+  // Ghi nhớ tuyến đường hợp lệ gần nhất của từng actor và đóng drawer khi chuyển phiên/route
+  useEffect(() => {
+    setIsMobileMenuOpen(false);
+    if (isAuthenticated && activeRole) {
+      rememberActorPath(activeRole, `${location.pathname}${location.search}`);
+    }
+  }, [activeRole, isAuthenticated, location.pathname, location.search, rememberActorPath]);
+
+  if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
 
+  const outletSessionKey = `${activeUser?.id ?? 'anon'}:${activeRole ?? 'guest'}:${sessionEpoch}`;
+
   return (
     <div className="flex min-h-screen bg-slate-50 font-sans text-slate-900 selection:bg-indigo-500 selection:text-white">
-      {/* 1. Sidebar điều hướng đa màn hình */}
+      {/* 1. Sidebar điều hướng đa màn hình theo active role */}
       <Sidebar
         isMobileOpen={isMobileMenuOpen}
         onCloseMobile={() => setIsMobileMenuOpen(false)}
@@ -39,10 +50,11 @@ export const AppLayout: React.FC = () => {
 
       {/* 2. Khung nội dung chính */}
       <div className="flex-1 flex flex-col min-w-0">
-        <Header onToggleMobile={() => setIsMobileMenuOpen((prev) => !prev)} />
+        <Header variant="app" onToggleMobile={() => setIsMobileMenuOpen((prev) => !prev)} />
         <main className="flex-1 p-4 md:p-6 lg:p-8 overflow-y-auto">
           <Suspense fallback={<RouteLoadingFallback />}>
-            <Outlet />
+            {/* Key theo user/role/epoch giúp remount sạch mọi trang, polling, timer và Socket khi chuyển phiên */}
+            <Outlet key={outletSessionKey} />
           </Suspense>
         </main>
       </div>

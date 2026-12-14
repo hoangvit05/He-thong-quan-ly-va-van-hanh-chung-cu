@@ -1220,6 +1220,44 @@ async function runMediaUnitTests() {
           destroyedCount === 0,
         'F-08: Orphan reconcile dryRun chỉ liệt kê asset chưa gắn ticket và không xóa dữ liệu'
       );
+
+      // F-08 Race Guard: Nếu deleteMany trả count=0 (asset vừa được Ticket claim), KHÔNG được gọi destroyFn
+      const concurrentClaimMockPrisma = {
+        mediaAsset: {
+          findMany: async () => [
+            {
+              id: 3,
+              publicId: 'apartment/tickets/claimed_concurrently',
+              purpose: 'tickets',
+              resourceType: 'image',
+              deliveryType: 'authenticated',
+              ticketId: null,
+              createdAt: new Date(Date.now() - 48 * 3600 * 1000),
+            },
+          ],
+          deleteMany: async () => ({ count: 0 }),
+        },
+      };
+      let raceDestroyCalled = false;
+      const raceRes = await reconcileOrphanedMediaAssets({
+        dryRun: false,
+        prismaClient: concurrentClaimMockPrisma,
+        destroyFn: async () => {
+          raceDestroyCalled = true;
+        },
+        logger: () => {},
+      });
+      check(
+        !raceDestroyCalled && raceRes.deletedDbCount === 0 && raceRes.deletedCloudinaryCount === 0 && raceRes.skippedCount === 1,
+        'F-08 Race Guard: Không xóa Cloudinary khi deleteMany không claim được bản ghi (count=0)'
+      );
+
+      // Validator: Chặn bytes Infinity hoặc boolean
+      check(
+        !validateConfirmRequest({ publicId: 'tickets/a', intentToken: 'tok', bytes: Infinity }).isValid &&
+          !validateConfirmRequest({ publicId: 'tickets/a', intentToken: 'tok', bytes: true as any }).isValid,
+        'validateConfirmRequest chặn bytes không hữu hạn (Infinity) hoặc kiểu boolean'
+      );
     } finally {
       if (origAllowInMemory !== undefined) process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK = origAllowInMemory;
       else delete process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;

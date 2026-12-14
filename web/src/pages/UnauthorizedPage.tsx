@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import axiosClient from '../api/axiosClient';
-import { API_ENDPOINTS } from '../api/endpoints';
-import { getStoredUser, clearAuthSession, getRootRedirectPath, logoutSession } from '../utils/auth';
+import { useAuth } from '../contexts/AuthContext';
+import { getRootRedirectPath } from '../utils/auth';
 
 interface UnauthorizedPageProps {
   requiredRoles?: string[];
@@ -11,13 +10,13 @@ interface UnauthorizedPageProps {
 export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRoles }) => {
   const navigate = useNavigate();
   const [loggingOut, setLoggingOut] = useState(false);
-  const user = getStoredUser();
-  const userRole = user?.role || 'GUEST';
+  const { activeUser: user, activeRole, isTestMode, logoutActiveSlot, clearActiveSession } = useAuth();
+  const userRole = activeRole || user?.role || 'GUEST';
 
   const handleGoHome = () => {
     const targetPath = getRootRedirectPath(user?.role);
     if (targetPath === '/login') {
-      clearAuthSession();
+      clearActiveSession();
     }
     navigate(targetPath, { replace: true });
   };
@@ -26,7 +25,7 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRole
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      await logoutSession(() => axiosClient.post(API_ENDPOINTS.AUTH.LOGOUT));
+      await logoutActiveSlot();
     } finally {
       setLoggingOut(false);
       navigate('/login', { replace: true });
@@ -50,14 +49,19 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRole
               Quyền hạn yêu cầu: <b>{requiredRoles.join(', ')}</b>
             </span>
           )}
+          {isTestMode && (
+            <span className="block mt-2 text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg p-2">
+              Đang ở <b>TEST MODE</b>: Bạn có thể chọn trực tiếp actor phù hợp trên thanh điều hướng phía trên mà không làm mất phiên hiện tại.
+            </span>
+          )}
         </p>
 
-        <div className="pt-2 flex justify-center gap-3">
+        <div className="pt-2 flex justify-center gap-3 flex-wrap">
           {getRootRedirectPath(user?.role) !== '/login' && (
             <button
               type="button"
               onClick={handleGoHome}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-lg transition"
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-lg transition min-h-[40px]"
             >
               Về trang làm việc
             </button>
@@ -66,9 +70,13 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRole
             type="button"
             disabled={loggingOut}
             onClick={handleLogout}
-            className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold rounded-lg transition disabled:opacity-60"
+            className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold rounded-lg transition disabled:opacity-60 min-h-[40px]"
           >
-            {loggingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}
+            {loggingOut
+              ? 'Đang đăng xuất...'
+              : isTestMode && user?.role
+              ? `Đăng xuất ${user.role}`
+              : 'Đăng xuất'}
           </button>
         </div>
       </div>

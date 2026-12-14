@@ -7,6 +7,7 @@ import {
   formatResidentDate,
   validateResidentRatingInput,
 } from '../../../utils/residentPortal';
+import { formatTicketCategoryLabel } from '../../../constants/ticketCategories';
 import {
   AlertBanner,
   Badge,
@@ -196,7 +197,7 @@ export const TicketRatingTab: React.FC = () => {
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-sm font-bold text-slate-900">
-                      #{ticket.id} — {ticket.title || ticket.category}
+                      #{ticket.id} — {ticket.title || formatTicketCategoryLabel(ticket.category)}
                     </span>
                     <Badge variant="success" dot>Đã sửa xong</Badge>
                   </div>
@@ -251,7 +252,9 @@ export const TicketRatingTab: React.FC = () => {
         ) : detailTicket ? (
           <form onSubmit={handleSubmitRating} className="space-y-4">
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-sm space-y-1">
-              <div className="font-bold text-slate-900">{detailTicket.title || detailTicket.category}</div>
+              <div className="font-bold text-slate-900">
+                {detailTicket.title || formatTicketCategoryLabel(detailTicket.category)}
+              </div>
               <p className="text-slate-700 whitespace-pre-wrap">{detailTicket.description}</p>
               {detailTicket.materials && (
                 <p className="text-xs text-amber-800 pt-1">

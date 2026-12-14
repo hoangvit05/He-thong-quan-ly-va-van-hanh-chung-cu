@@ -1,6 +1,6 @@
 import { Role } from '@prisma/client';
 import { normalizePhone, validatePasswordStrength } from '../../common/utils/security';
-import { parsePositiveInt } from '../../common/utils/validation';
+import { MAX_POSTGRES_INT4, parsePositiveInt } from '../../common/utils/validation';
 
 export interface ValidationResult<T> {
   isValid: boolean;
@@ -53,8 +53,8 @@ export function validateAdminUsersQuery(query: any): ValidationResult<AdminUsers
 
   let page = 1;
   if (q.page !== undefined && q.page !== '') {
-    const parsedPage = Number(q.page);
-    if (!Number.isInteger(parsedPage) || parsedPage < 1) {
+    const parsedPage = parsePositiveInt(q.page);
+    if (!parsedPage) {
       errors.push("Tham số 'page' phải là số nguyên dương lớn hơn hoặc bằng 1.");
     } else {
       page = parsedPage;
@@ -63,12 +63,16 @@ export function validateAdminUsersQuery(query: any): ValidationResult<AdminUsers
 
   let limit = 20;
   if (q.limit !== undefined && q.limit !== '') {
-    const parsedLimit = Number(q.limit);
-    if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100) {
+    const parsedLimit = parsePositiveInt(q.limit);
+    if (!parsedLimit || parsedLimit > 100) {
       errors.push("Tham số 'limit' phải là số nguyên từ 1 đến 100.");
     } else {
       limit = parsedLimit;
     }
+  }
+
+  if ((page - 1) * limit > MAX_POSTGRES_INT4) {
+    errors.push("Tham số 'page' vượt quá giới hạn phân trang cho phép.");
   }
 
   const search = typeof q.search === 'string' && q.search.trim() ? q.search.trim().slice(0, 100) : undefined;
@@ -193,8 +197,8 @@ export function validateResidentsQuery(query: any): ValidationResult<ResidentsQu
 
   let roomId: number | undefined;
   if (q.roomId !== undefined && q.roomId !== '') {
-    const parsedRoomId = Number(q.roomId);
-    if (!Number.isInteger(parsedRoomId) || parsedRoomId <= 0) {
+    const parsedRoomId = parsePositiveInt(q.roomId);
+    if (!parsedRoomId) {
       errors.push("Tham số 'roomId' phải là số nguyên dương.");
     } else {
       roomId = parsedRoomId;
@@ -215,8 +219,8 @@ export function validateResidentsQuery(query: any): ValidationResult<ResidentsQu
 
   let page = 1;
   if (q.page !== undefined && q.page !== '') {
-    const parsedPage = Number(q.page);
-    if (!Number.isInteger(parsedPage) || parsedPage < 1) {
+    const parsedPage = parsePositiveInt(q.page);
+    if (!parsedPage) {
       errors.push("Tham số 'page' phải là số nguyên dương lớn hơn hoặc bằng 1.");
     } else {
       page = parsedPage;
@@ -225,12 +229,16 @@ export function validateResidentsQuery(query: any): ValidationResult<ResidentsQu
 
   let limit = 20;
   if (q.limit !== undefined && q.limit !== '') {
-    const parsedLimit = Number(q.limit);
-    if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100) {
+    const parsedLimit = parsePositiveInt(q.limit);
+    if (!parsedLimit || parsedLimit > 100) {
       errors.push("Tham số 'limit' phải là số nguyên từ 1 đến 100.");
     } else {
       limit = parsedLimit;
     }
+  }
+
+  if ((page - 1) * limit > MAX_POSTGRES_INT4) {
+    errors.push("Tham số 'page' vượt quá giới hạn phân trang cho phép.");
   }
 
   const search = typeof q.search === 'string' && q.search.trim() ? q.search.trim().slice(0, 100) : undefined;

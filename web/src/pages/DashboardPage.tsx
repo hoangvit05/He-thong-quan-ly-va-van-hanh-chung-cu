@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { getStoredUser, ApiEnvelope } from '../utils/auth';
+import { formatTicketCategoryLabel } from '../constants/ticketCategories';
 import { StatCard, Card, CardHeader, CardTitle, CardContent, Button, Badge, LoadingSpinner, AlertBanner } from '../components/common';
 
 interface DashboardStats {
@@ -51,6 +52,7 @@ export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const user = getStoredUser();
   const isBql = user?.role === 'BQL';
+  const isAdmin = user?.role === 'ADMIN';
   const isMountedRef = useRef<boolean>(true);
   const fetchSeqRef = useRef<number>(0);
 
@@ -209,10 +211,12 @@ export const DashboardPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
-            Bàn Làm Việc Ban Quản Lý
+            {isAdmin ? 'Bảng Điều Khiển Quản Trị Hệ Thống' : 'Bàn Làm Việc Ban Quản Lý'}
           </h2>
           <p className="text-xs md:text-sm text-slate-500 font-medium mt-0.5">
-            Tổng quan chỉ số vận hành, tình trạng tòa nhà và các nhiệm vụ cần giải quyết ngay.
+            {isAdmin
+              ? 'Tổng quan chỉ số vận hành toàn tòa nhà (chế độ theo dõi cho Quản trị viên). Quản trị nhân sự tại phân hệ Tài khoản.'
+              : 'Tổng quan chỉ số vận hành, tình trạng tòa nhà và các nhiệm vụ cần giải quyết ngay.'}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -422,7 +426,9 @@ export const DashboardPage: React.FC = () => {
                         <Badge variant="danger" dot>
                           Căn {t.room?.roomNumber || 'Khu chung'}
                         </Badge>
-                        <span className="text-xs font-bold text-slate-700 uppercase">{t.category}</span>
+                        <span className="text-xs font-bold text-slate-700 uppercase">
+                          {formatTicketCategoryLabel(t.category)}
+                        </span>
                       </div>
                       <p className="text-sm text-slate-800 line-clamp-1">{t.description}</p>
                       <span className="text-[11px] text-slate-400">

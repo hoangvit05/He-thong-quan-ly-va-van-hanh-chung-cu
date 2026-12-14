@@ -46,8 +46,8 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
 
     const result = await NotificationService.getNotifications({
       user,
-      page: query.page,
-      limit: query.limit,
+      page: pag.page,
+      limit: pag.limit,
       targetRoom: query.targetRoom,
     });
 

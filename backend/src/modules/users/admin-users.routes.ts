@@ -258,6 +258,10 @@ adminUsersRouter.patch(
       }
 
       const updatedUser = await prisma.$transaction(async (tx) => {
+        if (!targetIsActive && typeof (tx as any).$queryRaw === 'function') {
+          await tx.$queryRaw`SELECT id FROM "User" WHERE role = 'ADMIN' AND "isActive" = true ORDER BY id ASC FOR UPDATE`;
+        }
+
         const existing = await tx.user.findUnique({
           where: { id: targetUserId },
           select: { id: true, role: true, isActive: true },

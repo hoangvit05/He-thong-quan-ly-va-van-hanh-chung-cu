@@ -25,7 +25,7 @@ export function validateCreateNotificationInput(payload: unknown): {
   data?: CreateNotificationDto;
   error?: string;
 } {
-  if (!payload || typeof payload !== 'object') {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     return { isValid: false, error: 'Payload không hợp lệ (yêu cầu một đối tượng JSON).' };
   }
 

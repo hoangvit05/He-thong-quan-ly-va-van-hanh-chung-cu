@@ -38,6 +38,10 @@ import {
   isSafeMediaUrl,
 } from './ticket-dispatch/types';
 import {
+  TICKET_CATEGORY_FILTER_OPTIONS,
+  formatTicketCategoryLabel,
+} from '../constants/ticketCategories';
+import {
   AssignTechnicianModal,
   DispatchDetailModal,
 } from './ticket-dispatch/TicketDispatchModals';
@@ -504,11 +508,8 @@ export const TicketDispatchPage: React.FC = () => {
     }
   };
 
-  // Danh mục gợi ý hạng mục
-  const categoryOptions = useMemo(
-    () => ['Điện', 'Nước', 'Thang máy', 'PCCC', 'Điều hòa', 'Xây dựng / Cửa', 'Khác'],
-    []
-  );
+  // Danh mục hạng mục chuẩn đồng bộ với RESIDENT, TECHNICIAN và Dataset
+  const categoryOptions = useMemo(() => TICKET_CATEGORY_FILTER_OPTIONS, []);
 
   return (
     <div style={{ width: '100%', maxWidth: '1280px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
@@ -653,8 +654,8 @@ export const TicketDispatchPage: React.FC = () => {
               >
                 <option value="">Tất cả hạng mục</option>
                 {categoryOptions.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
+                  <option key={cat.value} value={cat.value}>
+                    {cat.label}
                   </option>
                 ))}
               </select>
@@ -809,7 +810,7 @@ export const TicketDispatchPage: React.FC = () => {
                       <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                           <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-                            #{t.id} - {t.category}
+                            #{t.id} - {formatTicketCategoryLabel(t.category)}
                           </span>
                           <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                             {new Date(t.createdAt).toLocaleString('vi-VN')}

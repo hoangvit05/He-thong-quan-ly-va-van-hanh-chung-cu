@@ -9,6 +9,7 @@ import {
 } from '../../utils/auth';
 import {
   ResidentProfile,
+  getResidentRoomStatusLabel,
   validateResidentPasswordChange,
 } from '../../utils/residentPortal';
 import {
@@ -223,7 +224,7 @@ export const ResidentProfilePage: React.FC = () => {
                   </div>
                   <div className="flex justify-between gap-4">
                     <dt className="text-slate-500">Trạng thái phòng</dt>
-                    <dd className="font-medium text-slate-800">{profile.room.status}</dd>
+                    <dd className="font-medium text-slate-800">{getResidentRoomStatusLabel(profile.room.status)}</dd>
                   </div>
                 </dl>
               ) : (

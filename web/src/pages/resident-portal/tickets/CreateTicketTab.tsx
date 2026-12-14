@@ -21,9 +21,8 @@ import {
   ResidentTicket,
   validateResidentTicketInput,
 } from '../../../utils/residentPortal';
+import { TICKET_CATEGORIES } from '../../../constants/ticketCategories';
 import { AlertBanner, Button, Card, CardHeader, CardTitle } from '../../../components/common';
-
-const QUICK_CATEGORIES = ['Điện', 'Nước', 'Internet', 'Thang máy', 'Điều hòa', 'Khác'];
 
 interface CreateTicketTabProps {
   onGoToTimeline: () => void;
@@ -357,21 +356,25 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
             Danh mục sự cố <span className="text-rose-500">*</span>
           </label>
           <div className="flex flex-wrap gap-2 mb-2">
-            {QUICK_CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                disabled={submitting}
-                onClick={() => setCategory(cat)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition min-h-[36px] ${
-                  category === cat
-                    ? 'bg-indigo-600 text-white border-indigo-600'
-                    : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
+            {TICKET_CATEGORIES.map((cat) => {
+              const isSelected = category.trim().toLowerCase() === cat.value.toLowerCase();
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setCategory(cat.value)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition min-h-[36px] ${
+                    isSelected
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                  }`}
+                  title={cat.label}
+                >
+                  {cat.shortLabel}
+                </button>
+              );
+            })}
           </div>
           <input
             id="res-ticket-category"
@@ -381,7 +384,7 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
             value={category}
             onChange={(e) => setCategory(e.target.value)}
             disabled={submitting}
-            placeholder="Điện, Nước, Internet..."
+            placeholder="Chọn nhanh ở trên hoặc nhập hạng mục (tối đa 50 ký tự)..."
             className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>

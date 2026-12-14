@@ -47,14 +47,14 @@ const ResidentNotificationsPage = React.lazy(() =>
 export const AppRoutes: React.FC = () => {
   return (
     <Routes>
-      {/* 1. Tuyến đường công khai */}
+      {/* 1. Tuyến đường công khai của Unified Web Portal */}
       <Route path="/login" element={<LoginPage />} />
       <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
-      {/* 2. Tuyến đường yêu cầu đăng nhập */}
+      {/* 2. Tuyến đường yêu cầu đăng nhập (dùng chung AppLayout + thanh điều hướng 4 Actor) */}
       <Route element={<RequireAuth />}>
         <Route element={<AppLayout />}>
-          {/* Tự động điều hướng trang chủ theo vai trò người dùng */}
+          {/* Tự động điều hướng trang chủ theo vai trò đang chọn */}
           <Route path="/" element={<RootRedirect />} />
 
           {/* Chuyển hướng tương thích cho các đường dẫn cũ từ Ngày 1 */}

@@ -122,7 +122,7 @@ router.get('/', async (req: Request, res: Response) => {
         where,
         include: {
           room: true,
-          payments: true,
+          payments: { orderBy: [{ paidAt: 'desc' }, { id: 'desc' }] },
         },
         orderBy: { createdAt: 'desc' },
         skip,
@@ -322,7 +322,7 @@ router.get('/my-invoice', async (req: Request, res: Response) => {
       prisma.invoice.count({ where }),
       prisma.invoice.findMany({
         where,
-        include: { room: true, payments: true },
+        include: { room: true, payments: { orderBy: [{ paidAt: 'desc' }, { id: 'desc' }] } },
         orderBy: { createdAt: 'desc' },
         skip: pag.skip,
         take: pag.limit,
@@ -610,7 +610,7 @@ router.put('/:id/status', requireRoles(Role.ADMIN, Role.BQL), async (req: Reques
           },
           include: {
             room: true,
-            payments: true,
+            payments: { orderBy: [{ paidAt: 'desc' }, { id: 'desc' }] },
           },
         });
 

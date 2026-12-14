@@ -20,6 +20,8 @@ export interface GeneratedUser {
   role: Role;
   roomId: number | null;
   isApproved: boolean;
+  isActive: boolean;
+  tokenVersion: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -88,6 +90,8 @@ export function generateUsers(
     role: Role.ADMIN,
     roomId: null,
     isApproved: true,
+    isActive: true,
+    tokenVersion: 0,
     createdAt: new Date('2026-05-01T00:00:00.000Z'),
     updatedAt: new Date('2026-05-01T00:00:00.000Z'),
   });
@@ -107,6 +111,8 @@ export function generateUsers(
       role: Role.BQL,
       roomId: null,
       isApproved: true,
+      isActive: true,
+      tokenVersion: 0,
       createdAt: new Date('2026-05-01T00:00:00.000Z'),
       updatedAt: new Date('2026-05-01T00:00:00.000Z'),
     });
@@ -133,6 +139,8 @@ export function generateUsers(
       role: Role.TECHNICIAN,
       roomId: null,
       isApproved: true,
+      isActive: true,
+      tokenVersion: 0,
       createdAt: new Date('2026-05-01T00:00:00.000Z'),
       updatedAt: new Date('2026-05-01T00:00:00.000Z'),
     });
@@ -190,6 +198,8 @@ export function generateUsers(
       role: Role.RESIDENT,
       roomId: room.id,
       isApproved,
+      isActive: true,
+      tokenVersion: 0,
       createdAt,
       updatedAt,
     });

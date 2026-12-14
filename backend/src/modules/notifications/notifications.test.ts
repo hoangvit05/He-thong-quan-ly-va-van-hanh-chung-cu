@@ -19,6 +19,7 @@ import {
   emitNewNotification,
   getSocketServer,
   updateUserSocketRoom,
+  renameSocketRoom,
   initSocketServer,
 } from './notifications.socket';
 import prisma from '../../database/prisma';
@@ -260,6 +261,9 @@ async function runTests() {
       targetRoom: 101, // number thay vì string
     });
     assert(invalidTypeRoom.isValid === false, 'Chặn targetRoom không phải kiểu string');
+
+    const arrayPayloadNotif = validateCreateNotificationInput([]);
+    assert(arrayPayloadNotif.isValid === false, 'Chặn payload tạo thông báo dạng mảng []');
   }
 
   // -------------------------------------------------------------------
@@ -300,7 +304,11 @@ async function runTests() {
     const origFindUniqueRoom = prisma.room.findUnique;
     const origFindUniqueUser = prisma.user.findUnique;
 
-    (prisma.notification.findMany as any) = async () => [];
+    let capturedTechNotifWhere: any = null;
+    (prisma.notification.findMany as any) = async (args: any) => {
+      capturedTechNotifWhere = args?.where ?? null;
+      return [];
+    };
     (prisma.notification.count as any) = async () => 0;
     (prisma.room.findUnique as any) = async () => ({ id: 1, roomNumber: '101' });
     (prisma.user.findUnique as any) = async ({ where }: any) => {
@@ -331,6 +339,17 @@ async function runTests() {
       headers: { authorization: `Bearer ${techToken}` },
     });
     assert(getTech.statusCode === 200, 'TECHNICIAN được phép truy cập GET /api/notifications (200 OK)');
+    assert(
+      capturedTechNotifWhere?.targetRoom === null && capturedTechNotifWhere?.targetRoomId === null,
+      'TECHNICIAN chỉ truy vấn thông báo chung với cả targetRoom: null và targetRoomId: null'
+    );
+
+    const getInvalidPag = await invokeRootApp({
+      method: 'GET',
+      url: '/api/notifications?page=999999999999',
+      headers: { authorization: `Bearer ${techToken}` },
+    });
+    assert(getInvalidPag.statusCode === 400, 'GET /api/notifications từ chối tham số page vượt INT4 (400 Bad Request)');
 
     const getRes = await invokeRootApp({
       method: 'GET',
@@ -1145,6 +1164,32 @@ async function runTests() {
 
     assert(receivedRes1.some((n) => n.id === 1004), 'DATA ISOLATION: Cư dân nhận được thông báo gửi cho phòng mới 202');
     assert(receivedRes2.some((n) => n.id === 1004), 'Cư dân cùng phòng 202 cũng nhận được thông báo phòng 202');
+
+    // Kịch bản 6C: Đổi tên phòng 202 -> 202-VIP phải đồng bộ lại room:<roomNumber> của socket đang kết nối
+    const renameRes = await renameSocketRoom(2, '202', '202-VIP');
+    assert(renameRes.success === true, 'renameSocketRoom thực thi thành công trên server Socket.IO thật');
+    await new Promise((r) => setTimeout(r, 200));
+
+    emitNewNotification({
+      id: 10041,
+      title: 'Thông báo số phòng cũ 202',
+      content: 'Không được gửi tới socket đã đổi sang 202-VIP',
+      targetRoom: '202',
+      authorId: 900,
+      createdAt: new Date().toISOString(),
+    });
+    emitNewNotification({
+      id: 10042,
+      title: 'Thông báo số phòng mới 202-VIP',
+      content: 'Phải gửi tới socket thuộc phòng 202-VIP',
+      targetRoom: '202-VIP',
+      authorId: 900,
+      createdAt: new Date().toISOString(),
+    });
+    await new Promise((r) => setTimeout(r, 250));
+
+    assert(!receivedRes2.some((n) => n.id === 10041), 'ROOM RENAME SYNC: Socket cũ phòng 202 không còn nhận legacy event room:202');
+    assert(receivedRes2.some((n) => n.id === 10042), 'ROOM RENAME SYNC: Socket đã tham gia room:202-VIP và nhận thông báo mới');
 
     // Kịch bản 7: Disconnect Fallback & Reconnection
     let clientRes1Disconnected: any = false;

@@ -8,6 +8,7 @@ import {
   formatResidentDate,
   getResidentTicketStatusLabel,
 } from '../../../utils/residentPortal';
+import { formatTicketCategoryLabel } from '../../../constants/ticketCategories';
 import {
   AlertBanner,
   Badge,
@@ -165,7 +166,7 @@ export const TicketTimelineTab: React.FC = () => {
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-sm font-bold text-slate-900">
-                      #{ticket.id} — {ticket.title || ticket.category}
+                      #{ticket.id} — {ticket.title || formatTicketCategoryLabel(ticket.category)}
                     </span>
                     <Badge variant={statusBadgeVariant(ticket.status)} dot>
                       {getResidentTicketStatusLabel(ticket.status)}
@@ -244,7 +245,7 @@ export const TicketTimelineTab: React.FC = () => {
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1 text-sm">
               <div className="flex justify-between gap-2 items-center">
                 <span className="font-bold text-slate-900">
-                  {detailTicket.title || detailTicket.category}
+                  {detailTicket.title || formatTicketCategoryLabel(detailTicket.category)}
                 </span>
                 <Badge variant={statusBadgeVariant(detailTicket.status)} dot>
                   {getResidentTicketStatusLabel(detailTicket.status)}

@@ -14,6 +14,7 @@ import {
 import {
   isValidTicketStatus,
   canTransitionTicketStatus,
+  expandTicketCategoryFilterTerms,
 } from './tickets.validator';
 import { verifyTicketMediaOwnership } from '../media/media.service';
 
@@ -76,8 +77,18 @@ export async function listTicketsHandler(req: Request, res: Response) {
     if (status && isValidTicketStatus(status)) {
       where.status = status;
     }
+    const andConditions: any[] = [];
     if (category) {
-      where.category = { contains: String(category).trim().slice(0, 50), mode: 'insensitive' };
+      const categoryTerms = expandTicketCategoryFilterTerms(String(category));
+      if (categoryTerms.length === 1) {
+        where.category = { contains: categoryTerms[0], mode: 'insensitive' };
+      } else if (categoryTerms.length > 1) {
+        andConditions.push({
+          OR: categoryTerms.map((term) => ({
+            category: { contains: term, mode: 'insensitive' },
+          })),
+        });
+      }
     }
     const parsedRoomId = parsePositiveInt(roomId);
     if (parsedRoomId) {
@@ -88,10 +99,18 @@ export async function listTicketsHandler(req: Request, res: Response) {
     }
     if (search && typeof search === 'string' && search.trim().length > 0) {
       const trimmedSearch = search.trim().slice(0, 100);
-      where.OR = [
+      const searchOr = [
         { title: { contains: trimmedSearch, mode: 'insensitive' } },
         { description: { contains: trimmedSearch, mode: 'insensitive' } },
       ];
+      if (andConditions.length > 0) {
+        andConditions.push({ OR: searchOr });
+      } else {
+        where.OR = searchOr;
+      }
+    }
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     const [total, tickets] = await Promise.all([

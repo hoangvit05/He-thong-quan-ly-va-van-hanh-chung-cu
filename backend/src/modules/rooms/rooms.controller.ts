@@ -12,6 +12,7 @@ import { Role, RoomStatus } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireRoles } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
+import { renameSocketRoom } from '../notifications/notifications.socket';
 import {
   validateRoomsQuery,
   validateCreateRoomInput,
@@ -233,7 +234,7 @@ roomsRouter.put('/:id', requireRoles(Role.ADMIN, Role.BQL), async (req: Request,
     const parsed = bodyValidation.parsed;
 
     // Cập nhật trong transaction duy nhất có khóa FOR UPDATE (bỏ truy vấn lặp thừa trước transaction)
-    const updatedRoom = await prisma.$transaction(async (tx) => {
+    const txResult = await prisma.$transaction(async (tx) => {
       // Khóa hàng phòng bằng FOR UPDATE để serialize với các thao tác duyệt/gán phòng đồng thời
       await tx.$queryRaw`SELECT id, status FROM "Room" WHERE id = ${roomId} FOR UPDATE`;
 
@@ -297,14 +298,21 @@ roomsRouter.put('/:id', requireRoles(Role.ADMIN, Role.BQL), async (req: Request,
       }
 
       return {
-        ...updated,
-        residentCount: currentApprovedCount,
+        previousRoomNumber: currentRoom.roomNumber,
+        updatedRoom: {
+          ...updated,
+          residentCount: currentApprovedCount,
+        },
       };
     });
 
+    if (parsed.roomNumber && parsed.roomNumber !== txResult.previousRoomNumber) {
+      await renameSocketRoom(roomId, txResult.previousRoomNumber, parsed.roomNumber);
+    }
+
     return res.status(200).json({
       success: true,
-      data: updatedRoom,
+      data: txResult.updatedRoom,
       message: 'Cập nhật thông tin căn hộ thành công.',
     });
   } catch (error: any) {
