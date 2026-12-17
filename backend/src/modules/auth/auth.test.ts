@@ -4,9 +4,13 @@
 // Chạy bằng: npx ts-node src/modules/auth/auth.test.ts
 // =========================================================================
 import jwt from 'jsonwebtoken';
-import { Role } from '@prisma/client';
+import { Role, RoomStatus } from '@prisma/client';
 import authRouter from './auth.controller';
-import { validateLoginInput, validateChangePasswordInput } from './auth.validator';
+import {
+  validateLoginInput,
+  validateChangePasswordInput,
+  validateRegisterInput,
+} from './auth.validator';
 import { hashPassword, comparePassword } from '../../common/utils/security';
 import { extractUser, requireAuth, getJwtSecret } from '../../common/middleware/auth';
 import prisma from '../../database/prisma';
@@ -628,6 +632,137 @@ async function runAllTests() {
     checkAccountLoginLockout(['id:victim_user']).locked && getActiveLockoutStoreSize() >= 1,
     'F-05: Active lockout tách biệt khỏi rolling counter, không bị đánh bật bởi username rác'
   );
+
+  // 7.4 Đăng ký tài khoản cư dân công khai (POST /register - P0)
+  const origUserCreate = prisma.user.create;
+  const origRoomFindUnique = prisma.room.findUnique;
+  try {
+    resetAllRateLimiters();
+    const regBad = validateRegisterInput({ username: 'a b', password: '12', fullName: 'A' });
+    assert(!regBad.isValid && regBad.errors.length >= 2, 'validateRegisterInput: Chặn username có khoảng trắng và mật khẩu quá ngắn');
+
+    let capturedRegisterData: any = null;
+    (prisma.room as any).findUnique = async ({ where }: any) => {
+      if (where?.roomNumber === '999-MAINT') return { id: 9, roomNumber: '999-MAINT', status: RoomStatus.MAINTENANCE };
+      if (where?.roomNumber === '101') return { id: 1, roomNumber: '101', status: RoomStatus.OCCUPIED };
+      return null;
+    };
+    (prisma.user as any).create = async ({ data }: any) => {
+      if (data.username === 'dup_resident') {
+        const err: any = new Error('Unique constraint failed');
+        err.code = 'P2002';
+        err.meta = { target: ['username'] };
+        throw err;
+      }
+      capturedRegisterData = data;
+      return {
+        id: 201,
+        ...data,
+        createdAt: new Date(),
+        room: data.roomId ? { id: 1, roomNumber: '101' } : null,
+      };
+    };
+
+    const regValidRes = await invokeAuthRouter({
+      method: 'POST',
+      url: '/register',
+      body: {
+        username: 'new_res_101',
+        fullName: 'Nguyễn Cư Dân Mới',
+        password: 'Password123!',
+        confirmPassword: 'Password123!',
+        roomNumber: '101',
+        role: 'ADMIN', // Cố ý giả mạo nâng quyền
+        isApproved: true,
+      },
+    });
+    assert(
+      regValidRes.statusCode === 201 &&
+        capturedRegisterData?.role === Role.RESIDENT &&
+        capturedRegisterData?.isApproved === false &&
+        capturedRegisterData?.roomId === 1,
+      'POST /register: Tạo tài khoản RESIDENT chờ duyệt (isApproved=false), phớt lờ role/isApproved giả mạo'
+    );
+
+    const regMaintRes = await invokeAuthRouter({
+      method: 'POST',
+      url: '/register',
+      body: {
+        username: 'new_res_maint',
+        fullName: 'Cư Dân Phòng Bảo Trì',
+        password: 'Password123!',
+        roomNumber: '999-MAINT',
+      },
+    });
+    assert(regMaintRes.statusCode === 400, 'POST /register: Từ chối đăng ký vào căn hộ đang MAINTENANCE (400)');
+
+    const regDupRes = await invokeAuthRouter({
+      method: 'POST',
+      url: '/register',
+      body: {
+        username: 'dup_resident',
+        fullName: 'Cư Dân Trùng',
+        password: 'Password123!',
+      },
+    });
+    assert(regDupRes.statusCode === 409, 'POST /register: Trả về 409 Conflict khi trùng username');
+  } finally {
+    (prisma.user as any).create = origUserCreate;
+    (prisma.room as any).findUnique = origRoomFindUnique;
+  }
+
+  // 7.5 Tự cập nhật thông tin liên hệ cá nhân (PUT /me - P1)
+  const origMeUpdate = prisma.user.update;
+  try {
+    const emptyMeRes = await invokeAuthRouter({
+      method: 'PUT',
+      url: '/me',
+      user: { id: 77, role: Role.RESIDENT },
+      body: {},
+    });
+    assert(emptyMeRes.statusCode === 400, 'PUT /me: Từ chối payload rỗng (400 Bad Request)');
+
+    (prisma.user as any).update = async (args: any) => {
+      if (args?.data?.phone === '0999888777') {
+        const err: any = new Error('Unique constraint failed');
+        err.code = 'P2002';
+        err.meta = { target: ['phone'] };
+        throw err;
+      }
+      return {
+        id: 77,
+        username: 'res77',
+        fullName: 'Cư Dân 77',
+        role: Role.RESIDENT,
+        phone: args?.data?.phone ?? '0901234567',
+        email: args?.data?.email ?? 'resident.me@example.com',
+        roomId: 101,
+        isApproved: true,
+        isActive: true,
+      };
+    };
+
+    const validMeRes = await invokeAuthRouter({
+      method: 'PUT',
+      url: '/me',
+      user: { id: 77, role: Role.RESIDENT },
+      body: { phone: '0901234567', email: 'resident.me@example.com' },
+    });
+    assert(
+      validMeRes.statusCode === 200 && validMeRes.body?.data?.email === 'resident.me@example.com',
+      'PUT /me: Cập nhật phone/email cá nhân thành công (200 OK)'
+    );
+
+    const dupPhoneMeRes = await invokeAuthRouter({
+      method: 'PUT',
+      url: '/me',
+      user: { id: 77, role: Role.RESIDENT },
+      body: { phone: '0999888777' },
+    });
+    assert(dupPhoneMeRes.statusCode === 409, 'PUT /me: Trả về 409 Conflict khi trùng số điện thoại/email');
+  } finally {
+    (prisma.user as any).update = origMeUpdate;
+  }
 
   // Khôi phục Prisma stubs
   (prisma.user as any).findFirst = originalFindFirst;

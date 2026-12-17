@@ -36,12 +36,12 @@ router.get('/', async (req: Request, res: Response) => {
   try {
     const currentUser = req.user!;
 
-    // 1. Phân quyền vai trò: Thợ kỹ thuật không có quyền truy cập quản lý hóa đơn/tài chính
-    if (currentUser.role === Role.TECHNICIAN) {
+    // 1. Phân quyền vai trò: Chỉ Cư dân và Ban Quản Lý được truy cập danh sách hóa đơn/tài chính (IT Admin tách bạch)
+    if (currentUser.role !== Role.RESIDENT && currentUser.role !== Role.BQL) {
       return res.status(403).json({
         success: false,
         data: null,
-        message: 'Tài khoản Thợ kỹ thuật không có quyền truy cập quản lý hóa đơn/tài chính.',
+        message: 'Chỉ Ban Quản Lý hoặc Cư dân (xem hóa đơn căn hộ mình) mới có quyền truy cập hóa đơn/tài chính.',
       });
     }
 
@@ -73,8 +73,8 @@ router.get('/', async (req: Request, res: Response) => {
         });
       }
       where.roomId = currentUser.roomId;
-    } else if (currentUser.role === Role.ADMIN || currentUser.role === Role.BQL) {
-      // BQL & Admin có toàn quyền tra cứu và lọc theo căn hộ
+    } else if (currentUser.role === Role.BQL) {
+      // Ban Quản Lý có quyền tra cứu và lọc theo căn hộ
       if (roomId !== undefined && roomId !== '') {
         const parsedRoomFilter = parsePositiveInt(roomId);
         if (!parsedRoomFilter) {
@@ -154,10 +154,10 @@ router.get('/', async (req: Request, res: Response) => {
 });
 
 // =========================================================================
-// 2. BQL / ADMIN LẬP BIỂU PHÍ ĐỊNH KỲ THÁNG MỚI
+// 2. BQL LẬP BIỂU PHÍ ĐỊNH KỲ THÁNG MỚI
 // POST /api/invoices
 // =========================================================================
-router.post('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, res: Response) => {
+router.post('/', requireRoles(Role.BQL), async (req: Request, res: Response) => {
   try {
     const validation = validateCreateInvoiceInput(req.body);
     if (!validation.isValid || !validation.parsed) {
@@ -261,11 +261,11 @@ router.get('/my-invoice', async (req: Request, res: Response) => {
   try {
     const currentUser = req.user!;
 
-    if (currentUser.role === Role.TECHNICIAN) {
+    if (currentUser.role !== Role.RESIDENT && currentUser.role !== Role.BQL) {
       return res.status(403).json({
         success: false,
         data: null,
-        message: 'Tài khoản Thợ kỹ thuật không có quyền xem hóa đơn căn hộ.',
+        message: 'Chỉ Cư dân hoặc Ban Quản Lý mới có quyền tra cứu hóa đơn căn hộ.',
       });
     }
 
@@ -358,11 +358,11 @@ router.get('/:id/vietqr', async (req: Request, res: Response) => {
   try {
     const currentUser = req.user!;
 
-    if (currentUser.role === Role.TECHNICIAN) {
+    if (currentUser.role !== Role.RESIDENT && currentUser.role !== Role.BQL) {
       return res.status(403).json({
         success: false,
         data: null,
-        message: 'Tài khoản Thợ kỹ thuật không có quyền tạo mã thanh toán VietQR.',
+        message: 'Chỉ Cư dân hoặc Ban Quản Lý mới có quyền tạo mã thanh toán VietQR.',
       });
     }
 
@@ -460,10 +460,10 @@ router.get('/:id/vietqr', async (req: Request, res: Response) => {
 });
 
 // =========================================================================
-// 5. BQL / ADMIN CẬP NHẬT TRẠNG THÁI THANH TOÁN & GHI NHẬN GIAO DỊCH
+// 5. BQL CẬP NHẬT TRẠNG THÁI THANH TOÁN & GHI NHẬN GIAO DỊCH
 // PUT /api/invoices/:id/status
 // =========================================================================
-router.put('/:id/status', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, res: Response) => {
+router.put('/:id/status', requireRoles(Role.BQL), async (req: Request, res: Response) => {
   try {
     const idempotencyKey = extractIdempotencyKeyHeader(req.headers['idempotency-key']);
 

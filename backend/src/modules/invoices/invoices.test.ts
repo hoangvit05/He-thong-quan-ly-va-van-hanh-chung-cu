@@ -716,6 +716,29 @@ async function runAllTests() {
     'Chặn khoản phí vượt trần an toàn DECIMAL(12,2)'
   );
 
+  // 7.4 Phân tách IT Admin: ADMIN bị chặn truy cập toàn bộ API tài chính/hóa đơn (403 Forbidden)
+  const adminUser = { id: 1, role: Role.ADMIN };
+  const adminGetInvoices = await invokeInvoicesRouter({ method: 'GET', url: '/', user: adminUser });
+  assert(adminGetInvoices.statusCode === 403, 'IT Admin: Chặn ADMIN xem danh sách hóa đơn GET / (403 Forbidden)');
+
+  const adminPostInvoice = await invokeInvoicesRouter({ method: 'POST', url: '/', user: adminUser, body: validCreateInput });
+  assert(adminPostInvoice.statusCode === 403, 'IT Admin: Chặn ADMIN lập hóa đơn POST / (403 Forbidden)');
+
+  const adminMyInvoice = await invokeInvoicesRouter({ method: 'GET', url: '/my-invoice', user: adminUser });
+  assert(adminMyInvoice.statusCode === 403, 'IT Admin: Chặn ADMIN xem GET /my-invoice (403 Forbidden)');
+
+  const adminVietQr = await invokeInvoicesRouter({ method: 'GET', url: '/100/vietqr', user: adminUser, params: { id: '100' } });
+  assert(adminVietQr.statusCode === 403, 'IT Admin: Chặn ADMIN sinh VietQR GET /:id/vietqr (403 Forbidden)');
+
+  const adminPutStatus = await invokeInvoicesRouter({
+    method: 'PUT',
+    url: '/100/status',
+    user: adminUser,
+    params: { id: '100' },
+    body: { paidAmount: '100000' },
+  });
+  assert(adminPutStatus.statusCode === 403, 'IT Admin: Chặn ADMIN đối soát thanh toán PUT /:id/status (403 Forbidden)');
+
   // Khôi phục stubs & env
   if (prevBankId !== undefined) process.env.BQL_BANK_ID = prevBankId;
   else delete process.env.BQL_BANK_ID;

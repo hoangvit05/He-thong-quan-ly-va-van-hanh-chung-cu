@@ -4,7 +4,12 @@ import prisma from '../../database/prisma';
 import { extractUser, requireRoles } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { validateResidentsQuery } from './users.validator';
-import { approveResidentHandler, assignResidentRoomHandler } from './resident-actions.handlers';
+import {
+  approveResidentHandler,
+  assignResidentRoomHandler,
+  createResidentHandler,
+  revokeResidentApprovalHandler,
+} from './resident-actions.handlers';
 
 // =========================================================================
 // ROUTER 2: RESIDENTS ROUTER (/api/apartments/residents)
@@ -127,10 +132,22 @@ residentsRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request
 });
 
 /**
+ * POST /api/apartments/residents
+ * Ban Quản Lý tạo tài khoản cư dân mới
+ */
+residentsRouter.post('/', requireRoles(Role.BQL), createResidentHandler);
+
+/**
  * PUT /api/apartments/residents/:id/approve
  * Canonical Endpoint cho thao tác duyệt tài khoản cư dân
  */
 residentsRouter.put('/:id/approve', requireRoles(Role.ADMIN, Role.BQL), approveResidentHandler);
+
+/**
+ * PUT /api/apartments/residents/:id/revoke
+ * Ban Quản Lý thu hồi phê duyệt tài khoản cư dân
+ */
+residentsRouter.put('/:id/revoke', requireRoles(Role.BQL), revokeResidentApprovalHandler);
 
 /**
  * PUT /api/apartments/residents/:id/room

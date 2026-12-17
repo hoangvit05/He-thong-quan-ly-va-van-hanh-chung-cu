@@ -9,6 +9,8 @@ import {
   validateAdminUsersQuery,
   validateCreateStaffInput,
   validateUserIdParam,
+  validateUpdateAdminUserInput,
+  validateAdminResetPasswordInput,
 } from './users.validator';
 import { disconnectUserSockets } from '../notifications/notifications.socket';
 import { approveResidentHandler } from './resident-actions.handlers';
@@ -20,6 +22,64 @@ import { approveResidentHandler } from './resident-actions.handlers';
 export const adminUsersRouter = Router();
 
 adminUsersRouter.use(extractUser);
+
+/**
+ * GET /api/admin/users/summary
+ * Thống kê hệ thống tài khoản & nhân sự cho Dashboard IT Admin
+ */
+adminUsersRouter.get('/summary', requireRoles(Role.ADMIN), async (_req: Request, res: Response) => {
+  try {
+    const [totalUsers, activeUsers, inactiveUsers, adminCount, bqlCount, techCount, residentCount, pendingResidents, recentUsers] =
+      await Promise.all([
+        prisma.user.count(),
+        prisma.user.count({ where: { isActive: true } }),
+        prisma.user.count({ where: { isActive: false } }),
+        prisma.user.count({ where: { role: Role.ADMIN } }),
+        prisma.user.count({ where: { role: Role.BQL } }),
+        prisma.user.count({ where: { role: Role.TECHNICIAN } }),
+        prisma.user.count({ where: { role: Role.RESIDENT } }),
+        prisma.user.count({ where: { role: Role.RESIDENT, isApproved: false } }),
+        prisma.user.findMany({
+          take: 5,
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            username: true,
+            fullName: true,
+            role: true,
+            isActive: true,
+            isApproved: true,
+            createdAt: true,
+          },
+        }),
+      ]);
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        totalUsers,
+        activeUsers,
+        inactiveUsers,
+        byRole: {
+          ADMIN: adminCount,
+          BQL: bqlCount,
+          TECHNICIAN: techCount,
+          RESIDENT: residentCount,
+        },
+        pendingResidents,
+        recentUsers,
+      },
+      message: 'Lấy thống kê hệ thống tài khoản thành công.',
+    });
+  } catch (error: any) {
+    console.error('[Admin Users Error - GET /summary]:', sanitizeForLog(String(error?.message || 'Unknown error')));
+    return res.status(500).json({
+      success: false,
+      data: null,
+      message: 'Lỗi máy chủ khi tải thống kê hệ thống.',
+    });
+  }
+});
 
 /**
  * GET /api/admin/users
@@ -217,6 +277,158 @@ adminUsersRouter.post('/', requireRoles(Role.ADMIN), sensitiveActionRateLimiter,
  * Compatibility Alias cho thao tác duyệt tài khoản cư dân
  */
 adminUsersRouter.put('/:id/approve', requireRoles(Role.ADMIN, Role.BQL), approveResidentHandler);
+
+/**
+ * PUT /api/admin/users/:id
+ * Admin cập nhật thông tin cơ bản (họ tên, SĐT, email) của tài khoản
+ */
+adminUsersRouter.put('/:id', requireRoles(Role.ADMIN), async (req: Request, res: Response) => {
+  try {
+    const paramValidation = validateUserIdParam(req.params.id);
+    if (!paramValidation.isValid || !paramValidation.userId) {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: paramValidation.error || 'Mã định danh người dùng không hợp lệ.',
+      });
+    }
+
+    const bodyValidation = validateUpdateAdminUserInput(req.body);
+    if (!bodyValidation.isValid || !bodyValidation.parsed) {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: bodyValidation.errors.join('; '),
+      });
+    }
+
+    const updateData: { fullName?: string; phone?: string | null; email?: string | null } = {};
+    if (bodyValidation.parsed.fullName !== undefined) updateData.fullName = bodyValidation.parsed.fullName;
+    if (bodyValidation.parsed.phone !== undefined) updateData.phone = bodyValidation.parsed.phone;
+    if (bodyValidation.parsed.email !== undefined) updateData.email = bodyValidation.parsed.email;
+
+    const updated = await prisma.user.update({
+      where: { id: paramValidation.userId },
+      data: updateData,
+      select: {
+        id: true,
+        username: true,
+        fullName: true,
+        role: true,
+        phone: true,
+        email: true,
+        roomId: true,
+        isApproved: true,
+        isActive: true,
+        updatedAt: true,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: updated,
+      message: 'Cập nhật thông tin tài khoản thành công.',
+    });
+  } catch (error: any) {
+    if (error?.code === 'P2025') {
+      return res.status(404).json({
+        success: false,
+        data: null,
+        message: 'Không tìm thấy tài khoản người dùng trên hệ thống.',
+      });
+    }
+    if (error?.code === 'P2002') {
+      return res.status(409).json({
+        success: false,
+        data: null,
+        message: 'Địa chỉ email đã được sử dụng bởi tài khoản khác.',
+      });
+    }
+    console.error('[Admin Users Error - PUT /:id]:', sanitizeForLog(String(error?.message || 'Unknown error')));
+    return res.status(500).json({
+      success: false,
+      data: null,
+      message: 'Lỗi máy chủ khi cập nhật thông tin tài khoản.',
+    });
+  }
+});
+
+/**
+ * POST /api/admin/users/:id/reset-password
+ * Admin đặt lại mật khẩu tạm cho tài khoản khác và thu hồi phiên đăng nhập cũ
+ */
+adminUsersRouter.post(
+  '/:id/reset-password',
+  requireRoles(Role.ADMIN),
+  sensitiveActionRateLimiter,
+  async (req: Request, res: Response) => {
+    try {
+      const paramValidation = validateUserIdParam(req.params.id);
+      if (!paramValidation.isValid || !paramValidation.userId) {
+        return res.status(400).json({
+          success: false,
+          data: null,
+          message: paramValidation.error || 'Mã định danh người dùng không hợp lệ.',
+        });
+      }
+
+      const targetUserId = paramValidation.userId;
+      if (targetUserId === req.user!.id) {
+        return res.status(400).json({
+          success: false,
+          data: null,
+          message: 'Vui lòng sử dụng chức năng Đổi mật khẩu cá nhân cho tài khoản đang đăng nhập.',
+        });
+      }
+
+      const bodyValidation = validateAdminResetPasswordInput(req.body);
+      if (!bodyValidation.isValid || !bodyValidation.parsed) {
+        return res.status(400).json({
+          success: false,
+          data: null,
+          message: bodyValidation.errors.join('; '),
+        });
+      }
+
+      const hashedPassword = await hashPassword(bodyValidation.parsed.newPassword);
+      const updated = await prisma.user.update({
+        where: { id: targetUserId },
+        data: {
+          password: hashedPassword,
+          tokenVersion: { increment: 1 },
+        },
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          role: true,
+        },
+      });
+
+      await disconnectUserSockets(targetUserId, 'PASSWORD_RESET_BY_ADMIN');
+
+      return res.status(200).json({
+        success: true,
+        data: updated,
+        message: 'Đã đặt lại mật khẩu và thu hồi toàn bộ phiên đăng nhập cũ của tài khoản.',
+      });
+    } catch (error: any) {
+      if (error?.code === 'P2025') {
+        return res.status(404).json({
+          success: false,
+          data: null,
+          message: 'Không tìm thấy tài khoản người dùng trên hệ thống.',
+        });
+      }
+      console.error('[Admin Users Error - POST /:id/reset-password]:', sanitizeForLog(String(error?.message || 'Unknown error')));
+      return res.status(500).json({
+        success: false,
+        data: null,
+        message: 'Lỗi máy chủ khi đặt lại mật khẩu tài khoản.',
+      });
+    }
+  }
+);
 
 /**
  * PATCH /api/admin/users/:id/status

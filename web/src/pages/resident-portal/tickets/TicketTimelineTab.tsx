@@ -14,6 +14,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   LoadingSpinner,
   Modal,
@@ -52,6 +53,9 @@ export const TicketTimelineTab: React.FC = () => {
   const [detailTicket, setDetailTicket] = useState<ResidentTicket | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
+  const [cancelTargetId, setCancelTargetId] = useState<number | null>(null);
+  const [cancelLoading, setCancelLoading] = useState(false);
 
   const fetchList = useCallback(async (targetPage: number, silent = false) => {
     const seq = ++listSeqRef.current;
@@ -132,6 +136,32 @@ export const TicketTimelineTab: React.FC = () => {
     return () => clearInterval(timer);
   }, [fetchDetail, selectedId]);
 
+  const handleConfirmCancelTicket = async () => {
+    if (cancelTargetId === null || cancelLoading) return;
+    setCancelLoading(true);
+    setError('');
+    try {
+      await axiosClient.put(API_ENDPOINTS.TICKETS.TICKET_STATUS(cancelTargetId), {
+        status: 'CLOSED',
+      });
+      if (!isMountedRef.current) return;
+      const cancelledId = cancelTargetId;
+      setCancelTargetId(null);
+      setActionNotice(`Đã hủy phiếu sự cố #${cancelledId}.`);
+      if (selectedId === cancelledId) {
+        void fetchDetail(cancelledId, true);
+      }
+      void fetchList(page, true);
+    } catch (err: unknown) {
+      if (!isMountedRef.current) return;
+      setError((err as { message?: string })?.message || 'Không thể hủy phiếu sự cố lúc này.');
+    } finally {
+      if (isMountedRef.current) {
+        setCancelLoading(false);
+      }
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -144,6 +174,7 @@ export const TicketTimelineTab: React.FC = () => {
       </div>
 
       {error && <AlertBanner type="error" message={error} onClose={() => setError('')} />}
+      {actionNotice && <AlertBanner type="success" message={actionNotice} onClose={() => setActionNotice('')} />}
 
       {loading && tickets.length === 0 ? (
         <Card>
@@ -181,13 +212,24 @@ export const TicketTimelineTab: React.FC = () => {
                   <p className="text-sm text-slate-700 line-clamp-2">{ticket.description}</p>
                 </div>
 
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setSelectedId(ticket.id)}
-                >
-                  Xem tiến độ #{ticket.id}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setSelectedId(ticket.id)}
+                  >
+                    Xem tiến độ #{ticket.id}
+                  </Button>
+                  {ticket.status === 'PENDING' && (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => setCancelTargetId(ticket.id)}
+                    >
+                      Hủy phiếu
+                    </Button>
+                  )}
+                </div>
               </div>
             </Card>
           ))}
@@ -212,7 +254,15 @@ export const TicketTimelineTab: React.FC = () => {
         title={selectedId !== null ? `Chi tiết phiếu sự cố #${selectedId}` : ''}
         maxWidth="lg"
         footer={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {detailTicket?.status === 'PENDING' && (
+              <Button
+                variant="danger"
+                onClick={() => setCancelTargetId(detailTicket.id)}
+              >
+                Hủy phiếu
+              </Button>
+            )}
             {selectedId !== null && (
               <Button
                 variant="secondary"
@@ -324,6 +374,17 @@ export const TicketTimelineTab: React.FC = () => {
           </div>
         ) : null}
       </Modal>
+
+      <ConfirmDialog
+        isOpen={cancelTargetId !== null}
+        onClose={() => !cancelLoading && setCancelTargetId(null)}
+        onConfirm={handleConfirmCancelTicket}
+        title="Xác Nhận Hủy Phiếu Sự Cố"
+        message={`Bạn có chắc muốn hủy phiếu sự cố #${cancelTargetId}? Phiếu sẽ chuyển sang trạng thái Đã đóng và không được điều phối kỹ thuật viên nữa.`}
+        confirmLabel="Xác nhận hủy phiếu"
+        confirmVariant="danger"
+        isLoading={cancelLoading}
+      />
     </div>
   );
 };

@@ -442,14 +442,14 @@ const handleReply = async (req: Request, res: Response) => {
   }
 };
 
-router.post('/:id/reply', requireRoles(Role.ADMIN, Role.BQL), handleReply);
-router.put('/:id/reply', requireRoles(Role.ADMIN, Role.BQL), handleReply);
+router.post('/:id/reply', requireRoles(Role.BQL), handleReply);
+router.put('/:id/reply', requireRoles(Role.BQL), handleReply);
 
 // =========================================================================
-// 6. BAN QUẢN LÝ / ADMIN CẬP NHẬT TRẠNG THÁI GIẢI QUYẾT ĐỘC LẬP
+// 6. BAN QUẢN LÝ CẬP NHẬT TRẠNG THÁI GIẢI QUYẾT ĐỘC LẬP
 // PATCH /api/feedback/:id/status
 // =========================================================================
-router.patch('/:id/status', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, res: Response) => {
+router.patch('/:id/status', requireRoles(Role.BQL), async (req: Request, res: Response) => {
   try {
     const feedbackId = parsePositiveInt(req.params.id);
     if (!feedbackId) {

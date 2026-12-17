@@ -168,4 +168,47 @@ describe('3. Dashboard Role Heading, Favicon & Resident UI Polish', () => {
     assert.strictEqual(getResidentRoomStatusLabel('VACANT'), 'Phòng trống');
     assert.strictEqual(getResidentRoomStatusLabel('MAINTENANCE'), 'Đang bảo trì');
   });
+
+  it('IT Admin P0 & P1: tách dashboard, đăng ký cư dân, vòng đời cư trú, hủy/sửa lại phiếu, tài khoản & thông báo kỹ thuật', () => {
+    const dashSrc = fs.readFileSync(path.join(webRoot, 'src/pages/DashboardPage.tsx'), 'utf8');
+    assert.ok(
+      dashSrc.includes('API_ENDPOINTS.AUTH.ADMIN_USERS_SUMMARY') && dashSrc.includes('const isAdmin ='),
+      'DashboardPage phải tách luồng ADMIN gọi ADMIN_USERS_SUMMARY'
+    );
+
+    const loginSrc = fs.readFileSync(path.join(webRoot, 'src/pages/LoginPage.tsx'), 'utf8');
+    assert.ok(
+      loginSrc.includes('API_ENDPOINTS.AUTH.REGISTER'),
+      'LoginPage phải hỗ trợ form đăng ký cư dân mới qua API_ENDPOINTS.AUTH.REGISTER'
+    );
+
+    const residentsSrc = fs.readFileSync(path.join(webRoot, 'src/pages/ResidentsPage.tsx'), 'utf8');
+    assert.ok(
+      residentsSrc.includes('CreateResidentModal') &&
+        residentsSrc.includes('roomId: null') &&
+        residentsSrc.includes('API_ENDPOINTS.AUTH.REVOKE_RESIDENT'),
+      'ResidentsPage phải hỗ trợ tạo cư dân, gỡ phòng move-out (roomId: null) và thu hồi duyệt'
+    );
+
+    const timelineSrc = fs.readFileSync(
+      path.join(webRoot, 'src/pages/resident-portal/tickets/TicketTimelineTab.tsx'),
+      'utf8'
+    );
+    assert.ok(timelineSrc.includes('Hủy phiếu'), 'TicketTimelineTab phải có nút Hủy phiếu ở trạng thái PENDING');
+
+    const ratingSrc = fs.readFileSync(
+      path.join(webRoot, 'src/pages/resident-portal/tickets/TicketRatingTab.tsx'),
+      'utf8'
+    );
+    assert.ok(ratingSrc.includes('Yêu cầu sửa lại'), 'TicketRatingTab phải có nút Yêu cầu sửa lại ở trạng thái COMPLETED');
+
+    const routesSrc = fs.readFileSync(path.join(webRoot, 'src/routes/AppRoutes.tsx'), 'utf8');
+    assert.ok(
+      fs.existsSync(path.join(webRoot, 'src/pages/AccountSecurityPage.tsx')) &&
+        fs.existsSync(path.join(webRoot, 'src/pages/TechnicianNotificationsPage.tsx')) &&
+        routesSrc.includes('/account') &&
+        routesSrc.includes('/technician/notifications'),
+      'Phải có trang AccountSecurityPage (/account) và TechnicianNotificationsPage (/technician/notifications) trong AppRoutes'
+    );
+  });
 });

@@ -116,15 +116,17 @@ He-thong-quan-ly-va-van-hanh-chung-cu/
 │   │   │   └── ticketCategories.ts         # Danh mục sự cố thống nhất cho RESIDENT, BQL & TECHNICIAN
 │   │   ├── contexts/AuthContext.tsx        # Quản lý trạng thái xác thực, chuyển actor, logout từng khe
 │   │   ├── pages/
-│   │   │   ├── AdminAccountsPage.tsx       # Quản lý & khóa/mở tài khoản BQL, TECHNICIAN (ADMIN)
-│   │   │   ├── DashboardPage.tsx           # Bàn làm việc tổng quan KPI theo role ADMIN/BQL từ API
-│   │   │   ├── ResidentsPage.tsx           # Quản lý căn hộ & duyệt/gán phòng cư dân (BQL) + residents/
+│   │   │   ├── AdminAccountsPage.tsx       # Quản trị, sửa, đặt lại MK & khóa/mở tài khoản (ADMIN)
+│   │   │   ├── AccountSecurityPage.tsx     # Hồ sơ, cập nhật liên hệ & đổi mật khẩu nhân sự (ADMIN/BQL/TECH)
+│   │   │   ├── DashboardPage.tsx           # Dashboard IT Admin (/summary) hoặc KPI vận hành BQL
+│   │   │   ├── ResidentsPage.tsx           # Quản lý căn hộ, tạo/duyệt/thu hồi & gán/gỡ phòng cư dân (BQL) + residents/
 │   │   │   ├── TicketDispatchPage.tsx      # Điều phối sự cố & cảnh báo trùng 24h (BQL) + ticket-dispatch/
 │   │   │   ├── BillingManagerPage.tsx      # Hóa đơn, VietQR & đối soát thu tiền (BQL) + billing/
 │   │   │   ├── FeedbackManagementPage.tsx  # Tiếp nhận & trả lời góp ý (BQL) + feedback/
 │   │   │   ├── AnnouncementsPage.tsx       # Soạn & phát thông báo tòa nhà (BQL) + announcements/
 │   │   │   ├── TechnicianTasksPage.tsx     # Xử lý nhiệm vụ & vật tư (TECHNICIAN) + technician-tasks/
-│   │   │   ├── LoginPage.tsx               # Trang đăng nhập hợp nhất (hỗ trợ khe TEST MODE & chuẩn REAL MODE)
+│   │   │   ├── TechnicianNotificationsPage.tsx # Bảng tin thông báo nội bộ cho Kỹ thuật viên (TECHNICIAN)
+│   │   │   ├── LoginPage.tsx               # Đăng nhập hợp nhất & tự đăng ký tài khoản Cư dân chờ duyệt
 │   │   │   ├── UnauthorizedPage.tsx        # Giao diện từ chối truy cập HTTP 403
 │   │   │   └── resident-portal/            # 5 màn hình Cư dân (Profile, Tickets + tabs, Invoices, Feedback, Notifications)
 │   │   ├── routes/                         # AppRoutes.tsx & RouteGuard.tsx (RequireAuth, RequireRole, RootRedirect)
@@ -155,42 +157,46 @@ He-thong-quan-ly-va-van-hanh-chung-cu/
 
 Hệ thống phân quyền thực tế trên cả Frontend (`RouteGuard.tsx`, `menu.ts`) và Backend (`requireAuth`, `requireRoles`) cho 4 actor:
 
-### 1. Quản trị viên (`ADMIN`)
+### 1. Quản trị viên hệ thống (`ADMIN` — Mô hình IT Admin)
 - **Trang chủ mặc định:** `/admin/accounts`
 - **Các chức năng đã xác minh trên Web:**
-  - **Dashboard (`/dashboard`):** Xem thống kê tổng quan tòa nhà từ API thực tế với tiêu đề theo ngữ cảnh Quản trị viên (`Bảng Điều Khiển Quản Trị Hệ Thống`). *Lưu ý: khi `ADMIN` mở trang này, các thẻ liên kết nhanh điều hướng sang phân hệ BQL bị tắt theo đúng phân quyền.*
-  - **Quản lý tài khoản (`/admin/accounts`):** Xem danh sách tài khoản phân trang, tạo tài khoản mới cho `BQL` và `TECHNICIAN`, kích hoạt hoặc vô hiệu hóa tài khoản nhân sự/cư dân (`PATCH /api/admin/users/:id/status`). Tài khoản bị vô hiệu hóa bị Backend từ chối đăng nhập (`403`) và thu hồi JWT hiện hành (`tokenVersion`).
-- **Giới hạn quyền giao diện:** `ADMIN` không được mở các route nghiệp vụ vận hành của `BQL` (`/residents`, `/tickets/dispatch`, `/billing`, `/feedback`, `/announcements`) trên Web UI để giữ đúng tách biệt vai trò.
+  - **Dashboard hệ thống (`/dashboard`):** Chỉ gọi `GET /api/admin/users/summary` để hiển thị thống kê tài khoản (`ADMIN`, `BQL`, `TECHNICIAN`, `RESIDENT` chờ duyệt, trạng thái `isActive` và 5 tài khoản mới nhất); không gọi API tài chính/hóa đơn hay vận hành tòa nhà.
+  - **Quản lý tài khoản (`/admin/accounts`):** Xem danh sách tài khoản phân trang, tạo tài khoản `BQL` và `TECHNICIAN`, chỉnh sửa thông tin (`PUT /api/admin/users/:id`), đặt lại mật khẩu kèm thu hồi phiên cũ (`POST /api/admin/users/:id/reset-password`, chặn tự reset chính mình), kích hoạt hoặc vô hiệu hóa tài khoản (`PATCH /api/admin/users/:id/status`). Tài khoản bị vô hiệu hóa bị Backend từ chối đăng nhập (`403`) và thu hồi JWT hiện hành (`tokenVersion`).
+  - **Tài khoản & Bảo mật (`/account`):** Tự cập nhật số điện thoại/email (`PUT /api/auth/me`) và đổi mật khẩu cá nhân (`POST /api/auth/change-password`).
+- **Phân tách quyền (IT Admin):** `ADMIN` không truy cập các route nghiệp vụ vận hành/tài chính của `BQL` (`/residents`, `/tickets/dispatch`, `/billing`, `/feedback`, `/announcements`) trên Web UI và bị Backend chặn `403` ở các endpoint hóa đơn (`GET/POST /api/invoices`, `/my-invoice`, `/:id/vietqr`, `PUT /:id/status`), xử lý góp ý (`POST/PUT /api/feedback/:id/reply`, `PATCH /api/feedback/:id/status`), và đánh giá sự cố (`POST /api/tickets/:id/rate`).
 
 ### 2. Ban Quản Lý (`BQL`)
 - **Trang chủ mặc định:** `/dashboard`
 - **Các chức năng đã xác minh trên Web:**
-  - **Dashboard (`/dashboard`):** Xem KPI tổng hợp và chuyển nhanh tới các phân hệ nghiệp vụ.
-  - **Quản lý Căn hộ & Cư dân (`/residents`):** Xem/tìm kiếm/lọc/phân trang danh mục căn hộ, tạo căn hộ mới, cập nhật thông tin phòng (`floor`, `area`, `status`); lọc cư dân theo trạng thái duyệt, phê duyệt tài khoản cư dân (`isApproved = true`) và gán/đổi căn hộ cho cư dân (tự động chặn gán vào phòng `MAINTENANCE`).
+  - **Dashboard (`/dashboard`):** Xem KPI vận hành tổng hợp toàn tòa nhà từ API thực tế và chuyển nhanh tới các phân hệ nghiệp vụ.
+  - **Quản lý Căn hộ & Cư dân (`/residents`):** Xem/tìm kiếm/lọc/phân trang danh mục căn hộ, tạo căn hộ mới, cập nhật thông tin phòng (`floor`, `area`, `status`); tạo mới cư dân trực tiếp (`POST /api/apartments/residents`), lọc cư dân theo trạng thái duyệt, phê duyệt (`PUT /:id/approve`), thu hồi phê duyệt (`PUT /:id/revoke`), gán/đổi căn hộ và gỡ phòng move-out (`PUT /:id/room` với `roomId: null`).
   - **Điều phối sự cố (`/tickets/dispatch`):** Xem KPI 7 chỉ số sự cố (kể cả `Trùng lặp 24h`), tìm kiếm & lọc theo trạng thái/danh mục/căn hộ/cờ trùng lặp, xem chi tiết phiếu + ảnh hiện trạng, phân công hoặc đổi Kỹ thuật viên (`PUT /api/tickets/:id/assign`).
   - **Quản lý hóa đơn & đối soát (`/billing`):** Xem thống kê hóa đơn, lọc theo tháng/căn hộ/trạng thái, lập hóa đơn định kỳ mới (`POST /api/invoices` kèm chống trùng theo `(roomId, month)`), xem mã chuyển khoản VietQR động, đối soát thu tiền từng phần hoặc toàn phần (`PUT /api/invoices/:id/status` với `Idempotency-Key`), xem lịch sử các đợt thanh toán (`Payment`).
   - **Quản lý phản ánh (`/feedback`):** Xem danh sách hòm thư góp ý, lọc trạng thái đã giải quyết/chờ xử lý, soạn câu trả lời cho cư dân và cập nhật trạng thái xử lý (`POST /api/feedback/:id/reply`, `PATCH /api/feedback/:id/status`).
   - **Thông báo tòa nhà (`/announcements`):** Lọc thông báo theo phạm vi toàn tòa / riêng căn hộ, soạn và phát thông báo toàn tòa hoặc chọn đích danh 1 căn hộ (`POST /api/notifications`), kích hoạt broadcast Socket.IO.
+  - **Tài khoản & Bảo mật (`/account`):** Tự cập nhật số điện thoại/email và đổi mật khẩu cá nhân.
 
 ### 3. Kỹ thuật viên (`TECHNICIAN`)
 - **Trang chủ mặc định:** `/technician/tasks`
 - **Các chức năng đã xác minh trên Web:**
   - **Danh sách nhiệm vụ (`/technician/tasks`):** Xem KPI cá nhân và danh sách phiếu được phân công cho chính kỹ thuật viên (`GET /api/technician/tickets`), tìm kiếm theo phòng/tiêu đề/mô tả và lọc theo trạng thái/danh mục.
   - **Nhận & xử lý nhiệm vụ:** Xác nhận bắt đầu sửa (`ASSIGNED` → `IN_PROGRESS`), cập nhật kê khai vật tư thay thế (`POST /api/technician/tickets/:id/materials`), báo hoàn thành công việc (`IN_PROGRESS` → `COMPLETED`) kèm tùy chọn tải ảnh/video nghiệm thu trực tiếp qua Cloudinary Direct Signed Upload (khi môi trường có cấu hình Cloudinary).
+  - **Thông báo chung (`/technician/notifications`):** Xem các thông báo toàn tòa từ Ban Quản Lý.
+  - **Tài khoản & Bảo mật (`/account`):** Tự cập nhật số điện thoại/email và đổi mật khẩu cá nhân.
 - **Bảo vệ phân quyền:** Không thể truy cập vào danh sách toàn bộ sự cố, hóa đơn, tài khoản hay góp ý của cư dân (Frontend trả `UnauthorizedPage`, Backend trả HTTP `403`).
 
 ### 4. Cư dân (`RESIDENT`)
 - **Trang chủ mặc định:** `/resident/profile`
-- **Các chức năng đã xác minh trên Web (`web/src/pages/resident-portal/`):**
-  - **Hồ sơ & Căn hộ của tôi (`/resident/profile`):** Xem thông tin tài khoản, trạng thái phê duyệt, thông tin căn hộ đang ở (`roomNumber`, `floor`, `area`, nhãn trạng thái tiếng Việt) và thực hiện đổi mật khẩu (thu hồi toàn bộ JWT cũ qua `tokenVersion`).
+- **Các chức năng đã xác minh trên Web (`web/src/pages/resident-portal/` & `LoginPage.tsx`):**
+  - **Tự đăng ký tài khoản (`/login`):** Biểu mẫu đăng ký cư dân mới (`POST /api/auth/register`) luôn gán `role = RESIDENT`, `isApproved = false` (chờ BQL duyệt), hỗ trợ gắn số phòng tùy chọn (chặn phòng `MAINTENANCE`).
+  - **Hồ sơ & Căn hộ của tôi (`/resident/profile`):** Xem thông tin tài khoản, trạng thái phê duyệt, thông tin căn hộ đang ở (`roomNumber`, `floor`, `area`, nhãn trạng thái tiếng Việt), tự cập nhật liên hệ (`PUT /api/auth/me`) và thực hiện đổi mật khẩu (thu hồi toàn bộ JWT cũ qua `tokenVersion`).
   - **Báo hỏng & theo dõi sự cố (`/resident/tickets`):**
     - Tab *Báo sự cố mới*: Chọn nhanh theo danh mục sự cố thống nhất (13 nhóm đồng bộ từ [ticket-categories.json](backend/dataset/reference-data/ticket-categories.json) + `Khác`, hoặc nhập tự do tối đa 50 ký tự), gửi phiếu sự cố cho căn hộ hoặc khu vực chung (kèm `Idempotency-Key`, tùy chọn ảnh/video khi có cấu hình Cloudinary).
-    - Tab *Theo dõi tiến độ*: Tự làm mới 15 giây hoặc bấm cập nhật thủ công để xem tiến trình 5 bước, thợ phụ trách, vật tư đã kê khai.
-    - Tab *Nghiệm thu & đánh giá*: Chấm 1–5 sao, nhập nhận xét và xác nhận đóng phiếu (`COMPLETED` → `CLOSED`).
+    - Tab *Theo dõi tiến độ*: Tự làm mới 15 giây hoặc bấm cập nhật thủ công để xem tiến trình 5 bước, thợ phụ trách, vật tư đã kê khai, và nút **Hủy phiếu** khi phiếu đang ở trạng thái `PENDING` (`PUT /api/tickets/:id/status` `{ status: 'CLOSED' }`).
+    - Tab *Nghiệm thu & đánh giá*: Chấm 1–5 sao, nhập nhận xét và xác nhận đóng phiếu (`COMPLETED` → `CLOSED`), hoặc bấm **Yêu cầu sửa lại** khi chưa đạt (`COMPLETED` → `IN_PROGRESS`).
   - **Hóa đơn & thanh toán (`/resident/invoices`):** Tra cứu danh sách hóa đơn theo tháng (`YYYY-MM` hoặc `MM/YYYY`), xem số tiền `Còn thiếu` tính chính xác theo chuỗi thập phân, chi tiết các khoản phí, mã VietQR + thông tin chuyển khoản thủ công và lịch sử các đợt thanh toán đã đối soát.
   - **Góp ý của tôi (`/resident/feedback`):** Gửi góp ý mới cho BQL và theo dõi trạng thái xử lý + nội dung giải đáp từ BQL.
   - **Bảng tin tòa nhà (`/resident/notifications`):** Đọc thông báo toàn tòa và thông báo riêng căn hộ của mình; tự động làm mới danh sách theo thời gian thực qua Socket.IO khi tab đang mở và hiển thị.
-- **Chức năng chưa hỗ trợ trên Web Portal hiện tại:** Cư dân tự đăng ký tài khoản (Backend không có `/api/auth/register`); ngoài ra tuy Backend `tickets.validator.ts` có luồng trạng thái hủy phiếu `PENDING -> CLOSED` và từ chối nghiệm thu `COMPLETED -> IN_PROGRESS`, giao diện `/resident/tickets` hiện chưa mở nút thao tác cho 2 bước này.
 
 ---
 
@@ -218,16 +224,18 @@ BrowserRouter
 | `/login` | `LoginPage` | Công khai | Đăng nhập chuẩn (`REAL MODE`) hoặc đăng nhập theo từng slot (`TEST MODE`) |
 | `/unauthorized` | `UnauthorizedPage` | Công khai / Đã login | Hiển thị lỗi HTTP `403`, nút quay lại trang làm việc của role hiện tại hoặc thoát slot |
 | `/` | `RootRedirect` | Đã xác thực | Chuyển hướng về trang mặc định theo role (`/admin/accounts`, `/dashboard`, `/technician/tasks`, `/resident/profile`) |
-| `/dashboard` | `DashboardPage` | `ADMIN`, `BQL` | Tổng quan KPI tòa nhà lấy từ API |
-| `/admin/accounts` | `AdminAccountsPage` | `ADMIN` | Quản trị tài khoản nhân sự & khóa/mở tài khoản |
-| `/residents` | `ResidentsPage` | `BQL` | Quản lý căn hộ, phê duyệt & gán phòng cư dân |
+| `/dashboard` | `DashboardPage` | `ADMIN`, `BQL` | Dashboard IT Admin (`ADMIN`) hoặc tổng quan KPI vận hành (`BQL`) |
+| `/admin/accounts` | `AdminAccountsPage` | `ADMIN` | Quản trị, sửa, đặt lại mật khẩu & khóa/mở tài khoản |
+| `/residents` | `ResidentsPage` | `BQL` | Quản lý căn hộ, tạo/duyệt/thu hồi & gán/gỡ phòng cư dân |
 | `/tickets/dispatch` *(alias `/ticket-dispatch`)* | `TicketDispatchPage` | `BQL` | Điều phối sự cố & cảnh báo trùng 24 giờ |
 | `/billing` | `BillingManagerPage` | `BQL` | Lập hóa đơn, xem VietQR, đối soát thanh toán |
 | `/feedback` | `FeedbackManagementPage` | `BQL` | Trả lời & đóng hòm thư góp ý |
 | `/announcements` | `AnnouncementsPage` | `BQL` | Tạo & phát thông báo tòa nhà |
 | `/technician/tasks` *(alias `/technician-tasks`)* | `TechnicianTasksPage` | `TECHNICIAN` | Nhận việc, kê khai vật tư, báo hoàn thành |
-| `/resident/profile` | `ResidentProfilePage` | `RESIDENT` | Hồ sơ cá nhân, thông tin phòng, đổi mật khẩu |
-| `/resident/tickets` | `ResidentTicketsPage` | `RESIDENT` | Tạo phiếu, theo dõi tiến độ, nghiệm thu 1–5 sao |
+| `/technician/notifications` | `TechnicianNotificationsPage` | `TECHNICIAN` | Bảng tin thông báo toàn tòa cho Kỹ thuật viên |
+| `/account` | `AccountSecurityPage` | `ADMIN`, `BQL`, `TECHNICIAN` | Cập nhật liên hệ & đổi mật khẩu tài khoản nhân sự |
+| `/resident/profile` | `ResidentProfilePage` | `RESIDENT` | Hồ sơ cá nhân, cập nhật liên hệ, thông tin phòng, đổi mật khẩu |
+| `/resident/tickets` | `ResidentTicketsPage` | `RESIDENT` | Tạo phiếu, theo dõi/hủy phiếu, nghiệm thu 1–5 sao hoặc yêu cầu sửa lại |
 | `/resident/invoices` | `ResidentInvoicesPage` | `RESIDENT` | Xem hóa đơn, VietQR và lịch sử thanh toán |
 | `/resident/feedback` | `ResidentFeedbackPage` | `RESIDENT` | Gửi góp ý & theo dõi phản hồi của BQL |
 | `/resident/notifications` | `ResidentNotificationsPage` | `RESIDENT` | Bảng tin tòa nhà & kết nối Socket.IO realtime |
@@ -434,14 +442,14 @@ Lược đồ hiện tại gồm **9 models** và **5 enums** (`Role`, `TicketSt
 | Module | Base Path | Endpoints chính | Quyền mặc định |
 | :--- | :--- | :--- | :--- |
 | **Health** | `/` | `GET /health`, `GET /ready` | Công khai |
-| **Auth** | `/api/auth` | `POST /login`, `POST /logout`, `POST /change-password`, `GET /me` | `/login` công khai; còn lại `requireAuth` |
-| **Admin Users** | `/api/admin/users` | `GET /`, `POST /` (`ADMIN`), `PUT /:id/approve` (`ADMIN \| BQL`), `PATCH /:id/status` (`ADMIN`) | `ADMIN` / `BQL` tùy endpoint |
-| **Residents** | `/api/apartments/residents` | `GET /`, `PUT /:id/approve`, `PUT /:id/room` | `ADMIN \| BQL` |
+| **Auth** | `/api/auth` | `POST /login`, `POST /register` (cư dân tự đăng ký chờ duyệt), `POST /logout`, `POST /change-password`, `GET /me`, `PUT /me` | `/login` & `/register` công khai; còn lại `requireAuth` |
+| **Admin Users** | `/api/admin/users` | `GET /summary` (`ADMIN`), `GET /` (`ADMIN \| BQL`), `POST /` (`ADMIN`), `PUT /:id` (`ADMIN`), `PUT /:id/approve` (`ADMIN \| BQL`), `PATCH /:id/status` (`ADMIN`), `POST /:id/reset-password` (`ADMIN`) | `ADMIN` (toàn hệ thống) / `BQL` (chỉ đọc thợ & duyệt cư dân alias) |
+| **Residents** | `/api/apartments/residents` | `GET /` (`ADMIN \| BQL`), `POST /` (`BQL`), `PUT /:id/approve` (`ADMIN \| BQL`), `PUT /:id/revoke` (`BQL`), `PUT /:id/room` (`BQL`, hỗ trợ `roomId: null` gỡ phòng) | `BQL` (tạo/gỡ phòng/thu hồi) / `ADMIN` (chỉ đọc/alias duyệt) |
 | **Rooms** | `/api/rooms` | `GET /`, `POST /`, `PUT /:id` | `ADMIN \| BQL` |
-| **Tickets** | `/api/tickets` | `GET /my-tickets`, `GET /`, `GET /:id`, `POST /` (hỗ trợ `Idempotency-Key`), `PUT /:id/assign` (`ADMIN \| BQL`), `PUT /:id/status`, `POST /:id/materials`, `POST /:id/rate` | Kiểm soát chi tiết theo vai trò & sở hữu |
+| **Tickets** | `/api/tickets` | `GET /my-tickets`, `GET /`, `GET /:id`, `POST /` (hỗ trợ `Idempotency-Key`), `PUT /:id/assign` (`ADMIN \| BQL`), `PUT /:id/status`, `POST /:id/materials`, `POST /:id/rate` (chỉ `RESIDENT` chủ phiếu) | Kiểm soát chi tiết theo vai trò & sở hữu |
 | **Technician Tasks** | `/api/technician/tickets` | `GET /`, `GET /:id`, `PUT /:id/status`, `POST /:id/materials` | `TECHNICIAN` (được phân công) / `ADMIN` / `BQL` |
-| **Invoices** | `/api/invoices` | `GET /`, `POST /` (`ADMIN \| BQL`), `GET /my-invoice`, `GET /:id/vietqr`, `PUT /:id/status` (`ADMIN \| BQL`, hỗ trợ `Idempotency-Key`) | Kiểm soát chi tiết theo vai trò & phòng |
-| **Feedback** | `/api/feedback` | `POST /`, `GET /my-feedback`, `GET /`, `GET /:id`, `POST\|PUT /:id/reply`, `PATCH /:id/status` | Cư dân gửi/xem của mình; `ADMIN \| BQL` xử lý |
+| **Invoices** | `/api/invoices` | `GET /` (`BQL \| RESIDENT`), `POST /` (`BQL`), `GET /my-invoice` (`RESIDENT`), `GET /:id/vietqr` (`BQL \| RESIDENT`), `PUT /:id/status` (`BQL`, hỗ trợ `Idempotency-Key`) | `BQL` (quản lý/đối soát) & `RESIDENT` (theo căn hộ); chặn `ADMIN` (`403`) |
+| **Feedback** | `/api/feedback` | `POST /`, `GET /my-feedback`, `GET /`, `GET /:id`, `POST\|PUT /:id/reply` (`BQL`), `PATCH /:id/status` (`BQL`) | Cư dân gửi/xem của mình; chỉ `BQL` xử lý & trả lời |
 | **Notifications** | `/api/notifications` | `GET /`, `POST /` (`ADMIN \| BQL`) + Socket.IO event `notification:new` | `requireAuth`; lọc phạm vi phòng cho `RESIDENT` |
 | **Media** | `/api/media` | `POST /signature`, `POST /confirm`, `GET /access/:publicId(*)` | `requireAuth` + kiểm tra `purpose` & quyền phiếu |
 
@@ -463,8 +471,8 @@ Lược đồ hiện tại gồm **9 models** và **5 enums** (`Role`, `TicketSt
 
 ### Tóm tắt kết quả đã xác minh
 
-- **Web TypeScript (`npx tsc --noEmit`), Unit Tests (`npm test`: 166/166 pass trên 11 suites), Test Mode Build (`npx vite build --mode test`), Production Build (`npm run build`):** Đạt `PASS`. Quét `web/dist/assets/*.js` xác nhận **0** tham chiếu tới `http://localhost:5001`, **0** mật khẩu/Test DB credentials; `vite preview` xác nhận bản build không bật Session Vault thử nghiệm và trả về `/favicon.ico` HTTP `200`.
-- **Backend TypeScript (`npx tsc --noEmit`) & Unit Tests mô phỏng (`npm test`: 729/729 pass trên 10 suites):** Đạt `PASS` (không sửa code và không ghi DB).
+- **Web TypeScript (`npx tsc --noEmit`), Unit Tests (`npm test`: 167/167 pass trên 11 suites), Production Build (`npm run build`):** Đạt `PASS`.
+- **Backend TypeScript (`npx tsc --noEmit`), Build (`npm run build`), Unit Tests mô phỏng (`npm test`: 771/771 pass trên 10 suites), Dataset Tests (`npm run test:dataset`: 275/275 pass trên 8 suites) & Dataset Validation (`npm run validate:dataset`: 8/8 PASS):** Đạt `PASS` (không ghi dữ liệu thử nghiệm vào Database khi chạy unit/in-memory suites).
 - **Kiểm thử E2E & Hồi quy trên trình duyệt thật (Google Chrome headless CDP, `http://localhost:3001` → `http://localhost:5001` → PostgreSQL `apartment_test`):**
   - Đã kiểm chứng đầy đủ RBAC trên cả UI (`UnauthorizedPage` HTTP 403) và API (`403` cho truy cập trái quyền, giữ nguyên phiên), từ chối cư dân chưa duyệt (`403`), vô hiệu hóa/mở khóa tài khoản nhân sự (`403` khi khóa).
   - Đã kiểm chứng toàn bộ vòng đời liên thông giữa 4 actor (`ADMIN` quản trị nhân sự + tiêu đề Dashboard riêng, `BQL` tạo/sửa căn hộ & duyệt/gán phòng cư dân, `RESIDENT` báo hỏng với danh mục thống nhất → `BQL` gán việc & lọc danh mục chuẩn → `TECHNICIAN` nhận việc, kê khai vật tư, hoàn thành → `RESIDENT` nghiệm thu 5 sao, `BQL` lập hóa đơn + VietQR demo + đối soát → `RESIDENT` xem số tiền `Còn thiếu` & lịch sử thanh toán, `RESIDENT` gửi góp ý → `BQL` trả lời/đóng, `BQL` phát thông báo toàn tòa & riêng căn hộ → tab `RESIDENT` tự cập nhật qua Socket.IO mà không reload).
@@ -488,9 +496,7 @@ Các hạn chế thực tế còn tồn tại được ghi nhận trung thực:
 2. **Chưa kiểm thử trực tiếp trên Real Database / Backend Production (`NOT VERIFIED`):** Việc vận hành `REAL MODE` mới được xác minh ở cấu hình tĩnh, build bundle, `vite preview` trang `/login` và unit/contract tests; chưa chạy trên hạ tầng Backend/PostgreSQL Production thật.
 3. **Thanh toán chưa tích hợp webhook ngân hàng tự động:** Việc xác nhận tiền vào hóa đơn (`UNPAID` → `PARTIALLY_PAID` → `PAID`) dựa trên thao tác đối soát thủ công của `BQL`.
 4. **Chưa có Web Push khi đóng trình duyệt:** Socket.IO chỉ duy trì kết nối và cập nhật bảng tin khi tab của `RESIDENT` đang mở và hiển thị (`document.visibilityState === 'visible'`).
-5. **Chưa có chức năng Cư dân tự đăng ký tài khoản:** Backend không có endpoint `/api/auth/register`; tài khoản cư dân hiện cần tạo qua DB/Dataset/quản trị trước khi `BQL` phê duyệt.
-6. **Chưa mở UI Web cho hủy phiếu hoặc từ chối nghiệm thu:** Dù Backend (`tickets.validator.ts`) có định nghĩa chuyển trạng thái `PENDING -> CLOSED` và `COMPLETED -> IN_PROGRESS`, giao diện `/resident/tickets` hiện chưa cung cấp nút thao tác 2 bước này.
-7. **Dataset `counts.check.ts` kiểm đếm theo quy mô cố định của bộ sinh mẫu:** Quy chuẩn kiểm định Dataset (`DATASET_CONFIG.TARGET_COUNTS`) chỉ phục vụ thẩm định sandbox Dataset khởi tạo, không áp dụng cho Database vận hành thực tế hoặc Database đã phát sinh thêm dữ liệu.
+5. **Dataset `counts.check.ts` kiểm đếm theo quy mô cố định của bộ sinh mẫu:** Quy chuẩn kiểm định Dataset (`DATASET_CONFIG.TARGET_COUNTS`) chỉ phục vụ thẩm định sandbox Dataset khởi tạo, không áp dụng cho Database vận hành thực tế hoặc Database đã phát sinh thêm dữ liệu.
 
 ---
 
@@ -507,5 +513,4 @@ Các hạn chế thực tế còn tồn tại được ghi nhận trung thực:
 ## 14. Hướng phát triển
 
 1. Kiểm thử nghiệm thu trực tiếp **Cloudinary Direct Signed Upload** với tài khoản sandbox/production hợp lệ và kiểm thử **REAL MODE** trên môi trường Staging tách biệt có Database và Backend độc lập trước khi go-live.
-2. Xem xét bổ sung khi mở rộng tính năng: API cư dân tự đăng ký chờ duyệt, nút UI hủy phiếu (`PENDING`) / từ chối nghiệm thu (`COMPLETED`), webhook đối soát ngân hàng tự động và Web Push Service Worker.
-3. Tiếp tục chuẩn hóa tài liệu hướng dẫn người dùng và kịch bản demo tại [demo.md](demo.md).
+2. Xem xét bổ sung webhook đối soát ngân hàng tự động và Web Push Service Worker khi mở rộng sản phẩm.

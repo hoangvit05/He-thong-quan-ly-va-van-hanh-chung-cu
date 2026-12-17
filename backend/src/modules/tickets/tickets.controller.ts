@@ -542,6 +542,13 @@ router.post('/:id/rate', async (req: Request, res: Response) => {
     }
 
     const currentUser = req.user!;
+    if (currentUser.role !== Role.RESIDENT) {
+      return res.status(403).json({
+        success: false,
+        data: null,
+        message: 'Chỉ cư dân tạo phiếu mới có quyền nghiệm thu và chấm điểm sao.',
+      });
+    }
 
     // Bọc trong ACID Transaction với Row-Level Lock FOR UPDATE để chống concurrent double-rating
     const updated = await prisma.$transaction(async (tx) => {
@@ -552,12 +559,9 @@ router.post('/:id/rate', async (req: Request, res: Response) => {
         throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
       }
 
-      // 1. Phân quyền trước: Chỉ cư dân tạo phiếu hoặc BQL mới có quyền nghiệm thu đóng phiếu
-      if (currentUser.role === Role.RESIDENT && ticket.residentId !== currentUser.id) {
+      // 1. Kiểm tra chủ sở hữu phiếu sự cố: Chỉ cư dân tạo phiếu mới có quyền nghiệm thu
+      if (ticket.residentId !== currentUser.id) {
         throw new Error('FORBIDDEN: Chỉ cư dân gửi phiếu này mới có quyền nghiệm thu và chấm điểm.');
-      }
-      if (currentUser.role === Role.TECHNICIAN) {
-        throw new Error('FORBIDDEN: Thợ kỹ thuật không thể tự nghiệm thu và chấm điểm công việc của chính mình.');
       }
 
       // 2. Kiểm tra trạng thái: Phải là COMPLETED (thợ sửa xong) mới được nghiệm thu

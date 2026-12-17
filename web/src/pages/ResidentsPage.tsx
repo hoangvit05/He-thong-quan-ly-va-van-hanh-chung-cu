@@ -8,7 +8,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
-import { ApiEnvelope, getStoredUser } from '../utils/auth';
+import { ApiEnvelope, getStoredUser, validateWebPassword } from '../utils/auth';
 import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
 import { validateResidentForApproval, validateRoomForAssignment } from '../utils/roomValidation';
 import {
@@ -34,6 +34,7 @@ import {
 } from './residents/types';
 import { RoomFormModal } from './residents/RoomFormModal';
 import { AssignRoomModal } from './residents/AssignRoomModal';
+import { CreateResidentModal, CreateResidentFormData } from './residents/CreateResidentModal';
 
 export * from './residents/types';
 
@@ -162,6 +163,28 @@ export const ResidentsPage: React.FC = () => {
   const [assignSubmitting, setAssignSubmitting] = useState<boolean>(false);
   const [assignError, setAssignError] = useState<string>('');
   const [assignSuccess, setAssignSuccess] = useState<string>('');
+
+  // Modal tạo tài khoản cư dân mới (BQL)
+  const [isCreateResidentModalOpen, setIsCreateResidentModalOpen] = useState<boolean>(false);
+  const [createResidentData, setCreateResidentData] = useState<CreateResidentFormData>({
+    username: '',
+    fullName: '',
+    password: '',
+    phone: '',
+    email: '',
+    roomId: '',
+    isApproved: false,
+  });
+  const [createResidentSubmitting, setCreateResidentSubmitting] = useState<boolean>(false);
+  const [createResidentError, setCreateResidentError] = useState<string>('');
+  const [createResidentSuccess, setCreateResidentSuccess] = useState<string>('');
+
+  // Xác nhận gỡ phòng (Move-out) và thu hồi duyệt (Revoke)
+  const [residentLifeCycleAction, setResidentLifeCycleAction] = useState<{
+    type: 'MOVE_OUT' | 'REVOKE';
+    resident: ResidentItem;
+  } | null>(null);
+  const [residentLifeCycleLoading, setResidentLifeCycleLoading] = useState<boolean>(false);
 
   // -----------------------------------------------------------------------
   // TIỆN ÍCH TRÍCH XUẤT LỖI TỪ API RESPONSE
@@ -613,6 +636,148 @@ export const ResidentsPage: React.FC = () => {
     }
   };
 
+  const handleOpenCreateResidentModal = async () => {
+    setCreateResidentData({
+      username: '',
+      fullName: '',
+      password: '',
+      phone: '',
+      email: '',
+      roomId: '',
+      isApproved: false,
+    });
+    setCreateResidentError('');
+    setCreateResidentSuccess('');
+    setIsCreateResidentModalOpen(true);
+
+    if (assignRoomsList.length === 0) {
+      setAssignLoadingRooms(true);
+      try {
+        const fetchedRoomsRes = await fetchAllPaginatedItems<RoomItem>(API_ENDPOINTS.ROOMS.LIST);
+        if (isMountedRef.current) {
+          setAssignRoomsList(fetchedRoomsRes.items.length > 0 ? fetchedRoomsRes.items : rooms);
+        }
+      } catch {
+        if (isMountedRef.current) {
+          setAssignRoomsList(rooms);
+        }
+      } finally {
+        if (isMountedRef.current) {
+          setAssignLoadingRooms(false);
+        }
+      }
+    }
+  };
+
+  const handleSubmitCreateResident = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (createResidentSubmitting) return;
+    setCreateResidentError('');
+    setCreateResidentSuccess('');
+
+    const cleanUsername = createResidentData.username.trim();
+    const cleanFullName = createResidentData.fullName.trim();
+    if (cleanUsername.length < 3 || cleanUsername.length > 50 || !/^[a-zA-Z0-9_]+$/.test(cleanUsername)) {
+      setCreateResidentError('Tên đăng nhập phải dài 3–50 ký tự, chỉ gồm chữ không dấu, số và dấu gạch dưới (_).');
+      return;
+    }
+    const pwdErr = validateWebPassword(createResidentData.password, 'Mật khẩu');
+    if (pwdErr) {
+      setCreateResidentError(pwdErr);
+      return;
+    }
+    if (cleanFullName.length < 2 || cleanFullName.length > 100) {
+      setCreateResidentError('Họ và tên phải có độ dài từ 2 đến 100 ký tự.');
+      return;
+    }
+
+    setCreateResidentSubmitting(true);
+    try {
+      const selectedRoomId = createResidentData.roomId ? Number(createResidentData.roomId) : null;
+      await axiosClient.post(API_ENDPOINTS.AUTH.RESIDENTS, {
+        username: cleanUsername,
+        fullName: cleanFullName,
+        password: createResidentData.password,
+        phone: createResidentData.phone.trim() || undefined,
+        email: createResidentData.email.trim() || undefined,
+        roomId: selectedRoomId,
+        isApproved: selectedRoomId ? createResidentData.isApproved : false,
+      });
+
+      if (!isMountedRef.current) return;
+      setCreateResidentSuccess(`Đã tạo thành công tài khoản cư dân ${cleanFullName}.`);
+      await Promise.all([
+        fetchResidents(1),
+        fetchRooms(roomsPagination.page),
+        fetchOverviewStats(),
+      ]);
+      setTimeout(() => {
+        if (isMountedRef.current) {
+          setIsCreateResidentModalOpen(false);
+          setCreateResidentSuccess('');
+        }
+      }, 700);
+    } catch (err: unknown) {
+      if (isMountedRef.current) {
+        setCreateResidentError(parseErrorMessage(err, 'Không thể tạo tài khoản cư dân mới.'));
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setCreateResidentSubmitting(false);
+      }
+    }
+  };
+
+  const handleExecuteResidentLifeCycleAction = async () => {
+    if (!residentLifeCycleAction || residentLifeCycleLoading) return;
+    const { type, resident } = residentLifeCycleAction;
+    setResidentLifeCycleLoading(true);
+    setActionNotice(null);
+
+    try {
+      if (type === 'MOVE_OUT') {
+        await axiosClient.put(API_ENDPOINTS.AUTH.ASSIGN_ROOM(resident.id), { roomId: null });
+        if (isMountedRef.current) {
+          setActionNotice({
+            type: 'success',
+            text: `Đã gỡ cư dân ${resident.fullName} khỏi căn hộ.`,
+          });
+        }
+      } else {
+        await axiosClient.put(API_ENDPOINTS.AUTH.REVOKE_RESIDENT(resident.id));
+        if (isMountedRef.current) {
+          setActionNotice({
+            type: 'success',
+            text: `Đã thu hồi phê duyệt tài khoản cư dân: ${resident.fullName}`,
+          });
+        }
+      }
+
+      if (isMountedRef.current) {
+        setResidentLifeCycleAction(null);
+        await Promise.all([
+          fetchResidents(residentsPagination.page),
+          fetchRooms(roomsPagination.page),
+          fetchOverviewStats(),
+        ]);
+      }
+    } catch (err: unknown) {
+      if (isMountedRef.current) {
+        setActionNotice({
+          type: 'error',
+          text: parseErrorMessage(
+            err,
+            type === 'MOVE_OUT' ? 'Không thể gỡ cư dân khỏi căn hộ.' : 'Không thể thu hồi phê duyệt cư dân.'
+          ),
+        });
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setResidentLifeCycleLoading(false);
+      }
+    }
+  };
+
   // -----------------------------------------------------------------------
   // XỬ LÝ MODAL CĂN HỘ
   // -----------------------------------------------------------------------
@@ -749,6 +914,20 @@ export const ResidentsPage: React.FC = () => {
               }
             >
               Thêm căn hộ mới
+            </Button>
+          )}
+          {activeTab === 'RESIDENTS' && (
+            <Button
+              variant="primary"
+              size="md"
+              onClick={() => void handleOpenCreateResidentModal()}
+              icon={
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
+                </svg>
+              }
+            >
+              Thêm cư dân mới
             </Button>
           )}
           <Button
@@ -1071,7 +1250,7 @@ export const ResidentsPage: React.FC = () => {
                             {resident.createdAt ? new Date(resident.createdAt).toLocaleDateString('vi-VN') : '-'}
                           </td>
                           <td className="px-5 py-4 text-right">
-                            <div className="flex items-center justify-end gap-2">
+                            <div className="flex flex-wrap items-center justify-end gap-2">
                               {!resident.isApproved && (
                                 <Button
                                   variant="success"
@@ -1081,6 +1260,17 @@ export const ResidentsPage: React.FC = () => {
                                   Phê duyệt
                                 </Button>
                               )}
+                              {resident.isApproved && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() =>
+                                    setResidentLifeCycleAction({ type: 'REVOKE', resident })
+                                  }
+                                >
+                                  Thu hồi duyệt
+                                </Button>
+                              )}
                               <Button
                                 variant="secondary"
                                 size="sm"
@@ -1088,6 +1278,17 @@ export const ResidentsPage: React.FC = () => {
                               >
                                 {resident.roomId ? 'Đổi phòng' : 'Gán phòng'}
                               </Button>
+                              {resident.roomId && (
+                                <Button
+                                  variant="danger"
+                                  size="sm"
+                                  onClick={() =>
+                                    setResidentLifeCycleAction({ type: 'MOVE_OUT', resident })
+                                  }
+                                >
+                                  Gỡ phòng
+                                </Button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1154,6 +1355,42 @@ export const ResidentsPage: React.FC = () => {
           confirmLabel="Phê duyệt ngay"
           confirmVariant="success"
           isLoading={approvingLoading}
+        />
+      )}
+
+      <CreateResidentModal
+        isOpen={isCreateResidentModalOpen}
+        formData={createResidentData}
+        setFormData={setCreateResidentData}
+        roomsList={assignRoomsList}
+        loadingRooms={assignLoadingRooms}
+        submitting={createResidentSubmitting}
+        error={createResidentError}
+        success={createResidentSuccess}
+        onClose={() => !createResidentSubmitting && setIsCreateResidentModalOpen(false)}
+        onSubmit={handleSubmitCreateResident}
+      />
+
+      {residentLifeCycleAction && (
+        <ConfirmDialog
+          isOpen={true}
+          onClose={() => !residentLifeCycleLoading && setResidentLifeCycleAction(null)}
+          onConfirm={handleExecuteResidentLifeCycleAction}
+          title={
+            residentLifeCycleAction.type === 'MOVE_OUT'
+              ? 'Xác Nhận Gỡ Cư Dân Khỏi Căn Hộ'
+              : 'Xác Nhận Thu Hồi Phê Duyệt Cư Dân'
+          }
+          message={
+            residentLifeCycleAction.type === 'MOVE_OUT'
+              ? `Cư dân [${residentLifeCycleAction.resident.fullName}] sẽ được gỡ khỏi căn hộ hiện tại. Nếu căn hộ không còn cư dân đã duyệt nào khác, trạng thái phòng sẽ chuyển về Trống (VACANT).`
+              : `Thu hồi phê duyệt của [${residentLifeCycleAction.resident.fullName}] sẽ đăng xuất ngay các phiên đang hoạt động và chặn đăng nhập cho đến khi được BQL duyệt lại.`
+          }
+          confirmLabel={
+            residentLifeCycleAction.type === 'MOVE_OUT' ? 'Xác nhận gỡ phòng' : 'Thu hồi phê duyệt'
+          }
+          confirmVariant="danger"
+          isLoading={residentLifeCycleLoading}
         />
       )}
     </div>

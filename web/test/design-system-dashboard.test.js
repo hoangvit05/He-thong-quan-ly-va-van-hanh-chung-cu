@@ -103,8 +103,8 @@ describe('2. DASHBOARD BQL CALCULATIONS & STATE MANAGEMENT', () => {
 });
 
 describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
-  it('MN-01: MENU_ITEMS có đúng 13 danh mục chức năng phân quyền (8 nhân sự + 5 cư dân)', () => {
-    assert.strictEqual(MENU_ITEMS.length, 13);
+  it('MN-01: MENU_ITEMS có đúng 15 danh mục chức năng phân quyền (10 nhân sự + 5 cư dân)', () => {
+    assert.strictEqual(MENU_ITEMS.length, 15);
   });
 
   it('MN-02: Route /dashboard được cấp quyền cho cả BQL và ADMIN', () => {

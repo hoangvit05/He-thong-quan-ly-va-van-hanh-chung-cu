@@ -13,6 +13,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   LoadingSpinner,
   Modal,
@@ -44,6 +45,8 @@ export const TicketRatingTab: React.FC = () => {
   const [accepted, setAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [rateError, setRateError] = useState('');
+  const [confirmRejectOpen, setConfirmRejectOpen] = useState(false);
+  const [rejectLoading, setRejectLoading] = useState(false);
 
   const fetchCompleted = useCallback(async (targetPage: number, silent = false) => {
     const seq = ++listSeqRef.current;
@@ -156,6 +159,31 @@ export const TicketRatingTab: React.FC = () => {
       submitLockRef.current = false;
       if (isMountedRef.current) {
         setSubmitting(false);
+      }
+    }
+  };
+
+  const handleRejectCompletion = async () => {
+    if (selectedId === null || rejectLoading) return;
+    setRejectLoading(true);
+    setRateError('');
+    try {
+      await axiosClient.put(API_ENDPOINTS.TICKETS.TICKET_STATUS(selectedId), {
+        status: 'IN_PROGRESS',
+      });
+      if (!isMountedRef.current) return;
+      const rejectedId = selectedId;
+      setConfirmRejectOpen(false);
+      setSelectedId(null);
+      setSuccessNotice(`Đã từ chối nghiệm thu phiếu #${rejectedId} và chuyển lại kỹ thuật viên xử lý tiếp.`);
+      void fetchCompleted(page);
+    } catch (err: unknown) {
+      if (!isMountedRef.current) return;
+      setConfirmRejectOpen(false);
+      setRateError((err as { message?: string })?.message || 'Không thể gửi yêu cầu sửa lại lúc này.');
+    } finally {
+      if (isMountedRef.current) {
+        setRejectLoading(false);
       }
     }
   };
@@ -335,24 +363,45 @@ export const TicketRatingTab: React.FC = () => {
                   <span>Tôi xác nhận đã kiểm tra việc sửa chữa</span>
                 </label>
 
-                <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                <div className="flex flex-wrap justify-between gap-2 pt-2 border-t border-slate-200">
                   <Button
                     type="button"
-                    variant="secondary"
-                    disabled={submitting}
-                    onClick={() => setSelectedId(null)}
+                    variant="danger"
+                    disabled={submitting || rejectLoading}
+                    onClick={() => setConfirmRejectOpen(true)}
                   >
-                    Đóng
+                    Yêu cầu sửa lại
                   </Button>
-                  <Button type="submit" variant="primary" isLoading={submitting}>
-                    Gửi đánh giá và đóng phiếu
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={submitting || rejectLoading}
+                      onClick={() => setSelectedId(null)}
+                    >
+                      Đóng
+                    </Button>
+                    <Button type="submit" variant="primary" isLoading={submitting}>
+                      Gửi đánh giá và đóng phiếu
+                    </Button>
+                  </div>
                 </div>
               </>
             )}
           </form>
         ) : null}
       </Modal>
+
+      <ConfirmDialog
+        isOpen={confirmRejectOpen}
+        onClose={() => !rejectLoading && setConfirmRejectOpen(false)}
+        onConfirm={handleRejectCompletion}
+        title="Từ Chối Nghiệm Thu & Yêu Cầu Sửa Lại"
+        message={`Bạn xác nhận việc sửa chữa cho phiếu #${selectedId} chưa đạt yêu cầu và muốn trả phiếu về trạng thái Đang xử lý để kỹ thuật viên khắc phục lại?`}
+        confirmLabel="Yêu cầu sửa lại"
+        confirmVariant="danger"
+        isLoading={rejectLoading}
+      />
     </div>
   );
 };

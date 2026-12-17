@@ -6,7 +6,7 @@
 
 import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import { Role } from '@prisma/client';
+import { Role, RoomStatus } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireAuth, getJwtSecret } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
@@ -23,7 +23,12 @@ import {
 } from '../../common/middleware/rate-limit';
 import { comparePassword, hashPassword, normalizePhone } from '../../common/utils/security';
 import { disconnectUserSockets } from '../notifications/notifications.socket';
-import { validateLoginInput, validateChangePasswordInput } from './auth.validator';
+import {
+  validateLoginInput,
+  validateChangePasswordInput,
+  validateRegisterInput,
+  validateUpdateOwnProfileInput,
+} from './auth.validator';
 
 // Precomputed dummy bcrypt hash để triệt tiêu chênh lệch thời gian xử lý (Anti-Timing Attack)
 const DUMMY_HASH = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
@@ -191,6 +196,110 @@ router.post('/login', loginIpRateLimiter, async (req: Request, res: Response) =>
 });
 
 // =========================================================================
+// 1B. ĐĂNG KÝ TÀI KHOẢN CƯ DÂN CHỜ BAN QUẢN LÝ PHÊ DUYỆT
+// POST /api/auth/register
+// =========================================================================
+router.post('/register', loginIpRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const validation = validateRegisterInput(req.body);
+    if (!validation.isValid || !validation.parsed) {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: validation.errors.join('; '),
+      });
+    }
+
+    const { username, password, fullName, phone, email, roomId, roomNumber } = validation.parsed;
+
+    let resolvedRoom: { id: number; roomNumber: string; status: RoomStatus } | null = null;
+    if (roomId !== undefined) {
+      resolvedRoom = await prisma.room.findUnique({
+        where: { id: roomId },
+        select: { id: true, roomNumber: true, status: true },
+      });
+    } else if (roomNumber !== undefined) {
+      resolvedRoom = await prisma.room.findUnique({
+        where: { roomNumber },
+        select: { id: true, roomNumber: true, status: true },
+      });
+    }
+
+    if ((roomId !== undefined || roomNumber !== undefined) && !resolvedRoom) {
+      return res.status(404).json({
+        success: false,
+        data: null,
+        message: 'Không tìm thấy căn hộ tương ứng trong hệ thống.',
+      });
+    }
+
+    if (resolvedRoom && resolvedRoom.status === RoomStatus.MAINTENANCE) {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: 'Căn hộ này đang tạm bảo trì (MAINTENANCE), chưa thể tiếp nhận đăng ký.',
+      });
+    }
+
+    const hashedPassword = await hashPassword(password);
+
+    const createdUser = await prisma.user.create({
+      data: {
+        username,
+        password: hashedPassword,
+        fullName,
+        phone,
+        email,
+        role: Role.RESIDENT,
+        roomId: resolvedRoom ? resolvedRoom.id : null,
+        isApproved: false,
+        isActive: true,
+        tokenVersion: 0,
+      },
+      select: {
+        id: true,
+        username: true,
+        fullName: true,
+        phone: true,
+        email: true,
+        role: true,
+        roomId: true,
+        isApproved: true,
+        createdAt: true,
+        room: {
+          select: {
+            id: true,
+            roomNumber: true,
+          },
+        },
+      },
+    });
+
+    return res.status(201).json({
+      success: true,
+      data: createdUser,
+      message: 'Đăng ký tài khoản cư dân thành công. Vui lòng chờ Ban Quản Lý phê duyệt trước khi đăng nhập.',
+    });
+  } catch (error: any) {
+    if (error?.code === 'P2002') {
+      const target = error?.meta?.target;
+      const isEmailConflict = Array.isArray(target) ? target.includes('email') : String(target || '').includes('email');
+      return res.status(409).json({
+        success: false,
+        data: null,
+        message: isEmailConflict ? 'Email này đã được sử dụng trên hệ thống.' : 'Tên đăng nhập (username) đã tồn tại trên hệ thống.',
+      });
+    }
+    console.error('[Auth Controller Error - POST /register]:', sanitizeForLog(String(error?.message || error)));
+    return res.status(500).json({
+      success: false,
+      data: null,
+      message: 'Lỗi máy chủ khi đăng ký tài khoản cư dân. Vui lòng thử lại sau.',
+    });
+  }
+});
+
+// =========================================================================
 // 2. ĐĂNG XUẤT & THU HỒI TOÀN BỘ PHIÊN HIỆN TẠI CỦA TÀI KHOẢN
 // POST /api/auth/logout
 // =========================================================================
@@ -346,6 +455,84 @@ router.get('/me', requireAuth, async (req: Request, res: Response) => {
       success: false,
       data: null,
       message: 'Lỗi máy chủ khi lấy thông tin tài khoản.',
+    });
+  }
+});
+
+// =========================================================================
+// 5. TỰ CẬP NHẬT THÔNG TIN LIÊN HỆ CÁ NHÂN (SĐT & EMAIL)
+// PUT /api/auth/me
+// =========================================================================
+router.put('/me', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const currentUser = req.user!;
+    const validation = validateUpdateOwnProfileInput(req.body);
+    if (!validation.isValid || !validation.parsed) {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: validation.errors.join('; '),
+      });
+    }
+
+    const updateData: { phone?: string | null; email?: string | null } = {};
+    if (validation.parsed.phone !== undefined) updateData.phone = validation.parsed.phone;
+    if (validation.parsed.email !== undefined) updateData.email = validation.parsed.email;
+
+    const updatedUser = await prisma.user.update({
+      where: { id: currentUser.id },
+      data: updateData,
+      include: {
+        room: true,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        id: updatedUser.id,
+        username: updatedUser.username,
+        fullName: updatedUser.fullName,
+        email: updatedUser.email,
+        phone: updatedUser.phone,
+        role: updatedUser.role,
+        roomId: updatedUser.roomId,
+        room: updatedUser.room
+          ? {
+              id: updatedUser.room.id,
+              roomNumber: updatedUser.room.roomNumber,
+              floor: updatedUser.room.floor,
+              area: updatedUser.room.area,
+              status: updatedUser.room.status,
+            }
+          : null,
+        isApproved: updatedUser.isApproved,
+        isActive: updatedUser.isActive ?? true,
+        createdAt: updatedUser.createdAt,
+        updatedAt: updatedUser.updatedAt,
+      },
+      message: 'Cập nhật thông tin liên hệ thành công.',
+    });
+  } catch (error: any) {
+    if (error?.code === 'P2002') {
+      return res.status(409).json({
+        success: false,
+        data: null,
+        message: 'Địa chỉ email này đã được sử dụng bởi tài khoản khác.',
+      });
+    }
+    if (error?.code === 'P2025') {
+      return res.status(404).json({
+        success: false,
+        data: null,
+        message: 'Không tìm thấy tài khoản người dùng.',
+      });
+    }
+    console.error('[Auth Controller Error - PUT /me]:', sanitizeForLog(String(error?.message || error)));
+    return res.status(500).json({
+      success: false,
+      data: null,
+      message: 'Lỗi máy chủ khi cập nhật thông tin liên hệ.',
     });
   }
 });

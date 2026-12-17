@@ -12,6 +12,7 @@ import rootRouter from '../../app.module';
 import {
   validateAdminUsersQuery,
   validateCreateStaffInput,
+  validateCreateResidentInput,
   validateResidentsQuery,
   validateUserIdParam,
   validateAssignRoomInput,
@@ -390,6 +391,26 @@ async function runAllTests() {
 
   const ar6 = validateAssignRoomInput({ roomId: 'abc' });
   assert(!ar6.isValid, 'Chặn gán phòng khi roomId không phải là số');
+
+  const arNull = validateAssignRoomInput({ roomId: null });
+  assert(arNull.isValid && arNull.roomId === null, 'Chấp nhận roomId: null cho thao tác gỡ phòng (move-out)');
+
+  const crValid = validateCreateResidentInput({
+    username: 'res_new_101',
+    password: 'Password123!',
+    fullName: 'Cư Dân Mới',
+    roomId: 1,
+    isApproved: true,
+  });
+  assert(crValid.isValid && crValid.parsed?.isApproved === true, 'CreateResidentInput: Chấp nhận tạo cư dân có phòng + duyệt ngay');
+
+  const crApproveNoRoom = validateCreateResidentInput({
+    username: 'res_new_noroom',
+    password: 'Password123!',
+    fullName: 'Cư Dân Chưa Phòng',
+    isApproved: true,
+  });
+  assert(!crApproveNoRoom.isValid, 'CreateResidentInput: Chặn duyệt ngay khi chưa gán căn hộ');
 
   // -------------------------------------------------------------------------
   // 2. MOCK PRISMA DATA CHO INTEGRATION EXPRESS ROUTER TESTS
@@ -1332,6 +1353,187 @@ async function runAllTests() {
       (prisma.user as any).findUnique = savedFindUnique;
       (prisma.user as any).count = savedCount;
       (prisma as any).$queryRaw = savedQueryRaw;
+    }
+
+    // 8.6C P0: BQL tạo cư dân mới, Gỡ phòng (move-out), Thu hồi duyệt (revoke)
+    const adminCreateResForbidden = await invokeRootApp({
+      method: 'POST',
+      url: '/api/apartments/residents',
+      user: { id: 1, role: Role.ADMIN },
+      body: { username: 'admin_try_res', password: 'Password123!', fullName: 'Test Resident' },
+    });
+    assert(
+      adminCreateResForbidden.statusCode === 403,
+      'POST /api/apartments/residents chặn ADMIN (chỉ BQL được tạo cư dân theo IT Admin)'
+    );
+
+    const bqlCreateRes = await invokeRootApp({
+      method: 'POST',
+      url: '/api/apartments/residents',
+      user: { id: 2, role: Role.BQL },
+      body: {
+        username: 'res_bql_created',
+        password: 'Password123!',
+        fullName: 'Cư Dân BQL Tạo',
+        roomId: 2,
+        isApproved: true,
+      },
+    });
+    assert(
+      bqlCreateRes.statusCode === 201 && bqlCreateRes.body?.data?.role === Role.RESIDENT,
+      'POST /api/apartments/residents cho phép BQL tạo cư dân mới (201 Created)'
+    );
+
+    let roomMarkedVacant = false;
+    const savedRoomUpdate = prisma.room.update;
+    const savedUserCount = prisma.user.count;
+    try {
+      (prisma.user as any).count = async (args: any) => {
+        if (args?.where?.roomId !== undefined && args?.where?.isApproved === true) {
+          return 0;
+        }
+        return savedUserCount(args);
+      };
+      (prisma.room as any).update = async (args: any) => {
+        if (args?.data?.status === RoomStatus.VACANT) {
+          roomMarkedVacant = true;
+        }
+        return savedRoomUpdate(args);
+      };
+
+      const bqlMoveOutRes = await invokeRootApp({
+        method: 'PUT',
+        url: '/api/apartments/residents/10/room',
+        user: { id: 2, role: Role.BQL },
+        body: { roomId: null },
+      });
+      assert(
+        bqlMoveOutRes.statusCode === 200 && bqlMoveOutRes.body?.data?.roomId === null && roomMarkedVacant,
+        'PUT /api/apartments/residents/:id/room { roomId: null } gỡ phòng thành công và chuyển phòng cũ về VACANT'
+      );
+
+      const bqlRevokeRes = await invokeRootApp({
+        method: 'PUT',
+        url: '/api/apartments/residents/10/revoke',
+        user: { id: 2, role: Role.BQL },
+      });
+      assert(
+        bqlRevokeRes.statusCode === 200 && bqlRevokeRes.body?.data?.isApproved === false,
+        'PUT /api/apartments/residents/:id/revoke thu hồi phê duyệt cư dân thành công (200 OK)'
+      );
+    } finally {
+      (prisma.room as any).update = savedRoomUpdate;
+      (prisma.user as any).count = savedUserCount;
+    }
+
+    // 8.6D P1: IT Admin Summary, Cập nhật thông tin tài khoản, Đặt lại mật khẩu & thu hồi token
+    const savedFindUniqueP1 = prisma.user.findUnique;
+    const savedUpdateP1 = prisma.user.update;
+    const savedCountP1 = prisma.user.count;
+    const savedGroupByP1 = (prisma.user as any).groupBy;
+    let capturedResetTokenVersionInc = false;
+    try {
+      (prisma.user as any).count = async () => 5;
+      (prisma.user as any).groupBy = async () => [
+        { role: Role.ADMIN, isActive: true, _count: { _all: 1 } },
+        { role: Role.BQL, isActive: true, _count: { _all: 2 } },
+        { role: Role.TECHNICIAN, isActive: true, _count: { _all: 2 } },
+        { role: Role.RESIDENT, isActive: false, _count: { _all: 3 } },
+      ];
+      (prisma.user as any).findUnique = async (args: any) => {
+        if (args?.where?.id === 2) {
+          return {
+            id: 2,
+            username: 'bql02',
+            fullName: 'BQL Cũ',
+            role: Role.BQL,
+            phone: '0900000002',
+            email: 'bql02@example.com',
+            roomId: null,
+            isApproved: true,
+            isActive: true,
+            tokenVersion: 0,
+          };
+        }
+        return savedFindUniqueP1(args);
+      };
+      (prisma.user as any).update = async (args: any) => {
+        if (args?.where?.id === 2 && args?.data?.tokenVersion?.increment === 1) {
+          capturedResetTokenVersionInc = true;
+        }
+        if (args?.where?.id === 2) {
+          return {
+            id: 2,
+            username: 'bql02',
+            fullName: args?.data?.fullName ?? 'BQL Cũ',
+            role: Role.BQL,
+            phone: args?.data?.phone ?? '0900000002',
+            email: args?.data?.email ?? 'bql02@example.com',
+            roomId: null,
+            isApproved: true,
+            isActive: true,
+            updatedAt: new Date(),
+          };
+        }
+        return savedUpdateP1(args);
+      };
+
+      const adminSummaryRes = await invokeRootApp({
+        method: 'GET',
+        url: '/api/admin/users/summary',
+        user: { id: 1, role: Role.ADMIN },
+      });
+      assert(adminSummaryRes.statusCode === 200, 'GET /api/admin/users/summary: ADMIN xem thống kê tài khoản thành công (200 OK)');
+
+      const bqlSummaryForbidden = await invokeRootApp({
+        method: 'GET',
+        url: '/api/admin/users/summary',
+        user: { id: 2, role: Role.BQL },
+      });
+      assert(bqlSummaryForbidden.statusCode === 403, 'GET /api/admin/users/summary: Chặn BQL truy cập (403 Forbidden)');
+
+      const adminUpdateUserRes = await invokeRootApp({
+        method: 'PUT',
+        url: '/api/admin/users/2',
+        user: { id: 1, role: Role.ADMIN },
+        body: { fullName: 'BQL Đã Cập Nhật', phone: '0911222333', email: 'bql.updated@example.com' },
+      });
+      assert(
+        adminUpdateUserRes.statusCode === 200 && adminUpdateUserRes.body?.data?.fullName === 'BQL Đã Cập Nhật',
+        'PUT /api/admin/users/:id: ADMIN cập nhật thông tin tài khoản thành công (200 OK)'
+      );
+
+      const bqlUpdateForbidden = await invokeRootApp({
+        method: 'PUT',
+        url: '/api/admin/users/2',
+        user: { id: 2, role: Role.BQL },
+        body: { fullName: 'BQL Hack' },
+      });
+      assert(bqlUpdateForbidden.statusCode === 403, 'PUT /api/admin/users/:id: Chặn BQL sửa tài khoản quản trị (403 Forbidden)');
+
+      const resetOtherRes = await invokeRootApp({
+        method: 'POST',
+        url: '/api/admin/users/2/reset-password',
+        user: { id: 1, role: Role.ADMIN },
+        body: { newPassword: 'NewStrongPassword!1' },
+      });
+      assert(
+        resetOtherRes.statusCode === 200 && capturedResetTokenVersionInc,
+        'POST /api/admin/users/:id/reset-password: ADMIN đặt lại mật khẩu và tăng tokenVersion thu hồi phiên cũ (200 OK)'
+      );
+
+      const resetSelfRes = await invokeRootApp({
+        method: 'POST',
+        url: '/api/admin/users/1/reset-password',
+        user: { id: 1, role: Role.ADMIN },
+        body: { newPassword: 'NewStrongPassword!1' },
+      });
+      assert(resetSelfRes.statusCode === 400, 'POST /api/admin/users/:id/reset-password: Chặn ADMIN tự reset mật khẩu qua endpoint admin (400)');
+    } finally {
+      (prisma.user as any).findUnique = savedFindUniqueP1;
+      (prisma.user as any).update = savedUpdateP1;
+      (prisma.user as any).count = savedCountP1;
+      (prisma.user as any).groupBy = savedGroupByP1;
     }
 
     // 8.7 Non-existent Route
