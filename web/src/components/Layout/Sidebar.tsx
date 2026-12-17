@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { MENU_ITEMS, AppRole } from '../../constants/menu';
+import { MENU_ITEMS, AppRole, getRoleDisplayName } from '../../constants/menu';
 import { useAuth } from '../../contexts/AuthContext';
 
 export interface SidebarProps {
@@ -22,29 +22,29 @@ const SIDEBAR_BRAND_META: Record<
     title: 'QUẢN TRỊ HỆ THỐNG',
     subtitle: 'Cổng quản trị',
     badgeBg: 'bg-rose-600',
-    shortCode: 'AD',
-    roleLabel: 'Quản trị viên (ADMIN)',
+    shortCode: 'QT',
+    roleLabel: getRoleDisplayName('ADMIN'),
   },
   BQL: {
     title: 'BAN QUẢN LÝ',
     subtitle: 'Cổng vận hành',
     badgeBg: 'bg-indigo-600',
-    shortCode: 'BQ',
-    roleLabel: 'Ban quản lý (BQL)',
+    shortCode: 'QL',
+    roleLabel: getRoleDisplayName('BQL'),
   },
   TECHNICIAN: {
     title: 'ĐỘI KỸ THUẬT',
     subtitle: 'Cổng bảo trì',
     badgeBg: 'bg-emerald-600',
     shortCode: 'KT',
-    roleLabel: 'Kỹ thuật viên (TECHNICIAN)',
+    roleLabel: getRoleDisplayName('TECHNICIAN'),
   },
   RESIDENT: {
     title: 'CỔNG CƯ DÂN',
     subtitle: 'Tiện ích căn hộ',
     badgeBg: 'bg-sky-600',
     shortCode: 'CD',
-    roleLabel: 'Cư dân (RESIDENT)',
+    roleLabel: getRoleDisplayName('RESIDENT'),
   },
 };
 
@@ -56,10 +56,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen = false, onCloseM
   const accessibleMenu = MENU_ITEMS.filter((item) => item.roles.includes(userRole));
   const brand = SIDEBAR_BRAND_META[userRole] ?? {
     title: 'CỔNG CHUNG CƯ',
-    subtitle: 'Unified Portal',
+    subtitle: 'Cổng thông tin',
     badgeBg: 'bg-indigo-600',
-    shortCode: 'AP',
-    roleLabel: userRole || 'Chưa xác thực',
+    shortCode: 'CC',
+    roleLabel: getRoleDisplayName(userRole),
   };
 
   return (

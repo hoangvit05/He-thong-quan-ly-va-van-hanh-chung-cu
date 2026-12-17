@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { getRoleDisplayName } from '../constants/menu';
 import { getRootRedirectPath } from '../utils/auth';
 
 interface UnauthorizedPageProps {
@@ -39,19 +40,19 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRole
           403
         </div>
         <h2 className="text-xl font-bold text-gray-800">
-          Từ Chối Truy Cập (Forbidden)
+          Từ chối truy cập
         </h2>
 
         <p className="text-sm text-gray-600">
-          Vai trò hiện tại của bạn là <b>[{userRole}]</b>. Bạn không có quyền truy cập vào phân hệ này.
+          Vai trò hiện tại của bạn là <b>[{userRole === 'GUEST' ? 'Chưa xác thực' : getRoleDisplayName(userRole)}]</b>. Bạn không có quyền truy cập vào phân hệ này.
           {requiredRoles && requiredRoles.length > 0 && (
             <span className="block mt-1 text-xs text-gray-500">
-              Quyền hạn yêu cầu: <b>{requiredRoles.join(', ')}</b>
+              Quyền hạn yêu cầu: <b>{requiredRoles.map((r) => getRoleDisplayName(r)).join(', ')}</b>
             </span>
           )}
           {isTestMode && (
             <span className="block mt-2 text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg p-2">
-              Đang ở <b>TEST MODE</b>: Bạn có thể chọn trực tiếp actor phù hợp trên thanh điều hướng phía trên mà không làm mất phiên hiện tại.
+              Đang ở <b>chế độ thử nghiệm</b>: Bạn có thể chọn trực tiếp vai trò phù hợp trên thanh điều hướng phía trên mà không làm mất phiên hiện tại.
             </span>
           )}
         </p>
@@ -75,7 +76,7 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRole
             {loggingOut
               ? 'Đang đăng xuất...'
               : isTestMode && user?.role
-              ? `Đăng xuất ${user.role}`
+              ? `Đăng xuất ${getRoleDisplayName(user.role)}`
               : 'Đăng xuất'}
           </button>
         </div>

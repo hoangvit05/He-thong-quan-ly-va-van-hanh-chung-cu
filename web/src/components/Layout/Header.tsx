@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { getRoleDisplayName } from '../../constants/menu';
 import { getRootRedirectPath, WEB_PORTAL_ROLES, type AppRole } from '../../utils/auth';
 import { Badge } from '../common/Badge';
 
@@ -21,26 +22,26 @@ const ACTOR_META: Record<
   }
 > = {
   ADMIN: {
-    name: 'ADMIN',
+    name: 'Quản trị',
     shortDesc: 'Quản trị hệ thống',
     activeClass: 'bg-rose-600 text-white border-rose-600 shadow-sm shadow-rose-600/25',
     dotColor: 'bg-emerald-400',
   },
   BQL: {
-    name: 'BQL',
-    shortDesc: 'Ban quản lý',
+    name: 'Ban quản lý',
+    shortDesc: 'Ban quản lý tòa nhà',
     activeClass: 'bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-600/25',
     dotColor: 'bg-emerald-400',
   },
   TECHNICIAN: {
-    name: 'TECHNICIAN',
+    name: 'Kỹ thuật',
     shortDesc: 'Kỹ thuật viên',
     activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm shadow-emerald-600/25',
     dotColor: 'bg-lime-300',
   },
   RESIDENT: {
-    name: 'RESIDENT',
-    shortDesc: 'Cư dân',
+    name: 'Cư dân',
+    shortDesc: 'Cư dân căn hộ',
     activeClass: 'bg-sky-600 text-white border-sky-600 shadow-sm shadow-sky-600/25',
     dotColor: 'bg-emerald-300',
   },
@@ -183,18 +184,8 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const getRoleLabel = (role: string) => {
-    switch (role) {
-      case 'ADMIN':
-        return 'Quản trị viên';
-      case 'BQL':
-        return 'Ban quản lý';
-      case 'TECHNICIAN':
-        return 'Kỹ thuật viên';
-      case 'RESIDENT':
-        return 'Cư dân';
-      default:
-        return 'Chưa xác thực';
-    }
+    if (role === 'GUEST') return 'Chưa xác thực';
+    return getRoleDisplayName(role);
   };
 
   const effectiveHighlightedRole =
@@ -215,9 +206,9 @@ export const Header: React.FC<HeaderProps> = ({
         const buttonTitle = isTestMode
           ? isLoggedIn
             ? `${meta.name} (${meta.shortDesc}) — Đã đăng nhập: ${slot?.user?.username || 'Hợp lệ'}`
-            : `${meta.name} (${meta.shortDesc}) — Chưa đăng nhập vào slot này`
+            : `${meta.name} (${meta.shortDesc}) — Chưa đăng nhập vai trò này`
           : isLocked
-          ? `${meta.name}: Khóa theo phân quyền RBAC của tài khoản ${activeRole || ''}`
+          ? `${meta.name}: Khóa theo phân quyền của tài khoản ${getRoleDisplayName(activeRole)}`
           : `${meta.name} (${meta.shortDesc}) — Đang hoạt động`;
 
         return (
@@ -299,11 +290,11 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="text-sm md:text-[15px] font-bold text-slate-800 tracking-tight truncate">
-                UNIFIED APARTMENT PORTAL
+                CỔNG THÔNG TIN CHUNG CƯ
               </h1>
               {isTestMode && (
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
-                  TEST MODE
+                  THỬ NGHIỆM
                 </span>
               )}
             </div>
@@ -316,7 +307,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? 'Cổng quản trị tài khoản & phân quyền hệ thống'
                 : displayRole === 'BQL'
                 ? 'Trung tâm điều hành & quản lý chung cư'
-                : 'Chọn phân hệ Actor để đăng nhập & làm việc'}
+                : 'Chọn vai trò để đăng nhập & làm việc'}
             </p>
           </div>
         </div>
@@ -343,7 +334,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={handleLogout}
                 title={
                   isTestMode
-                    ? `Đăng xuất chỉ khe ${activeUser.role} (giữ nguyên các khe khác)`
+                    ? `Đăng xuất chỉ vai trò ${getRoleDisplayName(activeUser.role)} (giữ nguyên các vai trò khác)`
                     : 'Đăng xuất khỏi hệ thống'
                 }
                 className="inline-flex items-center gap-1.5 text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-lg transition min-h-[38px] shadow-sm active:bg-rose-200 disabled:opacity-60 whitespace-nowrap"
@@ -357,7 +348,7 @@ export const Header: React.FC<HeaderProps> = ({
                     d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
                   />
                 </svg>
-                <span>{isTestMode ? `Thoát ${activeUser.role}` : 'Đăng xuất'}</span>
+                <span>{isTestMode ? `Thoát ${getRoleDisplayName(activeUser.role)}` : 'Đăng xuất'}</span>
               </button>
 
               {isTestMode && loggedInCount > 1 && (
@@ -365,7 +356,7 @@ export const Header: React.FC<HeaderProps> = ({
                   type="button"
                   disabled={loggingOut}
                   onClick={handleLogoutAll}
-                  title={`Đăng xuất tất cả ${loggedInCount} khe phiên đang mở`}
+                  title={`Đăng xuất tất cả ${loggedInCount} phiên đang mở`}
                   className="hidden md:inline-flex items-center text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 px-2.5 py-1.5 rounded-lg transition min-h-[38px] disabled:opacity-60 whitespace-nowrap"
                 >
                   Thoát hết ({loggedInCount})
@@ -376,7 +367,7 @@ export const Header: React.FC<HeaderProps> = ({
             isTestMode && (
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-slate-500 hidden sm:inline">
-                  Đã lưu: <b className="text-slate-800">{loggedInCount}/4</b> khe
+                  Đã lưu: <b className="text-slate-800">{loggedInCount}/4</b> vai trò
                 </span>
                 {loggedInCount > 0 && (
                   <button
