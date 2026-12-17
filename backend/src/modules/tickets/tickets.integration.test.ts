@@ -1398,6 +1398,22 @@ export async function runTicketsIntegrationTests(
     });
     tracker.trackTicket(concRateTicket.id);
 
+    const bqlRateBlocked = await invokeTickets({
+      method: 'POST',
+      url: `/${concRateTicket.id}/rate`,
+      token: bqlToken,
+      body: { rating: 4, ratingComment: 'BQL không được đánh giá thay cư dân' },
+    });
+    assert(bqlRateBlocked.statusCode === 403, 'TC-TCK-30A: BQL bị chặn đánh giá sự cố thay cư dân (HTTP 403 Forbidden)');
+
+    const adminRateBlocked = await invokeTickets({
+      method: 'POST',
+      url: `/${concRateTicket.id}/rate`,
+      token: adminToken,
+      body: { rating: 5, ratingComment: 'ADMIN không được đánh giá sự cố' },
+    });
+    assert(adminRateBlocked.statusCode === 403, 'TC-TCK-30B: ADMIN bị chặn đánh giá sự cố (HTTP 403 Forbidden)');
+
     const [rateRes1, rateRes2] = await Promise.all([
       invokeTickets({
         method: 'POST',
@@ -1408,7 +1424,7 @@ export async function runTicketsIntegrationTests(
       invokeTickets({
         method: 'POST',
         url: `/${concRateTicket.id}/rate`,
-        token: bqlToken,
+        token: residentToken1,
         body: { rating: 4, ratingComment: 'Đánh giá đồng thời' },
       }),
     ]);
