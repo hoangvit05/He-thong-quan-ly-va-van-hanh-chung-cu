@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { Header } from '../components/Layout/Header';
-import { MENU_ITEMS } from '../constants/menu';
+import { MENU_ITEMS, getRoleDisplayName } from '../constants/menu';
 import { useAuth } from '../contexts/AuthContext';
 import {
   setAuthSession,
@@ -170,8 +170,10 @@ export const LoginPage: React.FC = () => {
       // 4. Trong TEST MODE: bắt buộc Role từ Backend phải khớp khe đang chọn và lưu vào Session Vault độc lập
       if (isTestMode) {
         if (user.role !== selectedSlot) {
+          const actualRoleLabel = getRoleDisplayName(user.role);
+          const selectedRoleLabel = getRoleDisplayName(selectedSlot);
           setErrorMsg(
-            `Tài khoản [${user.username || cleanUsername}] có vai trò ${user.role}, không khớp với khe [${selectedSlot}] đang chọn. Vui lòng chọn nút ${user.role} ở thanh trên hoặc đăng nhập bằng tài khoản ${selectedSlot}.`
+            `Tài khoản [${user.username || cleanUsername}] có vai trò ${actualRoleLabel}, không khớp với vai trò [${selectedRoleLabel}] đang chọn. Vui lòng chọn nút ${actualRoleLabel} ở thanh trên hoặc đăng nhập bằng tài khoản ${selectedRoleLabel}.`
           );
           return;
         }
@@ -238,28 +240,28 @@ export const LoginPage: React.FC = () => {
       <div className="flex-1 flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-6 sm:p-8 border border-slate-200">
           <h1 className="text-2xl font-bold text-center text-slate-800 mb-2">
-            Đăng Nhập Hệ Thống Chung Cư
+            Đăng nhập Hệ thống Chung cư
           </h1>
           <p className="text-xs text-center text-slate-500 mb-5">
-            Dành cho Ban Quản Lý, Quản trị viên, Kỹ thuật viên và Cư dân
+            Dành cho Ban quản lý, Quản trị viên, Kỹ thuật viên và Cư dân
           </p>
 
           {isTestMode && (
             <div className="mb-4 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-slate-600">Khe đăng nhập (TEST MODE):</span>
+                <span className="font-semibold text-slate-600">Vai trò đăng nhập (Thử nghiệm):</span>
                 <span className="inline-flex items-center px-2 py-0.5 rounded font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
-                  {selectedSlot}
+                  {getRoleDisplayName(selectedSlot)}
                 </span>
               </div>
               <p className="text-slate-500">{SLOT_DESCRIPTIONS[selectedSlot]}</p>
               {activeSlotInfo?.isLoggedIn ? (
                 <p className="text-emerald-700 font-medium">
-                  Khe này đã có phiên hợp lệ ({activeSlotInfo.user?.username}). Bạn có thể chuyển trực tiếp từ thanh trên.
+                  Vai trò này đã có phiên hợp lệ ({activeSlotInfo.user?.username}). Bạn có thể chuyển trực tiếp từ thanh trên.
                 </p>
               ) : (
                 <p className="text-amber-700 font-medium">
-                  Khe {selectedSlot} chưa đăng nhập. Vui lòng xác thực bằng tài khoản đúng vai trò {selectedSlot}.
+                  Vai trò {getRoleDisplayName(selectedSlot)} chưa đăng nhập. Vui lòng xác thực bằng tài khoản đúng vai trò {getRoleDisplayName(selectedSlot)}.
                 </p>
               )}
             </div>
@@ -325,8 +327,8 @@ export const LoginPage: React.FC = () => {
               {loading
                 ? 'Đang xác thực...'
                 : isTestMode
-                ? `Đăng Nhập Slot ${selectedSlot}`
-                : 'Đăng Nhập'}
+                ? `Đăng nhập ${getRoleDisplayName(selectedSlot)}`
+                : 'Đăng nhập'}
             </button>
           </form>
         </div>

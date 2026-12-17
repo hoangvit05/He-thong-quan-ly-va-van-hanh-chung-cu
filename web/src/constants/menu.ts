@@ -1,5 +1,19 @@
 export type AppRole = 'ADMIN' | 'BQL' | 'TECHNICIAN' | 'RESIDENT';
 
+/** Nhãn hiển thị tiếng Việt thống nhất cho các vai trò trên giao diện */
+export const ROLE_DISPLAY_NAMES: Record<AppRole, string> = {
+  ADMIN: 'Quản trị',
+  BQL: 'Ban quản lý',
+  TECHNICIAN: 'Kỹ thuật',
+  RESIDENT: 'Cư dân',
+};
+
+/** Trả về tên vai trò tiếng Việt tương ứng (fallback về mã gốc nếu không xác định) */
+export function getRoleDisplayName(role?: string | null): string {
+  if (!role) return 'Chưa xác thực';
+  return ROLE_DISPLAY_NAMES[role as AppRole] ?? role;
+}
+
 export interface MenuItem {
   title: string;
   path: string;
