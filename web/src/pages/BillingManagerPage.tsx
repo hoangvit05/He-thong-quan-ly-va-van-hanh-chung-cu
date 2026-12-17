@@ -58,6 +58,9 @@ import { CreateInvoiceModal } from './billing/CreateInvoiceModal';
 import { VietQrModal } from './billing/VietQrModal';
 import { PaymentReconciliationModal } from './billing/PaymentReconciliationModal';
 import { PaymentHistoryModal } from './billing/PaymentHistoryModal';
+import { BillingOverviewStats } from './billing/BillingOverviewStats';
+import { BillingFilterBar } from './billing/BillingFilterBar';
+import { BillingInvoiceTable } from './billing/BillingInvoiceTable';
 
 export * from './billing/types';
 export * from './billing/money';
@@ -691,17 +694,10 @@ export const BillingManagerPage: React.FC = () => {
     }
   };
 
-  const renderStatusBadge = (status: InvoiceStatusType) => {
-    switch (status) {
-      case 'UNPAID':
-        return <Badge variant="warning">Chưa nộp</Badge>;
-      case 'PARTIALLY_PAID':
-        return <Badge variant="info">Nộp một phần</Badge>;
-      case 'PAID':
-        return <Badge variant="success">Đã hoàn tất</Badge>;
-      default:
-        return <Badge variant="neutral">{status}</Badge>;
-    }
+  const resetBillingFilters = () => {
+    setMonthFilter('');
+    setRoomFilter('');
+    setStatusFilter('');
   };
 
   return (
@@ -742,338 +738,41 @@ export const BillingManagerPage: React.FC = () => {
       )}
 
       {/* THỐNG KÊ TỔNG QUAN 6 CHỈ SỐ BẰNG STATCARD */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-          gap: '0.75rem',
-        }}
-      >
-        <StatCard
-          title="Tổng hóa đơn hệ thống"
-          value={systemStats.totalInvoices !== null ? systemStats.totalInvoices : (systemStatsLoading ? '...' : '0')}
-          colorScheme="slate"
-        />
-        <StatCard
-          title="Chưa thanh toán"
-          value={systemStats.unpaidCount !== null ? systemStats.unpaidCount : (systemStatsLoading ? '...' : '0')}
-          colorScheme="amber"
-        />
-        <StatCard
-          title="Đã nộp một phần"
-          value={systemStats.partiallyPaidCount !== null ? systemStats.partiallyPaidCount : (systemStatsLoading ? '...' : '0')}
-          colorScheme="indigo"
-        />
-        <StatCard
-          title="Đã thanh toán 100%"
-          value={systemStats.paidCount !== null ? systemStats.paidCount : (systemStatsLoading ? '...' : '0')}
-          colorScheme="emerald"
-        />
-        <StatCard
-          title="Đã thu (Trang hiện tại)"
-          value={pageFinancialSummary.paidFormatted}
-          colorScheme="emerald"
-        />
-        <StatCard
-          title="Công nợ (Trang hiện tại)"
-          value={pageFinancialSummary.remainingFormatted}
-          colorScheme="rose"
-        />
-      </div>
+      <BillingOverviewStats
+        systemStats={systemStats}
+        systemStatsLoading={systemStatsLoading}
+        pageFinancialSummary={pageFinancialSummary}
+      />
 
       {systemStatsError && <AlertBanner type="warning" message={systemStatsError} />}
       {roomsPaginationWarning && <AlertBanner type="warning" message={roomsPaginationWarning} />}
 
       {/* BỘ LỌC TÌM KIẾM */}
-      <Card>
-        <div style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-              gap: '0.75rem',
-              alignItems: 'flex-end',
-            }}
-          >
-            <div>
-              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
-                Kỳ hóa đơn (tháng)
-              </label>
-              <input
-                type="month"
-                value={monthFilter}
-                onChange={(e) => setMonthFilter(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '0.5rem 0.75rem',
-                  fontSize: '0.875rem',
-                  borderRadius: '0.375rem',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-surface)',
-                  color: 'var(--text-primary)',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
-                Căn hộ
-              </label>
-              <select
-                value={roomFilter}
-                onChange={(e) => setRoomFilter(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '0.5rem 0.75rem',
-                  fontSize: '0.875rem',
-                  borderRadius: '0.375rem',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-surface)',
-                  color: 'var(--text-primary)',
-                  boxSizing: 'border-box',
-                }}
-              >
-                <option value="">Tất cả căn hộ</option>
-                {availableRooms.map((r) => (
-                  <option key={r.id} value={String(r.id)}>
-                    Phòng {r.roomNumber} (Tầng {r.floor})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
-                Trạng thái thanh toán
-              </label>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '0.5rem 0.75rem',
-                  fontSize: '0.875rem',
-                  borderRadius: '0.375rem',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-surface)',
-                  color: 'var(--text-primary)',
-                  boxSizing: 'border-box',
-                }}
-              >
-                <option value="">Tất cả trạng thái</option>
-                <option value="UNPAID">Chưa thanh toán (UNPAID)</option>
-                <option value="PARTIALLY_PAID">Thanh toán một phần (PARTIALLY_PAID)</option>
-                <option value="PAID">Đã thanh toán đầy đủ (PAID)</option>
-              </select>
-            </div>
-          </div>
-
-          {(monthFilter || roomFilter || statusFilter) && (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '0.5rem' }}>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setMonthFilter('');
-                  setRoomFilter('');
-                  setStatusFilter('');
-                }}
-              >
-                ✕ Xóa bộ lọc
-              </Button>
-            </div>
-          )}
-        </div>
-      </Card>
+      <BillingFilterBar
+        monthFilter={monthFilter}
+        setMonthFilter={setMonthFilter}
+        roomFilter={roomFilter}
+        setRoomFilter={setRoomFilter}
+        statusFilter={statusFilter}
+        setStatusFilter={setStatusFilter}
+        availableRooms={availableRooms}
+        onResetFilters={resetBillingFilters}
+      />
 
       {/* DANH SÁCH HÓA ĐƠN */}
-      <Card>
-        <CardHeader>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <CardTitle>
-              Danh Mục Hóa Đơn ({pagination.total} bản ghi)
-            </CardTitle>
-            {loading && <LoadingSpinner size="sm" />}
-          </div>
-        </CardHeader>
-
-        {errorMessage && (
-          <div style={{ padding: '0 1.25rem 1rem 1.25rem' }}>
-            <AlertBanner type="error" message={errorMessage} />
-          </div>
-        )}
-
-        {loading ? (
-          <div style={{ padding: '3rem', textAlign: 'center' }}>
-            <LoadingSpinner size="lg" text="Đang nạp dữ liệu hóa đơn..." />
-          </div>
-        ) : invoices.length === 0 ? (
-          <div style={{ padding: '2rem' }}>
-            <EmptyState
-              title="Không có hóa đơn nào"
-              description={
-                monthFilter || roomFilter || statusFilter
-                  ? 'Không tìm thấy hóa đơn nào phù hợp với bộ lọc đã chọn.'
-                  : 'Hiện tại hệ thống chưa lập hóa đơn nào cho tòa nhà.'
-              }
-              actionLabel={
-                (monthFilter || roomFilter || statusFilter)
-                  ? 'Xóa bộ lọc'
-                  : 'Lập hóa đơn đầu tiên'
-              }
-              onAction={
-                (monthFilter || roomFilter || statusFilter)
-                  ? () => {
-                      setMonthFilter('');
-                      setRoomFilter('');
-                      setStatusFilter('');
-                    }
-                  : handleOpenCreateModal
-              }
-            />
-          </div>
-        ) : (
-          <>
-            <div style={{ overflowX: 'auto', width: '100%' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.875rem' }}>
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--bg-muted, #f8fafc)', borderBottom: '1px solid var(--border-color)' }}>
-                    <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
-                      Mã HĐ / Kỳ
-                    </th>
-                    <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
-                      Căn hộ
-                    </th>
-                    <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
-                      Chi tiết biểu phí
-                    </th>
-                    <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
-                      Tổng tiền
-                    </th>
-                    <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
-                      Đã nộp / Còn thiếu
-                    </th>
-                    <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
-                      Trạng thái
-                    </th>
-                    <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', textAlign: 'right' }}>
-                      Thao tác
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {invoices.map((inv) => {
-                    const totalCents = toCents(inv.totalAmount, true);
-                    const paidCents = toCents(inv.paidAmount, true);
-                    const remainingCents = totalCents !== null && paidCents !== null ? subtractMoney(totalCents, paidCents) : null;
-
-                    return (
-                      <tr key={inv.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                        <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-                              #{inv.id}
-                            </span>
-                            <span style={{ fontSize: '0.8125rem', color: 'var(--primary-color, #2563eb)', fontWeight: 600 }}>
-                              Kỳ: {inv.month}
-                            </span>
-                            {inv.dueDate && (
-                              <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                                Hạn: {new Date(inv.dueDate).toLocaleDateString('vi-VN')}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-
-                        <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle' }}>
-                          <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {inv.room?.roomNumber ? `Phòng ${inv.room.roomNumber}` : `Phòng #${inv.roomId}`}
-                          </span>
-                        </td>
-
-                        <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle', fontSize: '0.8125rem' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.125rem', color: 'var(--text-secondary)' }}>
-                            <span>Quản lý: {formatCurrency(inv.managementFee)}</span>
-                            <span>Gửi xe: {formatCurrency(inv.parkingFee)}</span>
-                            <span>Nước: {formatCurrency(inv.waterFee)}</span>
-                            {Number(inv.otherFee) > 0 && <span>Khác: {formatCurrency(inv.otherFee)}</span>}
-                          </div>
-                        </td>
-
-                        <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle' }}>
-                          <span style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.9375rem' }}>
-                            {formatCurrency(inv.totalAmount, true)}
-                          </span>
-                        </td>
-
-                        <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.125rem' }}>
-                            <span style={{ color: '#059669', fontWeight: 600 }}>
-                              Đã nộp: {formatCurrency(inv.paidAmount, true)}
-                            </span>
-                            <span style={{ color: remainingCents === 0 ? '#059669' : '#e11d48', fontWeight: 600 }}>
-                              Thiếu: {formatCents(remainingCents)}
-                            </span>
-                          </div>
-                        </td>
-
-                        <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle' }}>
-                          {renderStatusBadge(inv.status)}
-                        </td>
-
-                        <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle', textAlign: 'right' }}>
-                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', flexWrap: 'nowrap' }}>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => handleOpenVietQrModal(inv)}
-                              title="Xem mã VietQR ngân hàng"
-                            >
-                              📱 VietQR
-                            </Button>
-                            {inv.status !== 'PAID' && (
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                onClick={() => handleOpenPayModal(inv)}
-                                title="Đối soát và ghi nhận thu tiền"
-                              >
-                                💵 Thu tiền
-                              </Button>
-                            )}
-                            {inv.payments && inv.payments.length > 0 && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setViewingPaymentsInvoice(inv)}
-                                title="Xem lịch sử các đợt nộp tiền"
-                              >
-                                📋 Lịch sử
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {pagination.totalPages > 1 && (
-              <div style={{ padding: '1rem', borderTop: '1px solid var(--border-color)' }}>
-                <Pagination
-                  currentPage={pagination.page}
-                  totalPages={pagination.totalPages}
-                  totalRecords={pagination.total}
-                  onPageChange={(p) => fetchInvoices(p)}
-                />
-              </div>
-            )}
-          </>
-        )}
-      </Card>
+      <BillingInvoiceTable
+        invoices={invoices}
+        loading={loading}
+        errorMessage={errorMessage}
+        pagination={pagination}
+        hasActiveFilter={Boolean(monthFilter || roomFilter || statusFilter)}
+        onResetFilters={resetBillingFilters}
+        onOpenCreateModal={handleOpenCreateModal}
+        onOpenVietQrModal={handleOpenVietQrModal}
+        onOpenPayModal={handleOpenPayModal}
+        onViewPayments={setViewingPaymentsInvoice}
+        onPageChange={(p) => fetchInvoices(p)}
+      />
 
       <CreateInvoiceModal
         isOpen={isCreateModalOpen}

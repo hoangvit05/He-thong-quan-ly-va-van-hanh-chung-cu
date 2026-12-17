@@ -6,13 +6,18 @@ export const API_ENDPOINTS = {
   // 1. Phân hệ Auth & Quản lý User (Phụ trách: Đăng Hoàng)
   AUTH: {
     LOGIN: '/api/auth/login',
+    REGISTER: '/api/auth/register',
     LOGOUT: '/api/auth/logout',
     ME: '/api/auth/me',
     CHANGE_PASSWORD: '/api/auth/change-password',
     ADMIN_USERS: '/api/admin/users',
+    ADMIN_USERS_SUMMARY: '/api/admin/users/summary',
+    ADMIN_USER_DETAIL: (id: string | number) => `/api/admin/users/${id}`,
+    ADMIN_USER_RESET_PASSWORD: (id: string | number) => `/api/admin/users/${id}/reset-password`,
     ADMIN_USER_STATUS: (id: string | number) => `/api/admin/users/${id}/status`,
     RESIDENTS: '/api/apartments/residents',
     APPROVE_RESIDENT: (id: string | number) => `/api/apartments/residents/${id}/approve`,
+    REVOKE_RESIDENT: (id: string | number) => `/api/apartments/residents/${id}/revoke`,
     ASSIGN_ROOM: (id: string | number) => `/api/apartments/residents/${id}/room`,
   },
 
@@ -31,6 +36,7 @@ export const API_ENDPOINTS = {
     DETAIL: (id: string | number) => `/api/tickets/${id}`,
     ASSIGN: (id: string | number) => `/api/tickets/${id}/assign`,
     TECHNICIAN_TICKETS: '/api/technician/tickets',
+    TICKET_STATUS: (id: string | number) => `/api/tickets/${id}/status`,
     UPDATE_STATUS: (id: string | number) => `/api/technician/tickets/${id}/status`,
     SUBMIT_MATERIALS: (id: string | number) => `/api/technician/tickets/${id}/materials`,
     RATE: (id: string | number) => `/api/tickets/${id}/rate`,

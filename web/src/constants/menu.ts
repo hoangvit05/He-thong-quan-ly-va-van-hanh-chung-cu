@@ -47,6 +47,11 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['TECHNICIAN'],
   },
   {
+    title: 'Bảng tin tòa nhà',
+    path: '/technician/notifications',
+    roles: ['TECHNICIAN'],
+  },
+  {
     title: 'Hóa đơn & Thu phí',
     path: '/billing',
     roles: ['BQL'],
@@ -60,6 +65,11 @@ export const MENU_ITEMS: MenuItem[] = [
     title: 'Thông báo tòa nhà',
     path: '/announcements',
     roles: ['BQL'],
+  },
+  {
+    title: 'Tài khoản & Bảo mật',
+    path: '/account',
+    roles: ['ADMIN', 'BQL', 'TECHNICIAN'],
   },
   // Menu dành riêng cho Cư dân (RESIDENT)
   {

@@ -28,6 +28,12 @@ const FeedbackManagementPage = React.lazy(() =>
 const AnnouncementsPage = React.lazy(() =>
   import('../pages/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage }))
 );
+const TechnicianNotificationsPage = React.lazy(() =>
+  import('../pages/TechnicianNotificationsPage').then((m) => ({ default: m.TechnicianNotificationsPage }))
+);
+const AccountSecurityPage = React.lazy(() =>
+  import('../pages/AccountSecurityPage').then((m) => ({ default: m.AccountSecurityPage }))
+);
 const ResidentProfilePage = React.lazy(() =>
   import('../pages/resident-portal/ResidentProfilePage').then((m) => ({ default: m.ResidentProfilePage }))
 );
@@ -83,6 +89,12 @@ export const AppRoutes: React.FC = () => {
           {/* Tuyến đường dành riêng cho Thợ kỹ thuật (TECHNICIAN) */}
           <Route element={<RequireRole allowedRoles={['TECHNICIAN']} />}>
             <Route path="/technician/tasks" element={<TechnicianTasksPage />} />
+            <Route path="/technician/notifications" element={<TechnicianNotificationsPage />} />
+          </Route>
+
+          {/* Tuyến đường Tài khoản & Đổi mật khẩu dành cho nhân sự (ADMIN, BQL, TECHNICIAN) */}
+          <Route element={<RequireRole allowedRoles={['ADMIN', 'BQL', 'TECHNICIAN']} />}>
+            <Route path="/account" element={<AccountSecurityPage />} />
           </Route>
 
           {/* Tuyến đường dành riêng cho Cư dân (RESIDENT) */}

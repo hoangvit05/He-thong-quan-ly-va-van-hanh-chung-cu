@@ -42,6 +42,12 @@ export const ResidentProfilePage: React.FC = () => {
   const [passwordError, setPasswordError] = useState('');
   const [passwordNotice, setPasswordNotice] = useState('');
 
+  const [isEditingContact, setIsEditingContact] = useState(false);
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [contactBusy, setContactBusy] = useState(false);
+  const [contactError, setContactError] = useState('');
+
   const loadProfile = useCallback(async () => {
     const seq = ++fetchSeqRef.current;
     setLoading(true);
@@ -53,6 +59,8 @@ export const ResidentProfilePage: React.FC = () => {
       if (seq !== fetchSeqRef.current || !isMountedRef.current) return;
       if (res?.success && res.data) {
         setProfile(res.data);
+        setContactPhone(res.data.phone || '');
+        setContactEmail(res.data.email || '');
       } else {
         setError('Không thể tải thông tin tài khoản cư dân.');
       }
@@ -70,7 +78,36 @@ export const ResidentProfilePage: React.FC = () => {
   useEffect(() => {
     isMountedRef.current = true;
     void loadProfile();
-    return () => {
+    const handleSaveContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (contactBusy) return;
+    setContactBusy(true);
+    setContactError('');
+    setPasswordNotice('');
+    try {
+      const res = (await axiosClient.put(API_ENDPOINTS.AUTH.ME, {
+        phone: contactPhone.trim() || null,
+        email: contactEmail.trim() || null,
+      })) as unknown as ApiEnvelope<ResidentProfile>;
+      if (!isMountedRef.current) return;
+      if (res?.data) {
+        setProfile(res.data);
+        setContactPhone(res.data.phone || '');
+        setContactEmail(res.data.email || '');
+      }
+      setIsEditingContact(false);
+      setPasswordNotice(res?.message || 'Cập nhật thông tin liên hệ thành công.');
+    } catch (err: unknown) {
+      if (!isMountedRef.current) return;
+      setContactError((err as { message?: string })?.message || 'Không thể cập nhật thông tin liên hệ.');
+    } finally {
+      if (isMountedRef.current) {
+        setContactBusy(false);
+      }
+    }
+  };
+
+  return () => {
       isMountedRef.current = false;
       passwordAbortRef.current?.abort();
     };
@@ -132,6 +169,35 @@ export const ResidentProfilePage: React.FC = () => {
       passwordLockRef.current = false;
       if (isMountedRef.current) {
         setPasswordBusy(false);
+      }
+    }
+  };
+
+  const handleSaveContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (contactBusy) return;
+    setContactBusy(true);
+    setContactError('');
+    setPasswordNotice('');
+    try {
+      const res = (await axiosClient.put(API_ENDPOINTS.AUTH.ME, {
+        phone: contactPhone.trim() || null,
+        email: contactEmail.trim() || null,
+      })) as unknown as ApiEnvelope<ResidentProfile>;
+      if (!isMountedRef.current) return;
+      if (res?.data) {
+        setProfile(res.data);
+        setContactPhone(res.data.phone || '');
+        setContactEmail(res.data.email || '');
+      }
+      setIsEditingContact(false);
+      setPasswordNotice(res?.message || 'Cập nhật thông tin liên hệ thành công.');
+    } catch (err: unknown) {
+      if (!isMountedRef.current) return;
+      setContactError((err as { message?: string })?.message || 'Không thể cập nhật thông tin liên hệ.');
+    } finally {
+      if (isMountedRef.current) {
+        setContactBusy(false);
       }
     }
   };
@@ -202,6 +268,69 @@ export const ResidentProfilePage: React.FC = () => {
                   <dd className="font-medium text-slate-800">{profile.phone || 'Chưa cập nhật'}</dd>
                 </div>
               </dl>
+
+              {!isEditingContact ? (
+                <div className="mt-4 pt-3 border-t border-slate-100">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setContactPhone(profile.phone || '');
+                      setContactEmail(profile.email || '');
+                      setContactError('');
+                      setIsEditingContact(true);
+                    }}
+                  >
+                    Cập nhật liên hệ
+                  </Button>
+                </div>
+              ) : (
+                <form onSubmit={handleSaveContact} className="mt-4 pt-3 border-t border-slate-100 space-y-3">
+                  {contactError && <AlertBanner type="error" message={contactError} />}
+                  <div>
+                    <label htmlFor="res-edit-phone" className="block text-xs font-semibold uppercase text-slate-600 mb-1">
+                      Số điện thoại
+                    </label>
+                    <input
+                      id="res-edit-phone"
+                      type="text"
+                      value={contactPhone}
+                      onChange={(e) => setContactPhone(e.target.value)}
+                      disabled={contactBusy}
+                      placeholder="0901234567"
+                      className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="res-edit-email" className="block text-xs font-semibold uppercase text-slate-600 mb-1">
+                      Email
+                    </label>
+                    <input
+                      id="res-edit-email"
+                      type="email"
+                      value={contactEmail}
+                      onChange={(e) => setContactEmail(e.target.value)}
+                      disabled={contactBusy}
+                      placeholder="cudan@example.com"
+                      className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <Button type="submit" variant="primary" size="sm" isLoading={contactBusy}>
+                      Lưu liên hệ
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={contactBusy}
+                      onClick={() => setIsEditingContact(false)}
+                    >
+                      Hủy
+                    </Button>
+                  </div>
+                </form>
+              )}
             </Card>
 
             <Card>

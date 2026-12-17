@@ -5,65 +5,58 @@
 
 import { clearAllWebIdempotencyKeys } from './idempotency.ts';
 import { getPortalMode, type PortalMode } from './portalMode.ts';
+import {
+  ALL_ROLES,
+  WEB_PORTAL_ROLES,
+  TEST_SESSION_VAULT_STORAGE_KEY,
+  WEB_AUTH_REDIRECT_NOTICE_KEY,
+  MAX_BCRYPT_PASSWORD_BYTES,
+  isValidAuthToken,
+  isEligiblePortalUser,
+  type AppRole,
+  type StoredUser,
+  type LoginResponseData,
+  type ApiEnvelope,
+  type SessionSlotEntry,
+  type TestSessionVaultState,
+  type AuthSessionSnapshot,
+  type RouteAccessDecision,
+  type RequestAuthStampedConfig,
+  type FormattedAxiosError,
+} from './auth/types.ts';
+import {
+  getRootRedirectPath,
+  validateWebPassword,
+  evaluateRouteAccess as evaluateRouteAccessCore,
+} from './auth/rbac.ts';
+import {
+  applyRequestAuthWithBridge,
+  formatAxiosErrorWithBridge,
+} from './auth/axiosHelpers.ts';
 
-export type AppRole = 'ADMIN' | 'BQL' | 'TECHNICIAN' | 'RESIDENT';
-
-export interface StoredUser {
-  id?: number;
-  username?: string;
-  fullName?: string;
-  email?: string;
-  phone?: string;
-  role?: AppRole;
-  roomId?: number | null;
-  roomNumber?: string | null;
-  isApproved?: boolean;
-  isActive?: boolean;
-}
-
-export interface LoginResponseData {
-  token: string;
-  user: StoredUser;
-}
-
-export interface ApiEnvelope<T = unknown> {
-  success: boolean;
-  data: T;
-  message: string;
-  pagination?: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
-}
-
-export interface SessionSlotEntry {
-  token: string;
-  user: StoredUser;
-  loggedInAt: string;
-}
-
-export interface TestSessionVaultState {
-  activeActor: AppRole;
-  slots: Partial<Record<AppRole, SessionSlotEntry>>;
-}
-
-export interface AuthSessionSnapshot {
-  mode: PortalMode;
-  activeActor: AppRole | undefined;
-  activeUser: StoredUser | null;
-  activeToken: string | null;
-  isAuthenticated: boolean;
-  slots: Partial<Record<AppRole, SessionSlotEntry>>;
-  epoch: number;
-}
-
-export const ALL_ROLES: AppRole[] = ['ADMIN', 'BQL', 'TECHNICIAN', 'RESIDENT'];
-export const WEB_PORTAL_ROLES: AppRole[] = ['ADMIN', 'BQL', 'TECHNICIAN', 'RESIDENT'];
-export const TEST_SESSION_VAULT_STORAGE_KEY = 'unified_test_session_vault_v1';
-export const WEB_AUTH_REDIRECT_NOTICE_KEY = 'web_auth_redirect_notice';
-export const MAX_BCRYPT_PASSWORD_BYTES = 72;
+export {
+  ALL_ROLES,
+  WEB_PORTAL_ROLES,
+  TEST_SESSION_VAULT_STORAGE_KEY,
+  WEB_AUTH_REDIRECT_NOTICE_KEY,
+  MAX_BCRYPT_PASSWORD_BYTES,
+  isValidAuthToken,
+  isEligiblePortalUser,
+  getRootRedirectPath,
+  validateWebPassword,
+};
+export type {
+  AppRole,
+  StoredUser,
+  LoginResponseData,
+  ApiEnvelope,
+  SessionSlotEntry,
+  TestSessionVaultState,
+  AuthSessionSnapshot,
+  RouteAccessDecision,
+  RequestAuthStampedConfig,
+  FormattedAxiosError,
+};
 
 // Fallback in-memory cho môi trường không có sessionStorage (VD: unit test tối giản)
 let memoryTestVault: TestSessionVaultState | null = null;
@@ -112,21 +105,6 @@ export function advanceAuthSessionEpoch(abortPending = true): number {
   }
   authSessionEpoch += 1;
   return authSessionEpoch;
-}
-
-export function isValidAuthToken(token: unknown): token is string {
-  if (typeof token !== 'string') return false;
-  const trimmed = token.trim();
-  return trimmed !== '' && trimmed !== 'undefined' && trimmed !== 'null';
-}
-
-export function isEligiblePortalUser(user: unknown): user is StoredUser {
-  if (!user || typeof user !== 'object') return false;
-  const candidate = user as StoredUser;
-  if (!candidate.role || !WEB_PORTAL_ROLES.includes(candidate.role)) return false;
-  if (candidate.isActive === false) return false;
-  if (candidate.role === 'RESIDENT' && candidate.isApproved === false) return false;
-  return true;
 }
 
 function createDefaultTestVault(): TestSessionVaultState {
@@ -311,9 +289,7 @@ export function getAuthSnapshot(mode: PortalMode = getPortalMode()): AuthSession
 }
 
 /**
- * Lưu phiên vào đúng khe actor trong TEST MODE với các ràng buộc:
- * - Role trả về từ Backend phải khớp targetSlot.
- * - Không dùng chung cùng một tài khoản (user.id) cho nhiều khe khác nhau.
+ * Lưu phiên vào đúng khe actor trong TEST MODE.
  */
 export function setSlotAuthSession(
   targetSlot: AppRole,
@@ -469,23 +445,6 @@ export function consumeAuthRedirectNotice(): string {
   }
 }
 
-export function validateWebPassword(password: string, fieldLabel = 'Mật khẩu'): string | null {
-  if (typeof password !== 'string' || password.length === 0) {
-    return `${fieldLabel} không được để trống.`;
-  }
-  if (!password.trim()) {
-    return `${fieldLabel} không được chỉ gồm khoảng trắng.`;
-  }
-  if (password.length < 6) {
-    return `${fieldLabel} phải có ít nhất 6 ký tự.`;
-  }
-  const utf8Bytes = new TextEncoder().encode(password).length;
-  if (utf8Bytes > MAX_BCRYPT_PASSWORD_BYTES) {
-    return `${fieldLabel} vượt quá giới hạn tối đa ${MAX_BCRYPT_PASSWORD_BYTES} byte UTF-8.`;
-  }
-  return null;
-}
-
 /**
  * Xóa chỉ một khe actor cụ thể trong TEST MODE mà không ảnh hưởng các khe còn lại.
  */
@@ -560,8 +519,7 @@ export function clearAuthSession(mode: PortalMode = getPortalMode()): void {
 }
 
 /**
- * Thu hồi phiên của một slot cụ thể trên máy chủ với đúng JWT của slot đó,
- * rồi xóa đúng slot tương ứng mà không làm mất các slot khác.
+ * Thu hồi phiên của một slot cụ thể trên máy chủ với đúng JWT của slot đó.
  */
 export async function logoutSlotSession(
   targetSlot: AppRole,
@@ -642,34 +600,6 @@ export function isAuthenticated(mode: PortalMode = getPortalMode()): boolean {
 }
 
 /**
- * Đường dẫn điều hướng mặc định sau đăng nhập theo vai trò người dùng
- */
-export function getRootRedirectPath(role?: AppRole): string {
-  switch (role) {
-    case 'ADMIN':
-      return '/admin/accounts';
-    case 'BQL':
-      return '/dashboard';
-    case 'TECHNICIAN':
-      return '/technician/tasks';
-    case 'RESIDENT':
-      return '/resident/profile';
-    default:
-      return '/login';
-  }
-}
-
-/**
- * Kết quả phân quyền tuyến đường
- */
-export interface RouteAccessDecision {
-  allowed: boolean;
-  status: 200 | 302 | 403;
-  redirect?: string;
-  reason?: string;
-}
-
-/**
  * Đánh giá phân quyền truy cập tuyến đường cho RouteGuard (Production & Test dùng chung)
  */
 export function evaluateRouteAccess(
@@ -678,38 +608,18 @@ export function evaluateRouteAccess(
   tokenOverride?: string | null
 ): RouteAccessDecision {
   const token = tokenOverride !== undefined ? tokenOverride : getStoredToken();
-  if (!token || !user || !user.role) {
-    return { allowed: false, status: 302, redirect: '/login', reason: 'UNAUTHENTICATED' };
-  }
-
-  if (!WEB_PORTAL_ROLES.includes(user.role)) {
-    return { allowed: false, status: 403, reason: 'INVALID_ROLE' };
-  }
-
-  if (user.isActive === false || (user.role === 'RESIDENT' && user.isApproved === false)) {
-    return { allowed: false, status: 403, reason: 'ACCOUNT_INACTIVE_OR_UNAPPROVED' };
-  }
-
-  if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {
-    return { allowed: false, status: 403, reason: 'ROLE_UNAUTHORIZED' };
-  }
-
-  return { allowed: true, status: 200 };
+  return evaluateRouteAccessCore(user, allowedRoles, token);
 }
 
-export interface RequestAuthStampedConfig {
-  headers?: Record<string, string>;
-  data?: unknown;
-  url?: string;
-  signal?: AbortSignal;
-  __authSessionEpoch?: number;
-  __authActorRole?: AppRole;
-  __authTokenSnapshot?: string | null;
-  _explicitAuthToken?: string;
-  _explicitActorSlot?: AppRole;
-  _skipSessionInvalidation?: boolean;
-  _bypassSessionAbort?: boolean;
-}
+const axiosBridge = {
+  getStoredToken,
+  getAuthSessionEpoch,
+  getActiveActorRole,
+  readTestSessionVault,
+  clearAuthSlot,
+  clearAuthSession,
+  saveAuthRedirectNotice,
+};
 
 /**
  * Xử lý gắn Authorization token và đánh dấu epoch phiên cho request (Dùng chung cho Axios interceptor)
@@ -718,76 +628,11 @@ export function applyRequestAuth<T extends RequestAuthStampedConfig>(
   config: T,
   tokenGetter: () => string | null = getStoredToken
 ): T {
-  config.headers = config.headers || {};
-
-  // Nếu caller truyền sẵn header Authorization tường minh (VD: đăng xuất slot khác), giữ nguyên
-  const explicitAuth = config.headers['Authorization'] || config.headers['authorization'];
-  const token = explicitAuth
-    ? explicitAuth.replace(/^Bearer\s+/i, '').trim()
-    : config._explicitAuthToken || tokenGetter();
-
-  if (token && !explicitAuth) {
-    config.headers['Authorization'] = `Bearer ${token}`;
-  } else if (config._explicitAuthToken && !explicitAuth) {
-    config.headers['Authorization'] = `Bearer ${config._explicitAuthToken}`;
-  }
-
-  config.__authSessionEpoch = getAuthSessionEpoch();
-  config.__authActorRole = config._explicitActorSlot ?? (explicitAuth ? undefined : getActiveActorRole());
-  config.__authTokenSnapshot = token || null;
-
-  // Nếu gửi dữ liệu dạng FormData (upload media, tệp đính kèm), xóa Content-Type
-  // để trình duyệt tự động thiết lập multipart/form-data cùng boundary hợp lệ
-  const isFormData = typeof FormData !== 'undefined' && config.data instanceof FormData;
-  if (isFormData && config.headers) {
-    delete config.headers['Content-Type'];
-  }
-
-  return config;
-}
-
-export interface FormattedAxiosError {
-  status?: number;
-  code?: string;
-  retryAfter?: number;
-  requestId?: string;
-  message: string;
-  data: unknown;
-  raw: unknown;
-}
-
-function isAccountDisabledOrUnapproved403(backendData: any): boolean {
-  const code = typeof backendData?.code === 'string' ? backendData.code : '';
-  if (code === 'ACCOUNT_DEACTIVATED' || code === 'ACCOUNT_NOT_APPROVED') {
-    return true;
-  }
-  const msg = typeof backendData?.message === 'string' ? backendData.message.toLowerCase() : '';
-  return msg.includes('vô hiệu hóa') || msg.includes('chưa được phê duyệt') || msg.includes('thu hồi quyền truy cập');
-}
-
-function parseRetryAfterHeader(headers: any): number | undefined {
-  const raw = headers?.['retry-after'] ?? headers?.['Retry-After'];
-  if (raw === undefined || raw === null) return undefined;
-  const secs = Number.parseInt(String(raw).trim(), 10);
-  return Number.isFinite(secs) && secs > 0 ? secs : undefined;
-}
-
-function findSlotRoleByToken(token?: string | null): AppRole | undefined {
-  if (!isValidAuthToken(token)) return undefined;
-  const trimmed = token.trim();
-  const vault = readTestSessionVault();
-  for (const role of WEB_PORTAL_ROLES) {
-    if (vault.slots[role]?.token === trimmed) {
-      return role;
-    }
-  }
-  return undefined;
+  return applyRequestAuthWithBridge(config, axiosBridge, tokenGetter);
 }
 
 /**
- * Xử lý lỗi HTTP response:
- * - Cô lập request bị hủy hoặc thuộc epoch cũ khi chuyển actor.
- * - Phân biệt rõ 401/403 khóa tài khoản (chỉ xử lý slot tương ứng ở TEST MODE) với 403 thiếu quyền (giữ nguyên phiên).
+ * Xử lý lỗi HTTP response (cô lập epoch cũ và xử lý thu hồi phiên theo slot)
  */
 export function formatAxiosError(
   error: any,
@@ -796,120 +641,5 @@ export function formatAxiosError(
   redirectFn?: (path: string) => void,
   modeOverride?: PortalMode
 ): FormattedAxiosError {
-  if (error?.code === 'ERR_CANCELED' || error?.name === 'CanceledError' || error?.name === 'AbortError') {
-    return {
-      status: 0,
-      code: 'REQUEST_ABORTED',
-      message: 'Yêu cầu đã được hủy do chuyển phiên làm việc.',
-      data: null,
-      raw: null,
-    };
-  }
-
-  const mode = modeOverride ?? getPortalMode();
-  const status = error?.response?.status;
-  const backendData = error?.response?.data;
-  const headers = error?.response?.headers;
-  const retryAfter = parseRetryAfterHeader(headers);
-  const rawReqId = headers?.['x-request-id'] ?? headers?.['X-Request-Id'];
-  const requestId = typeof rawReqId === 'string' && rawReqId.trim() ? rawReqId.trim() : undefined;
-  const code = typeof backendData?.code === 'string' ? backendData.code : undefined;
-
-  const backendMsg =
-    typeof backendData?.message === 'string' && backendData.message.trim() !== ''
-      ? backendData.message.trim()
-      : typeof backendData?.error === 'string' && backendData.error.trim() !== ''
-      ? backendData.error.trim()
-      : null;
-
-  const reqEpoch = error?.config?.__authSessionEpoch as number | undefined;
-  const reqActorRole = error?.config?.__authActorRole as AppRole | undefined;
-  const reqTokenSnapshot = error?.config?.__authTokenSnapshot as string | null | undefined;
-  const effectiveActorRole = reqActorRole ?? (mode === 'test' ? findSlotRoleByToken(reqTokenSnapshot) : undefined);
-  const isStaleEpoch =
-    !error?.config?._bypassSessionAbort &&
-    typeof reqEpoch === 'number' &&
-    reqEpoch !== authSessionEpoch;
-
-  const shouldInvalidateSession =
-    !error?.config?._skipSessionInvalidation &&
-    (status === 401 || (status === 403 && isAccountDisabledOrUnapproved403(backendData)));
-
-  if (shouldInvalidateSession) {
-    if (isStaleEpoch) {
-      // Request thuộc phiên trước khi chuyển actor: tuyệt đối không chạm phiên hiện tại
-      if (mode === 'test' && effectiveActorRole) {
-        clearAuthSlot(effectiveActorRole, {
-          mode: 'test',
-          expectedToken: reqTokenSnapshot || undefined,
-        });
-      }
-    } else {
-      if (mode === 'test' && effectiveActorRole && clearSession === clearAuthSession) {
-        clearAuthSlot(effectiveActorRole, {
-          mode: 'test',
-          expectedToken: reqTokenSnapshot || undefined,
-        });
-      } else {
-        clearSession();
-      }
-
-      const url = String(error?.config?.url || '');
-      const isLoginRequest = url.includes('/auth/login');
-      const path = currentPath || (typeof window !== 'undefined' ? window.location.pathname : '');
-      const isLoginPage = path === '/login';
-      if (!isLoginRequest && !isLoginPage) {
-        saveAuthRedirectNotice(
-          backendMsg || 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại.'
-        );
-        if (redirectFn) {
-          redirectFn('/login');
-        } else if (
-          mode === 'real' &&
-          typeof window !== 'undefined' &&
-          typeof window.location?.replace === 'function'
-        ) {
-          window.location.replace('/login');
-        }
-      }
-    }
-  }
-
-  // Xác định thông báo lỗi thân thiện dựa trên HTTP status code nếu Backend không gửi message cụ thể
-  let fallbackMessage = 'Đã xảy ra lỗi khi kết nối tới máy chủ.';
-  if (!error?.response) {
-    fallbackMessage = 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra đường truyền mạng hoặc liên hệ quản trị viên.';
-  } else if (status === 400) {
-    fallbackMessage = 'Yêu cầu không hợp lệ hoặc thiếu thông tin bắt buộc.';
-  } else if (status === 401) {
-    fallbackMessage = 'Phiên đăng nhập đã hết hạn hoặc thông tin xác thực không chính xác.';
-  } else if (status === 403) {
-    fallbackMessage = 'Bạn không có quyền thực hiện thao tác hoặc truy cập tài nguyên này.';
-  } else if (status === 404) {
-    fallbackMessage = 'Không tìm thấy tài nguyên yêu cầu trên máy chủ.';
-  } else if (status === 409) {
-    fallbackMessage = 'Dữ liệu đã tồn tại hoặc xảy ra xung đột trạng thái.';
-  } else if (status === 422) {
-    fallbackMessage = 'Dữ liệu gửi lên không vượt qua được kiểm tra logic của hệ thống.';
-  } else if (status === 429) {
-    fallbackMessage = retryAfter
-      ? `Quá nhiều yêu cầu gửi tới hệ thống cùng lúc. Vui lòng thử lại sau ${retryAfter} giây.`
-      : 'Quá nhiều yêu cầu gửi tới hệ thống cùng lúc. Vui lòng thử lại sau giây lát.';
-  } else if (status === 500) {
-    fallbackMessage = 'Lỗi máy chủ nội bộ. Vui lòng liên hệ ban quản trị để được hỗ trợ.';
-  } else if (status === 502 || status === 503) {
-    fallbackMessage = 'Dịch vụ máy chủ tạm thời không sẵn sàng hoặc đang bảo trì. Vui lòng thử lại sau.';
-  }
-
-  const message = backendMsg || fallbackMessage || error?.message || 'Đã xảy ra lỗi không xác định.';
-
-  return {
-    status,
-    code,
-    retryAfter,
-    requestId,
-    message,
-    data: backendData?.data ?? null,
-    raw: backendData,
-  };
+  return formatAxiosErrorWithBridge(error, axiosBridge, clearSession, currentPath, redirectFn, modeOverride);
 }

@@ -165,20 +165,20 @@ let techReplyAuthorized = false;
 requireRoles(Role.ADMIN, Role.BQL)(techReq, techRes, () => { techReplyAuthorized = true; });
 assert(!techReplyAuthorized && techRes.statusCode === 403, 'requireRoles chặn Thợ kỹ thuật gọi API phản hồi của BQL (403 Forbidden)');
 
-// 3.4 BQL và Admin được phép gọi API phản hồi (Pass RBAC)
+// 3.4 Chỉ BQL được phép xử lý/trả lời phản ánh; ADMIN (IT Admin) bị chặn (403 Forbidden)
 const { req: bqlReq, res: bqlRes } = createMockReqRes({
   user: { id: 2, role: Role.BQL },
 });
 let bqlAuthorized = false;
-requireRoles(Role.ADMIN, Role.BQL)(bqlReq, bqlRes, () => { bqlAuthorized = true; });
-assert(bqlAuthorized && bqlRes.statusCode === 200, 'requireRoles cho phép BQL truy cập API phản hồi');
+requireRoles(Role.BQL)(bqlReq, bqlRes, () => { bqlAuthorized = true; });
+assert(bqlAuthorized && bqlRes.statusCode === 200, 'requireRoles cho phép BQL truy cập API xử lý phản ánh');
 
 const { req: adminReq, res: adminRes } = createMockReqRes({
   user: { id: 1, role: Role.ADMIN },
 });
 let adminAuthorized = false;
-requireRoles(Role.ADMIN, Role.BQL)(adminReq, adminRes, () => { adminAuthorized = true; });
-assert(adminAuthorized && adminRes.statusCode === 200, 'requireRoles cho phép Admin truy cập API phản hồi');
+requireRoles(Role.BQL)(adminReq, adminRes, () => { adminAuthorized = true; });
+assert(!adminAuthorized && adminRes.statusCode === 403, 'IT Admin: requireRoles(Role.BQL) chặn ADMIN trả lời/cập nhật phản ánh (403 Forbidden)');
 
 // -------------------------------------------------------------------------
 // 4. KIỂM THỬ LOGIC NGHIỆP VỤ & RECORD-LEVEL ACCESS CONTROL

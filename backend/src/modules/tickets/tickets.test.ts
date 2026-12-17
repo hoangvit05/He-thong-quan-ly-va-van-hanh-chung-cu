@@ -865,6 +865,29 @@ async function runAsyncTests() {
     'HIEU-004.2: Khi advisory lock thất bại, controller ném LOCK_FAILED, trả về HTTP 409 Conflict và không tạo ticket'
   );
 
+  // -------------------------------------------------------------------------
+  // 8. KIỂM THỬ P1 — CHỈ CHỦ PHIẾU RESIDENT ĐƯỢC ĐÁNH GIÁ SỰ CỐ (POST /:id/rate)
+  // -------------------------------------------------------------------------
+  console.log('\n8. Kiểm thử P1 — Phân quyền đánh giá sự cố (POST /api/tickets/:id/rate):');
+  queryRawThrows = false;
+  const adminRateRes = await invokeTicketsRouter({
+    method: 'POST',
+    url: '/1/rate',
+    params: { id: '1' },
+    user: { id: 1, role: Role.ADMIN },
+    body: { rating: 5 },
+  });
+  assert(adminRateRes.statusCode === 403, 'POST /:id/rate chặn ADMIN gửi đánh giá sự cố (403 Forbidden)');
+
+  const bqlRateRes = await invokeTicketsRouter({
+    method: 'POST',
+    url: '/1/rate',
+    params: { id: '1' },
+    user: { id: 2, role: Role.BQL },
+    body: { rating: 5 },
+  });
+  assert(bqlRateRes.statusCode === 403, 'POST /:id/rate chặn BQL tự đánh giá sự cố thay cư dân (403 Forbidden)');
+
   // Phục hồi nguyên trạng các stub
   (prisma as any).$transaction = originalTx;
   (prisma.user as any).findUnique = originalUserFindUnique;
