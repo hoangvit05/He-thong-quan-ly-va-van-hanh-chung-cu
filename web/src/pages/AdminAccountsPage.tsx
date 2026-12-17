@@ -9,7 +9,8 @@ import {
   executePaginatedRequestFlow,
   DEFAULT_MAX_RECOVERY_ATTEMPTS,
 } from '../utils/adminPagination';
-import { AlertBanner, Button, Modal } from '../components/common';
+import { CreateStaffFormCard } from './admin-accounts/CreateStaffFormCard';
+import { AdminAccountModals } from './admin-accounts/AdminAccountModals';
 
 export type { StaffAccount };
 
@@ -361,101 +362,19 @@ export const AdminAccountsPage: React.FC = () => {
 
       {/* Form tạo tài khoản: Chỉ hiển thị và cho phép ADMIN sử dụng */}
       {isAdmin ? (
-        <form
+        <CreateStaffFormCard
+          username={username}
+          setUsername={setUsername}
+          password={password}
+          setPassword={setPassword}
+          fullName={fullName}
+          setFullName={setFullName}
+          role={role}
+          setRole={setRole}
+          loading={loading}
+          createMsg={createMsg}
           onSubmit={handleCreate}
-          className="bg-white p-6 rounded-lg border shadow-sm grid grid-cols-1 md:grid-cols-2 gap-4"
-        >
-          <div className="md:col-span-2">
-            <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wide">
-              Tạo tài khoản nhân viên mới
-            </h2>
-            {createMsg && (
-              <div
-                role={createMsg.type === 'error' ? 'alert' : 'status'}
-                className={`mt-2 text-sm p-3 rounded border ${
-                  createMsg.type === 'success'
-                    ? 'text-green-700 bg-green-50 border-green-200'
-                    : 'text-red-700 bg-red-50 border-red-200'
-                }`}
-              >
-                {createMsg.text}
-              </div>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="staff-fullname" className="block text-xs font-semibold uppercase text-gray-500 mb-1">
-              Họ và tên
-            </label>
-            <input
-              id="staff-fullname"
-              type="text"
-              required
-              maxLength={100}
-              className="w-full min-h-[44px] border rounded px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-indigo-500"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="VD: Nguyễn Văn A"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="staff-username" className="block text-xs font-semibold uppercase text-gray-500 mb-1">
-              Tên đăng nhập
-            </label>
-            <input
-              id="staff-username"
-              type="text"
-              required
-              maxLength={50}
-              className="w-full min-h-[44px] border rounded px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-indigo-500"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Chữ cái, số và dấu gạch dưới"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="staff-password" className="block text-xs font-semibold uppercase text-gray-500 mb-1">
-              Mật khẩu (6-100 ký tự)
-            </label>
-            <input
-              id="staff-password"
-              type="password"
-              required
-              maxLength={100}
-              className="w-full min-h-[44px] border rounded px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-indigo-500"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Nhập mật khẩu"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="staff-role" className="block text-xs font-semibold uppercase text-gray-500 mb-1">
-              Vai trò (Role)
-            </label>
-            <select
-              id="staff-role"
-              className="w-full min-h-[44px] border rounded px-3 py-2 text-sm bg-white outline-none focus:ring-1 focus:ring-indigo-500"
-              value={role}
-              onChange={(e) => setRole(e.target.value as 'BQL' | 'TECHNICIAN')}
-            >
-              <option value="BQL">Ban Quản Lý (BQL)</option>
-              <option value="TECHNICIAN">Thợ Kỹ Thuật (TECHNICIAN)</option>
-            </select>
-          </div>
-
-          <div className="md:col-span-2">
-            <button
-              type="submit"
-              disabled={loading}
-              className="min-h-[44px] bg-indigo-600 text-white px-5 py-2 rounded text-sm font-semibold hover:bg-indigo-700 transition disabled:bg-indigo-400"
-            >
-              {loading ? 'Đang tạo...' : '+ Tạo tài khoản nhân viên'}
-            </button>
-          </div>
-        </form>
+        />
       ) : (
         <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm p-4 rounded-lg">
           Tài khoản hiện tại không có quyền quản trị viên cao nhất (ADMIN). Chỉ ADMIN mới có thể tạo thêm tài khoản BQL hoặc Thợ kỹ thuật.
@@ -581,93 +500,26 @@ export const AdminAccountsPage: React.FC = () => {
         </div>
       )}
 
-      <Modal
-        isOpen={editingAccount !== null}
-        onClose={() => !editSubmitting && setEditingAccount(null)}
-        title={editingAccount ? `Cập nhật tài khoản: ${editingAccount.username}` : ''}
-        maxWidth="md"
-        footer={
-          <>
-            <Button variant="secondary" disabled={editSubmitting} onClick={() => setEditingAccount(null)}>
-              Đóng
-            </Button>
-            <Button variant="primary" isLoading={editSubmitting} onClick={handleSaveEditAccount}>
-              Lưu thay đổi
-            </Button>
-          </>
-        }
-      >
-        <form onSubmit={handleSaveEditAccount} className="space-y-4">
-          {editError && <AlertBanner type="error" message={editError} />}
-          <div>
-            <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
-              Họ và tên <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={editFullName}
-              onChange={(e) => setEditFullName(e.target.value)}
-              className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Số điện thoại</label>
-            <input
-              type="text"
-              value={editPhone}
-              onChange={(e) => setEditPhone(e.target.value)}
-              placeholder="0901234567"
-              className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Email</label>
-            <input
-              type="email"
-              value={editEmail}
-              onChange={(e) => setEditEmail(e.target.value)}
-              placeholder="staff@chungcu.internal"
-              className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
-        </form>
-      </Modal>
-
-      <Modal
-        isOpen={resetTargetAccount !== null}
-        onClose={() => !resetSubmitting && setResetTargetAccount(null)}
-        title={resetTargetAccount ? `Đặt lại mật khẩu: ${resetTargetAccount.username}` : ''}
-        description="Phiên đăng nhập hiện tại của tài khoản này sẽ bị thu hồi ngay sau khi đặt lại."
-        maxWidth="md"
-        footer={
-          <>
-            <Button variant="secondary" disabled={resetSubmitting} onClick={() => setResetTargetAccount(null)}>
-              Hủy
-            </Button>
-            <Button variant="primary" isLoading={resetSubmitting} onClick={handleSubmitResetPassword}>
-              Xác nhận đặt lại
-            </Button>
-          </>
-        }
-      >
-        <form onSubmit={handleSubmitResetPassword} className="space-y-4">
-          {resetError && <AlertBanner type="error" message={resetError} />}
-          <div>
-            <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
-              Mật khẩu tạm mới (6–100 ký tự) <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="password"
-              required
-              value={resetPasswordVal}
-              onChange={(e) => setResetPasswordVal(e.target.value)}
-              placeholder="Nhập mật khẩu mới"
-              className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
-        </form>
-      </Modal>
+      <AdminAccountModals
+        editingAccount={editingAccount}
+        editFullName={editFullName}
+        setEditFullName={setEditFullName}
+        editPhone={editPhone}
+        setEditPhone={setEditPhone}
+        editEmail={editEmail}
+        setEditEmail={setEditEmail}
+        editSubmitting={editSubmitting}
+        editError={editError}
+        onCloseEdit={() => setEditingAccount(null)}
+        onSaveEdit={handleSaveEditAccount}
+        resetTargetAccount={resetTargetAccount}
+        resetPasswordVal={resetPasswordVal}
+        setResetPasswordVal={setResetPasswordVal}
+        resetSubmitting={resetSubmitting}
+        resetError={resetError}
+        onCloseReset={() => setResetTargetAccount(null)}
+        onSubmitReset={handleSubmitResetPassword}
+      />
     </div>
   );
 };

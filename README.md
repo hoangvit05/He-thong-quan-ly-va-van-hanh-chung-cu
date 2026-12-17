@@ -90,7 +90,7 @@ He-thong-quan-ly-va-van-hanh-chung-cu/
 │   ├── src/
 │   │   ├── common/                         # config/cors.ts, constants, auth/error/rate-limit middleware, vietqr/security
 │   │   ├── database/                       # schema.prisma (9 models), prisma.ts, 3 migrations/
-│   │   ├── modules/                        # auth, users, rooms, tickets, invoices, feedback, notifications, media
+│   │   ├── modules/                        # auth, users, rooms, tickets, invoices, feedback, notifications, media (tách handlers/ & services/)
 │   │   ├── test/                           # Setup integration test, ResourceTracker & runner
 │   │   ├── app.module.ts                   # Gắn toàn bộ router /api/*
 │   │   └── main.ts                         # HTTP Express + Socket.IO + Security Startup Guards
@@ -116,9 +116,9 @@ He-thong-quan-ly-va-van-hanh-chung-cu/
 │   │   │   └── ticketCategories.ts         # Danh mục sự cố thống nhất cho RESIDENT, BQL & TECHNICIAN
 │   │   ├── contexts/AuthContext.tsx        # Quản lý trạng thái xác thực, chuyển actor, logout từng khe
 │   │   ├── pages/
-│   │   │   ├── AdminAccountsPage.tsx       # Quản trị, sửa, đặt lại MK & khóa/mở tài khoản (ADMIN)
+│   │   │   ├── AdminAccountsPage.tsx       # Quản trị, sửa, đặt lại MK & khóa/mở tài khoản (ADMIN) + admin-accounts/
 │   │   │   ├── AccountSecurityPage.tsx     # Hồ sơ, cập nhật liên hệ & đổi mật khẩu nhân sự (ADMIN/BQL/TECH)
-│   │   │   ├── DashboardPage.tsx           # Dashboard IT Admin (/summary) hoặc KPI vận hành BQL
+│   │   │   ├── DashboardPage.tsx           # Dashboard IT Admin (/summary) hoặc KPI vận hành BQL + dashboard/
 │   │   │   ├── ResidentsPage.tsx           # Quản lý căn hộ, tạo/duyệt/thu hồi & gán/gỡ phòng cư dân (BQL) + residents/
 │   │   │   ├── TicketDispatchPage.tsx      # Điều phối sự cố & cảnh báo trùng 24h (BQL) + ticket-dispatch/
 │   │   │   ├── BillingManagerPage.tsx      # Hóa đơn, VietQR & đối soát thu tiền (BQL) + billing/
@@ -126,13 +126,13 @@ He-thong-quan-ly-va-van-hanh-chung-cu/
 │   │   │   ├── AnnouncementsPage.tsx       # Soạn & phát thông báo tòa nhà (BQL) + announcements/
 │   │   │   ├── TechnicianTasksPage.tsx     # Xử lý nhiệm vụ & vật tư (TECHNICIAN) + technician-tasks/
 │   │   │   ├── TechnicianNotificationsPage.tsx # Bảng tin thông báo nội bộ cho Kỹ thuật viên (TECHNICIAN)
-│   │   │   ├── LoginPage.tsx               # Đăng nhập hợp nhất & tự đăng ký tài khoản Cư dân chờ duyệt
+│   │   │   ├── LoginPage.tsx               # Đăng nhập hợp nhất & tự đăng ký tài khoản Cư dân chờ duyệt + login/
 │   │   │   ├── UnauthorizedPage.tsx        # Giao diện từ chối truy cập HTTP 403
 │   │   │   └── resident-portal/            # 5 màn hình Cư dân (Profile, Tickets + tabs, Invoices, Feedback, Notifications)
 │   │   ├── routes/                         # AppRoutes.tsx & RouteGuard.tsx (RequireAuth, RequireRole, RootRedirect)
 │   │   ├── styles/                         # CSS cô lập theo root class cho Technician, Announcements, Feedback Management
 │   │   ├── utils/
-│   │   │   ├── auth.ts                     # Session Vault 4 slot, token storage, epoch, evaluateRouteAccess
+│   │   │   ├── auth.ts                     # Session Vault 4 slot, token storage, epoch, evaluateRouteAccess (+ utils/auth/)
 │   │   │   ├── portalMode.ts               # Phân giải TEST MODE / REAL MODE theo nguyên tắc Fail-Closed
 │   │   │   ├── residentPortal.ts           # Helpers cho 5 trang Cư dân (tiền tệ decimal, trạng thái phòng)
 │   │   │   ├── mediaUpload.ts & media/     # Direct Signed Upload & Signed Media Access
@@ -200,7 +200,12 @@ Hệ thống phân quyền thực tế trên cả Frontend (`RouteGuard.tsx`, `m
 
 ---
 
-## 5. Kiến trúc Unified Web Portal
+## 5. Kiến trúc Unified Web Portal & Separation of Concerns
+
+### Kiến trúc mô-đun (Modularization & Separation of Concerns)
+
+- **Backend (`backend/src/modules/`)**: Các controller/route lớn (`auth`, `users`, `tickets`, `invoices`, `feedback`) được tách thành thin router/controller điều phối middleware & validation và tầng `handlers/` chuyên trách nghiệp vụ đọc/ghi; riêng `media` tách `media.service.ts` (barrel) thành tầng `services/` (`media-intent.service.ts`, `media-permission.service.ts`, `media-upload.service.ts`).
+- **Web Frontend (`web/src/`)**: Lớp xác thực & phân quyền tách `utils/auth.ts` cùng `utils/auth/` (`types.ts`, `rbac.ts`, `axiosHelpers.ts`); các trang có nhiều khối UI/nghiệp vụ (`ResidentsPage`, `BillingManagerPage`, `TicketDispatchPage`, `TechnicianTasksPage`, `DashboardPage`, `AdminAccountsPage`, `LoginPage`) tách sub-components hiển thị và form/modal vào thư mục con tương ứng, giữ nguyên state container ở trang chính.
 
 Ứng dụng Web (`web/`) sử dụng kiến trúc Single-Page Application hợp nhất trong [web/src/App.tsx](web/src/App.tsx):
 

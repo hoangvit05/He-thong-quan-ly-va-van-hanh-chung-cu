@@ -35,6 +35,9 @@ import {
 import { RoomFormModal } from './residents/RoomFormModal';
 import { AssignRoomModal } from './residents/AssignRoomModal';
 import { CreateResidentModal, CreateResidentFormData } from './residents/CreateResidentModal';
+import { ResidentsOverviewStats } from './residents/ResidentsOverviewStats';
+import { RoomsTabSection } from './residents/RoomsTabSection';
+import { ResidentsTabSection } from './residents/ResidentsTabSection';
 
 export * from './residents/types';
 
@@ -868,25 +871,6 @@ export const ResidentsPage: React.FC = () => {
     }
   };
 
-  // Helper render badge trạng thái phòng
-  const renderRoomStatusBadge = (status: RoomStatusType) => {
-    switch (status) {
-      case 'OCCUPIED':
-        return <Badge variant="success" dot>Đang ở</Badge>;
-      case 'VACANT':
-        return <Badge variant="info" dot>Phòng trống</Badge>;
-      case 'MAINTENANCE':
-        return <Badge variant="warning" dot>Bảo trì</Badge>;
-      default:
-        return <Badge variant="neutral">{status}</Badge>;
-    }
-  };
-
-  const occupancyPercent =
-    stats.totalRooms && stats.totalRooms > 0
-      ? Math.round(((stats.occupiedRooms || 0) / stats.totalRooms) * 100)
-      : 0;
-
   return (
     <div className="space-y-6">
       {/* 1. Header Trang & Bộ Chuyển Tab */}
@@ -959,47 +943,10 @@ export const ResidentsPage: React.FC = () => {
       )}
 
       {/* 2. Thẻ KPI Thống Kê Tổng Quan */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Tổng số căn hộ"
-          value={stats.totalRooms ?? '-'}
-          subtitle={`Phòng trống: ${stats.vacantRooms ?? 0} căn`}
-          colorScheme="indigo"
-          badge={<Badge variant="primary">{occupancyPercent}% đã ở</Badge>}
-        />
-        <StatCard
-          title="Căn hộ đang ở"
-          value={stats.occupiedRooms ?? '-'}
-          subtitle="Đang sinh sống thực tế"
-          colorScheme="emerald"
-          badge={<Badge variant="success">Hoạt động</Badge>}
-        />
-        <StatCard
-          title="Căn hộ bảo trì"
-          value={
-            stats.totalRooms !== null && stats.occupiedRooms !== null && stats.vacantRooms !== null
-              ? Math.max(0, stats.totalRooms - stats.occupiedRooms - stats.vacantRooms)
-              : '-'
-          }
-          subtitle="Tạm ngưng đón cư dân"
-          colorScheme="amber"
-          badge={<Badge variant="warning">Bảo trì</Badge>}
-        />
-        <StatCard
-          title="Cư dân chờ duyệt"
-          value={stats.pendingResidents ?? '-'}
-          subtitle={`Đã duyệt: ${stats.approvedResidents ?? 0} người`}
-          colorScheme={stats.pendingResidents && stats.pendingResidents > 0 ? 'rose' : 'emerald'}
-          badge={
-            stats.pendingResidents && stats.pendingResidents > 0 ? (
-              <Badge variant="danger" dot>Cần xử lý</Badge>
-            ) : (
-              <Badge variant="success">Đã duyệt hết</Badge>
-            )
-          }
-          onClick={() => setActiveTab('RESIDENTS')}
-        />
-      </div>
+      <ResidentsOverviewStats
+        stats={stats}
+        onSelectResidentsTab={() => setActiveTab('RESIDENTS')}
+      />
 
       {/* 3. Thanh Tab Điều Hướng */}
       <div className="flex border-b border-slate-200">
@@ -1034,283 +981,51 @@ export const ResidentsPage: React.FC = () => {
 
       {/* 4. Nội Dung Tab 1: CĂN HỘ (ROOMS) */}
       {activeTab === 'ROOMS' && (
-        <div className="space-y-4">
-          {/* Thanh tìm kiếm & lọc căn hộ */}
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center gap-3">
-            <div className="relative flex-1">
-              <input
-                type="text"
-                value={roomSearchInput}
-                onChange={(e) => setRoomSearchInput(e.target.value)}
-                placeholder="Tìm theo số phòng (ví dụ: 101, A-202)..."
-                className="w-full pl-10 pr-4 py-2.5 h-11 text-sm bg-slate-50 border border-slate-300 rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500 transition"
-              />
-              <svg className="w-5 h-5 absolute left-3 top-3 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-            </div>
-
-            <select
-              value={roomFloorFilter}
-              onChange={(e) => setRoomFloorFilter(e.target.value)}
-              className="px-3 py-2 h-11 text-sm font-medium bg-slate-50 border border-slate-300 rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500 text-slate-700"
-            >
-              <option value="">-- Tất cả tầng --</option>
-              {Array.from({ length: 30 }, (_, i) => i + 1).map((f) => (
-                <option key={f} value={String(f)}>Tầng {f}</option>
-              ))}
-            </select>
-
-            <select
-              value={roomStatusFilter}
-              onChange={(e) => setRoomStatusFilter(e.target.value)}
-              className="px-3 py-2 h-11 text-sm font-medium bg-slate-50 border border-slate-300 rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500 text-slate-700"
-            >
-              <option value="">-- Tất cả trạng thái --</option>
-              <option value="OCCUPIED">Đang có người ở</option>
-              <option value="VACANT">Phòng trống</option>
-              <option value="MAINTENANCE">Đang bảo trì</option>
-            </select>
-
-            {(roomSearchInput || roomFloorFilter || roomStatusFilter) && (
-              <Button
-                variant="ghost"
-                size="md"
-                onClick={() => {
-                  setRoomSearchInput('');
-                  setRoomFloorFilter('');
-                  setRoomStatusFilter('');
-                }}
-              >
-                Đặt lại
-              </Button>
-            )}
-          </div>
-
-          {roomsError && <AlertBanner type="error" message={roomsError} />}
-
-          {/* Bảng danh sách căn hộ */}
-          {roomsLoading ? (
-            <LoadingSpinner text="Đang tải danh mục căn hộ..." />
-          ) : rooms.length === 0 ? (
-            <EmptyState
-              title="Không tìm thấy căn hộ"
-              description="Không có căn hộ nào phù hợp với điều kiện tìm kiếm hiện tại."
-              actionLabel="Tạo căn hộ mới"
-              onAction={handleOpenCreateRoomModal}
-            />
-          ) : (
-            <Card>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold uppercase text-slate-600">
-                      <th className="px-5 py-4">Số Căn Hộ</th>
-                      <th className="px-5 py-4">Tầng</th>
-                      <th className="px-5 py-4">Diện Tích</th>
-                      <th className="px-5 py-4">Trạng Thái</th>
-                      <th className="px-5 py-4">Số Cư Dân</th>
-                      <th className="px-5 py-4 text-right">Thao Tác</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-slate-700">
-                    {rooms.map((room) => (
-                      <tr key={room.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="px-5 py-4 font-black text-slate-900">{room.roomNumber}</td>
-                        <td className="px-5 py-4">Tầng {room.floor}</td>
-                        <td className="px-5 py-4">{room.area} m²</td>
-                        <td className="px-5 py-4">{renderRoomStatusBadge(room.status)}</td>
-                        <td className="px-5 py-4">
-                          <span className="font-semibold text-slate-800">{room.residentCount ?? 0}</span> người
-                        </td>
-                        <td className="px-5 py-4 text-right">
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => handleOpenEditRoomModal(room)}
-                          >
-                            Chỉnh sửa
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Phân trang căn hộ */}
-              <div className="p-4 border-t border-slate-100">
-                <Pagination
-                  currentPage={roomsPagination.page}
-                  totalPages={roomsPagination.totalPages}
-                  totalRecords={roomsPagination.total}
-                  onPageChange={(page) => fetchRooms(page)}
-                  isLoading={roomsLoading}
-                />
-              </div>
-            </Card>
-          )}
-        </div>
+        <RoomsTabSection
+          rooms={rooms}
+          roomsLoading={roomsLoading}
+          roomsError={roomsError}
+          roomsPagination={roomsPagination}
+          roomSearchInput={roomSearchInput}
+          setRoomSearchInput={setRoomSearchInput}
+          roomFloorFilter={roomFloorFilter}
+          setRoomFloorFilter={setRoomFloorFilter}
+          roomStatusFilter={roomStatusFilter}
+          setRoomStatusFilter={setRoomStatusFilter}
+          onResetFilters={() => {
+            setRoomSearchInput('');
+            setRoomFloorFilter('');
+            setRoomStatusFilter('');
+          }}
+          onOpenCreateRoom={handleOpenCreateRoomModal}
+          onOpenEditRoom={handleOpenEditRoomModal}
+          onPageChange={(page) => fetchRooms(page)}
+        />
       )}
 
       {/* 5. Nội Dung Tab 2: CƯ DÂN (RESIDENTS) */}
       {activeTab === 'RESIDENTS' && (
-        <div className="space-y-4">
-          {/* Thanh tìm kiếm & lọc cư dân */}
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center gap-3">
-            <div className="relative flex-1">
-              <input
-                type="text"
-                value={residentSearchInput}
-                onChange={(e) => setResidentSearchInput(e.target.value)}
-                placeholder="Tìm theo họ tên, username, số điện thoại..."
-                className="w-full pl-10 pr-4 py-2.5 h-11 text-sm bg-slate-50 border border-slate-300 rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500 transition"
-              />
-              <svg className="w-5 h-5 absolute left-3 top-3 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-            </div>
-
-            <select
-              value={residentApprovalFilter}
-              onChange={(e) => setResidentApprovalFilter(e.target.value)}
-              className="px-3 py-2 h-11 text-sm font-medium bg-slate-50 border border-slate-300 rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500 text-slate-700"
-            >
-              <option value="ALL">-- Tất cả duyệt --</option>
-              <option value="PENDING">Chờ phê duyệt</option>
-              <option value="APPROVED">Đã phê duyệt</option>
-            </select>
-
-            {(residentSearchInput || residentApprovalFilter !== 'ALL' || residentRoomFilter) && (
-              <Button
-                variant="ghost"
-                size="md"
-                onClick={() => {
-                  setResidentSearchInput('');
-                  setResidentApprovalFilter('ALL');
-                  setResidentRoomFilter('');
-                }}
-              >
-                Đặt lại
-              </Button>
-            )}
-          </div>
-
-          {residentsError && <AlertBanner type="error" message={residentsError} />}
-
-          {/* Bảng danh sách cư dân */}
-          {residentsLoading ? (
-            <LoadingSpinner text="Đang nạp danh sách cư dân..." />
-          ) : residents.length === 0 ? (
-            <EmptyState
-              title="Không có cư dân nào"
-              description="Không tìm thấy bản ghi cư dân nào thỏa mãn bộ lọc hiện tại."
-            />
-          ) : (
-            <Card>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold uppercase text-slate-600">
-                      <th className="px-5 py-4">Họ và Tên</th>
-                      <th className="px-5 py-4">Tên Đăng Nhập</th>
-                      <th className="px-5 py-4">Căn Hộ</th>
-                      <th className="px-5 py-4">Số Điện Thoại</th>
-                      <th className="px-5 py-4">Trạng Thái</th>
-                      <th className="px-5 py-4">Ngày Đăng Ký</th>
-                      <th className="px-5 py-4 text-right">Hành Động</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-slate-700">
-                    {residents.map((resident) => {
-                      const roomLabel = resident.room
-                        ? `Căn ${resident.room.roomNumber}`
-                        : resident.roomId
-                        ? `Phòng #${resident.roomId}`
-                        : 'Chưa gán phòng';
-
-                      return (
-                        <tr key={resident.id} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="px-5 py-4 font-bold text-slate-900">{resident.fullName}</td>
-                          <td className="px-5 py-4 font-mono text-xs text-slate-500">{resident.username}</td>
-                          <td className="px-5 py-4">
-                            <Badge variant={resident.room ? 'primary' : 'warning'}>
-                              {roomLabel}
-                            </Badge>
-                          </td>
-                          <td className="px-5 py-4">{resident.phone || '-'}</td>
-                          <td className="px-5 py-4">
-                            {resident.isApproved ? (
-                              <Badge variant="success" dot>Đã duyệt</Badge>
-                            ) : (
-                              <Badge variant="danger" dot>Chờ duyệt</Badge>
-                            )}
-                          </td>
-                          <td className="px-5 py-4 text-xs text-slate-500">
-                            {resident.createdAt ? new Date(resident.createdAt).toLocaleDateString('vi-VN') : '-'}
-                          </td>
-                          <td className="px-5 py-4 text-right">
-                            <div className="flex flex-wrap items-center justify-end gap-2">
-                              {!resident.isApproved && (
-                                <Button
-                                  variant="success"
-                                  size="sm"
-                                  onClick={() => handleOpenApproveConfirm(resident)}
-                                >
-                                  Phê duyệt
-                                </Button>
-                              )}
-                              {resident.isApproved && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() =>
-                                    setResidentLifeCycleAction({ type: 'REVOKE', resident })
-                                  }
-                                >
-                                  Thu hồi duyệt
-                                </Button>
-                              )}
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => handleOpenAssignModal(resident)}
-                              >
-                                {resident.roomId ? 'Đổi phòng' : 'Gán phòng'}
-                              </Button>
-                              {resident.roomId && (
-                                <Button
-                                  variant="danger"
-                                  size="sm"
-                                  onClick={() =>
-                                    setResidentLifeCycleAction({ type: 'MOVE_OUT', resident })
-                                  }
-                                >
-                                  Gỡ phòng
-                                </Button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Phân trang cư dân */}
-              <div className="p-4 border-t border-slate-100">
-                <Pagination
-                  currentPage={residentsPagination.page}
-                  totalPages={residentsPagination.totalPages}
-                  totalRecords={residentsPagination.total}
-                  onPageChange={(page) => fetchResidents(page)}
-                  isLoading={residentsLoading}
-                />
-              </div>
-            </Card>
-          )}
-        </div>
+        <ResidentsTabSection
+          residents={residents}
+          residentsLoading={residentsLoading}
+          residentsError={residentsError}
+          residentsPagination={residentsPagination}
+          residentSearchInput={residentSearchInput}
+          setResidentSearchInput={setResidentSearchInput}
+          residentApprovalFilter={residentApprovalFilter}
+          setResidentApprovalFilter={setResidentApprovalFilter}
+          residentRoomFilter={residentRoomFilter}
+          onResetFilters={() => {
+            setResidentSearchInput('');
+            setResidentApprovalFilter('ALL');
+            setResidentRoomFilter('');
+          }}
+          onOpenApproveConfirm={handleOpenApproveConfirm}
+          onOpenAssignModal={handleOpenAssignModal}
+          onRequestRevoke={(resident) => setResidentLifeCycleAction({ type: 'REVOKE', resident })}
+          onRequestMoveOut={(resident) => setResidentLifeCycleAction({ type: 'MOVE_OUT', resident })}
+          onPageChange={(page) => fetchResidents(page)}
+        />
       )}
 
       <RoomFormModal

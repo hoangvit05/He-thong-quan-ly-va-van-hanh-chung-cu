@@ -3,72 +3,16 @@ import { useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { getStoredUser, ApiEnvelope } from '../utils/auth';
-import { formatTicketCategoryLabel } from '../constants/ticketCategories';
-import { StatCard, Card, CardHeader, CardTitle, CardContent, Button, Badge, LoadingSpinner, AlertBanner } from '../components/common';
-
-interface DashboardStats {
-  roomsTotal: number;
-  roomsOccupied: number;
-  roomsVacant: number;
-  roomsMaintenance: number;
-  residentsApproved: number;
-  residentsPending: number;
-  ticketsTotal: number;
-  ticketsPending: number;
-  ticketsInProgress: number;
-  invoicesTotal: number;
-  invoicesUnpaid: number;
-  feedbackPending: number;
-}
-
-interface RecentTicket {
-  id: number;
-  category: string;
-  description: string;
-  status: string;
-  createdAt: string;
-  room?: { roomNumber: string } | null;
-}
-
-interface RecentFeedback {
-  id: number;
-  title: string;
-  content: string;
-  isResolved: boolean;
-  createdAt: string;
-  resident?: { fullName: string } | null;
-  room?: { roomNumber: string } | null;
-}
-
-interface RecentAnnouncement {
-  id: number;
-  title: string;
-  content: string;
-  targetRoom?: string | null;
-  createdAt: string;
-}
-
-interface AdminSystemSummary {
-  totalUsers: number;
-  activeUsers: number;
-  inactiveUsers: number;
-  byRole: {
-    ADMIN: number;
-    BQL: number;
-    TECHNICIAN: number;
-    RESIDENT: number;
-  };
-  pendingResidents: number;
-  recentUsers: Array<{
-    id: number;
-    username: string;
-    fullName: string;
-    role: string;
-    isActive: boolean;
-    isApproved: boolean;
-    createdAt: string;
-  }>;
-}
+import { StatCard, Button, Badge, AlertBanner } from '../components/common';
+import {
+  AdminSystemSummary,
+  DashboardStats,
+  RecentAnnouncement,
+  RecentFeedback,
+  RecentTicket,
+} from './dashboard/types';
+import { AdminDashboardView } from './dashboard/AdminDashboardView';
+import { BqlDashboardDetailsSection } from './dashboard/BqlDashboardDetailsSection';
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -242,133 +186,16 @@ export const DashboardPage: React.FC = () => {
     stats.roomsTotal > 0 ? Math.round((stats.roomsOccupied / stats.roomsTotal) * 100) : 0;
 
   if (isAdmin) {
-    const staffTotal = (adminSummary?.byRole.ADMIN ?? 0) + (adminSummary?.byRole.BQL ?? 0) + (adminSummary?.byRole.TECHNICIAN ?? 0);
     return (
-      <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
-              Bảng Điều Khiển Quản Trị Hệ Thống
-            </h2>
-            <p className="text-xs md:text-sm text-slate-500 font-medium mt-0.5">
-              Mô hình IT Admin tách bạch: giám sát tài khoản toàn hệ thống và phân quyền nhân sự (không can thiệp hóa đơn/vận hành BQL).
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            size="md"
-            onClick={loadDashboardData}
-            isLoading={loading}
-          >
-            Làm mới số liệu
-          </Button>
-        </div>
-
-        {errorMsg && <AlertBanner type="error" message={errorMsg} onClose={() => setErrorMsg('')} />}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard
-            title="Tổng tài khoản hệ thống"
-            value={adminSummary?.totalUsers ?? '-'}
-            subtitle={`Đang hoạt động: ${adminSummary?.activeUsers ?? 0}`}
-            colorScheme="indigo"
-            onClick={() => navigate('/admin/accounts')}
-            badge={<Badge variant="primary" dot>Hệ thống</Badge>}
-          />
-          <StatCard
-            title="Nhân sự vận hành"
-            value={adminSummary ? staffTotal : '-'}
-            subtitle={`BQL: ${adminSummary?.byRole.BQL ?? 0} · Thợ: ${adminSummary?.byRole.TECHNICIAN ?? 0}`}
-            colorScheme="emerald"
-            onClick={() => navigate('/admin/accounts')}
-            badge={<Badge variant="success">ADMIN: {adminSummary?.byRole.ADMIN ?? 0}</Badge>}
-          />
-          <StatCard
-            title="Tài khoản bị khóa"
-            value={adminSummary?.inactiveUsers ?? '-'}
-            subtitle="Đã vô hiệu hóa (isActive=false)"
-            colorScheme={(adminSummary?.inactiveUsers ?? 0) > 0 ? 'rose' : 'slate'}
-            onClick={() => navigate('/admin/accounts')}
-            badge={
-              (adminSummary?.inactiveUsers ?? 0) > 0 ? (
-                <Badge variant="danger" dot>Đang khóa</Badge>
-              ) : (
-                <Badge variant="success">An toàn</Badge>
-              )
-            }
-          />
-          <StatCard
-            title="Tài khoản cư dân"
-            value={adminSummary?.byRole.RESIDENT ?? '-'}
-            subtitle={`Chờ BQL duyệt: ${adminSummary?.pendingResidents ?? 0}`}
-            colorScheme={(adminSummary?.pendingResidents ?? 0) > 0 ? 'amber' : 'slate'}
-            badge={<Badge variant="info">Do BQL duyệt</Badge>}
-          />
-        </div>
-
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm uppercase tracking-wider text-slate-500 font-bold">
-              Lối tắt điều hướng quản trị hệ thống
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-slate-600 m-0">
-                Quản trị viên (IT Admin) quản lý tài khoản nhân sự, khóa/mở khóa, đặt lại mật khẩu và cập nhật bảo mật cá nhân.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="primary" size="md" onClick={() => navigate('/admin/accounts')}>
-                  👤 Quản lý tài khoản nhân sự
-                </Button>
-                <Button variant="secondary" size="md" onClick={() => navigate('/account')}>
-                  🔐 Tài khoản & Bảo mật cá nhân
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <div>
-              <CardTitle>Tài khoản tạo gần đây</CardTitle>
-              <p className="text-xs text-slate-500">5 tài khoản mới nhất trên toàn hệ thống</p>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => navigate('/admin/accounts')}>
-              Xem quản lý nhân sự
-            </Button>
-          </CardHeader>
-          <CardContent className="p-0">
-            {loading ? (
-              <LoadingSpinner text="Đang tải thống kê tài khoản..." />
-            ) : !adminSummary || adminSummary.recentUsers.length === 0 ? (
-              <div className="p-6 text-center text-slate-500 text-sm">Chưa có tài khoản nào.</div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {adminSummary.recentUsers.map((u) => (
-                  <div key={u.id} className="p-4 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-bold text-slate-900">
-                        {u.fullName} <span className="font-mono text-xs text-slate-500">({u.username})</span>
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        Tạo lúc: {new Date(u.createdAt).toLocaleString('vi-VN')}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant="primary">{u.role}</Badge>
-                      <Badge variant={u.isActive ? 'success' : 'danger'}>
-                        {u.isActive ? 'Hoạt động' : 'Đã khóa'}
-                      </Badge>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      <AdminDashboardView
+        title="Bảng Điều Khiển Quản Trị Hệ Thống"
+        loading={loading}
+        errorMsg={errorMsg}
+        onDismissError={() => setErrorMsg('')}
+        onRefresh={loadDashboardData}
+        adminSummary={adminSummary}
+        onNavigate={navigate}
+      />
     );
   }
 
@@ -515,209 +342,16 @@ export const DashboardPage: React.FC = () => {
         />
       </div>
 
-      {/* 3. Lối Tắt Thao Tác Nhanh (Quick Actions Bar) */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm uppercase tracking-wider text-slate-500 font-bold">
-            {isBql ? 'Thao tác nhanh cho Ban Quản Lý' : 'Lối tắt điều hướng theo vai trò'}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="pt-0">
-          {isBql ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <Button variant="secondary" size="md" onClick={() => navigate('/residents')}>
-                🏢 Quản lý Căn hộ
-              </Button>
-              <Button variant="secondary" size="md" onClick={() => navigate('/residents')}>
-                👤 Duyệt Cư dân mới
-              </Button>
-              <Button variant="secondary" size="md" onClick={() => navigate('/tickets/dispatch')}>
-                🔧 Bảng điều phối sự cố
-              </Button>
-              <Button variant="secondary" size="md" onClick={() => navigate('/billing')}>
-                💳 Lập hóa đơn & Biểu phí
-              </Button>
-              <Button variant="secondary" size="md" onClick={() => navigate('/announcements')}>
-                📢 Phát thông báo tòa nhà
-              </Button>
-              <Button variant="secondary" size="md" onClick={() => navigate('/feedback')}>
-                📬 Hòm thư góp ý ({stats.feedbackPending} chờ xử lý)
-              </Button>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-slate-600 m-0">
-                Tài khoản Quản trị viên (ADMIN) có thể xem tổng quan số liệu tại đây và thao tác quản trị nhân sự tại phân hệ Tài khoản.
-              </p>
-              <Button variant="primary" size="md" onClick={() => navigate('/admin/accounts')}>
-                👤 Quản lý tài khoản nhân sự
-              </Button>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* 4. Nhiệm Vụ Cần Xử Lý Ngay (Split Grid 2 Cột) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Cột Trái: Sự cố kỹ thuật mới nhận */}
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <div>
-              <CardTitle>Sự cố cần gán Thợ gấp</CardTitle>
-              <p className="text-xs text-slate-500">Các phiếu báo hỏng mới gửi đang ở trạng thái PENDING</p>
-            </div>
-            {isBql && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => navigate('/tickets/dispatch')}
-                className="shrink-0"
-              >
-                Xem tất cả
-              </Button>
-            )}
-          </CardHeader>
-          <CardContent className="p-0">
-            {loading ? (
-              <LoadingSpinner text="Đang nạp sự cố..." />
-            ) : urgentTickets.length === 0 ? (
-              <div className="p-6 text-center text-slate-500 text-sm font-medium">
-                ✨ Không có sự cố nào đang chờ gán thợ.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {urgentTickets.map((t) => (
-                  <div key={t.id} className="p-4 hover:bg-slate-50 transition flex items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <Badge variant="danger" dot>
-                          Căn {t.room?.roomNumber || 'Khu chung'}
-                        </Badge>
-                        <span className="text-xs font-bold text-slate-700 uppercase">
-                          {formatTicketCategoryLabel(t.category)}
-                        </span>
-                      </div>
-                      <p className="text-sm text-slate-800 line-clamp-1">{t.description}</p>
-                      <span className="text-[11px] text-slate-400">
-                        Gửi lúc: {new Date(t.createdAt).toLocaleString('vi-VN')}
-                      </span>
-                    </div>
-                    {isBql && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => navigate('/tickets/dispatch')}
-                        className="shrink-0"
-                      >
-                        Gán việc
-                      </Button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Cột Phải: Hòm thư phản ánh chờ xử lý */}
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <div>
-              <CardTitle>Ý kiến cư dân chờ phản hồi</CardTitle>
-              <p className="text-xs text-slate-500">Các góp ý, phản ánh chưa được BQL đánh dấu giải quyết</p>
-            </div>
-            {isBql && (
-              <Button variant="outline" size="sm" onClick={() => navigate('/feedback')} className="shrink-0">
-                Xem hòm thư
-              </Button>
-            )}
-          </CardHeader>
-          <CardContent className="p-0">
-            {loading ? (
-              <LoadingSpinner text="Đang nạp góp ý..." />
-            ) : urgentFeedback.length === 0 ? (
-              <div className="p-6 text-center text-slate-500 text-sm font-medium">
-                ✨ Đã phản hồi và giải quyết hết ý kiến cư dân.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {urgentFeedback.map((f) => (
-                  <div key={f.id} className="p-4 hover:bg-slate-50 transition flex items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <Badge variant="warning">
-                          {f.room?.roomNumber ? `Căn ${f.room.roomNumber}` : 'Chung tòa nhà'}
-                        </Badge>
-                        <span className="text-xs text-slate-500 font-medium">
-                          {f.resident?.fullName || 'Cư dân'}
-                        </span>
-                      </div>
-                      <h4 className="text-sm font-bold text-slate-900 line-clamp-1">{f.title}</h4>
-                      <p className="text-xs text-slate-600 line-clamp-1">{f.content}</p>
-                    </div>
-                    {isBql && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => navigate('/feedback')}
-                        className="shrink-0"
-                      >
-                        Trả lời
-                      </Button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* 5. Bảng Tin Tòa Nhà Mới Phát Hành */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
-          <div>
-            <CardTitle>Thông báo tòa nhà gần đây</CardTitle>
-            <p className="text-xs text-slate-500">Các thông báo mới phát hành tới cư dân</p>
-          </div>
-          {isBql && (
-            <Button variant="outline" size="sm" onClick={() => navigate('/announcements')}>
-              Tạo thông báo mới
-            </Button>
-          )}
-        </CardHeader>
-        <CardContent className="p-0">
-          {recentNotices.length === 0 ? (
-            <div className="p-6 text-center text-slate-500 text-sm font-medium">
-              Chưa có thông báo nào được phát hành.
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {recentNotices.map((n) => (
-                <div key={n.id} className="p-4 hover:bg-slate-50 transition flex items-start justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <Badge variant={n.targetRoom ? 'info' : 'primary'}>
-                        {n.targetRoom ? `Gửi riêng căn ${n.targetRoom}` : 'Toàn tòa nhà'}
-                      </Badge>
-                      <span className="text-xs text-slate-400">
-                        {new Date(n.createdAt).toLocaleDateString('vi-VN')}
-                      </span>
-                    </div>
-                    <h4 className="text-sm font-bold text-slate-900">{n.title}</h4>
-                    <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">{n.content}</p>
-                  </div>
-                  {isBql && (
-                    <Button variant="ghost" size="sm" onClick={() => navigate('/announcements')}>
-                      Chi tiết
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      {/* 3-5. Lối Tắt, Nhiệm Vụ Cần Xử Lý & Bảng Tin Tòa Nhà */}
+      <BqlDashboardDetailsSection
+        isBql={isBql}
+        loading={loading}
+        stats={stats}
+        urgentTickets={urgentTickets}
+        urgentFeedback={urgentFeedback}
+        recentNotices={recentNotices}
+        onNavigate={navigate}
+      />
     </div>
   );
 };

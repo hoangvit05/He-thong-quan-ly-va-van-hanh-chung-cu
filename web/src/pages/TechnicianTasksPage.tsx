@@ -42,6 +42,8 @@ import {
   MediaPreviewModal,
   TicketDetailModal,
 } from './technician-tasks/TechnicianTaskModals';
+import { TechnicianOverviewStats } from './technician-tasks/TechnicianOverviewStats';
+import { TechnicianFilterBar } from './technician-tasks/TechnicianFilterBar';
 
 export * from './technician-tasks/types';
 
@@ -641,158 +643,27 @@ export const TechnicianTasksPage: React.FC = () => {
       </header>
 
       {/* 2. OVERVIEW KPI CARDS (CIVIC CLARITY QUICK FILTER) */}
-      <section className="tech-kpi-grid" aria-label="Thống kê công việc">
-        <button
-          type="button"
-          onClick={() => setStatusFilter('ALL')}
-          className={`kpi-card ${statusFilter === 'ALL' ? 'kpi-card-active' : ''}`}
-        >
-          <div className="kpi-label">
-            <span>Tổng số việc được giao</span>
-            <span>📋</span>
-          </div>
-          <div className="kpi-value">{statsLoading ? '...' : stats.total}</div>
-          <div className="kpi-subtext">Tất cả sự cố liên kết</div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter('ASSIGNED')}
-          className={`kpi-card ${statusFilter === 'ASSIGNED' ? 'kpi-card-active' : ''}`}
-        >
-          <div className="kpi-label">
-            <span>Chờ nhận việc</span>
-            <span style={{ color: '#d97706' }}>⏳</span>
-          </div>
-          <div className="kpi-value" style={{ color: '#b45309' }}>
-            {statsLoading ? '...' : stats.assigned}
-          </div>
-          <div className="kpi-subtext">Cần xác nhận bắt đầu sửa</div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter('IN_PROGRESS')}
-          className={`kpi-card ${statusFilter === 'IN_PROGRESS' ? 'kpi-card-active' : ''}`}
-        >
-          <div className="kpi-label">
-            <span>Đang sửa chữa</span>
-            <span style={{ color: '#2563eb' }}>🔧</span>
-          </div>
-          <div className="kpi-value" style={{ color: '#1d4ed8' }}>
-            {statsLoading ? '...' : stats.inProgress}
-          </div>
-          <div className="kpi-subtext">Đang thi công tại căn hộ</div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter('COMPLETED')}
-          className={`kpi-card ${statusFilter === 'COMPLETED' ? 'kpi-card-active' : ''}`}
-        >
-          <div className="kpi-label">
-            <span>Chờ nghiệm thu</span>
-            <span style={{ color: '#059669' }}>✅</span>
-          </div>
-          <div className="kpi-value" style={{ color: '#047857' }}>
-            {statsLoading ? '...' : stats.completed}
-          </div>
-          <div className="kpi-subtext">Chờ cư dân đánh giá</div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter('CLOSED')}
-          className={`kpi-card ${statusFilter === 'CLOSED' ? 'kpi-card-active' : ''}`}
-        >
-          <div className="kpi-label">
-            <span>Đã hoàn tất đóng</span>
-            <span style={{ color: '#64748b' }}>🔒</span>
-          </div>
-          <div className="kpi-value" style={{ color: '#475569' }}>
-            {statsLoading ? '...' : stats.closed}
-          </div>
-          <div className="kpi-subtext">Đã nghiệm thu xong</div>
-        </button>
-      </section>
+      <TechnicianOverviewStats
+        stats={stats}
+        statsLoading={statsLoading}
+        statusFilter={statusFilter}
+        onSelectStatus={setStatusFilter}
+      />
 
       {/* 3. FILTER CONTROLS & SEARCH */}
-      <section className="tech-controls-card">
-        {/* Hàng nút lọc nhanh theo trạng thái */}
-        <div className="status-pills-row" role="tablist" aria-label="Lọc theo trạng thái sự cố">
-          <button
-            type="button"
-            className={`status-pill-btn ${statusFilter === 'ALL' ? 'status-pill-btn-active' : ''}`}
-            onClick={() => setStatusFilter('ALL')}
-          >
-            Tất cả ({stats.total})
-          </button>
-          <button
-            type="button"
-            className={`status-pill-btn ${statusFilter === 'ASSIGNED' ? 'status-pill-btn-active' : ''}`}
-            onClick={() => setStatusFilter('ASSIGNED')}
-          >
-            <span className="badge-dot dot-assigned" /> Chờ nhận việc ({stats.assigned})
-          </button>
-          <button
-            type="button"
-            className={`status-pill-btn ${statusFilter === 'IN_PROGRESS' ? 'status-pill-btn-active' : ''}`}
-            onClick={() => setStatusFilter('IN_PROGRESS')}
-          >
-            <span className="badge-dot dot-in-progress" /> Đang sửa chữa ({stats.inProgress})
-          </button>
-          <button
-            type="button"
-            className={`status-pill-btn ${statusFilter === 'COMPLETED' ? 'status-pill-btn-active' : ''}`}
-            onClick={() => setStatusFilter('COMPLETED')}
-          >
-            <span className="badge-dot dot-completed" /> Chờ nghiệm thu ({stats.completed})
-          </button>
-          <button
-            type="button"
-            className={`status-pill-btn ${statusFilter === 'CLOSED' ? 'status-pill-btn-active' : ''}`}
-            onClick={() => setStatusFilter('CLOSED')}
-          >
-            <span className="badge-dot dot-closed" /> Đã đóng ({stats.closed})
-          </button>
-        </div>
-
-        {/* Hàng ô tìm kiếm & phân loại */}
-        <div className="filter-inputs-row">
-          <input
-            type="text"
-            className="form-input"
-            placeholder="🔍 Tìm theo số phòng, tiêu đề hoặc nội dung sự cố..."
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-          />
-
-          <select
-            className="form-select"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            aria-label="Lọc theo phân loại sự cố"
-          >
-            {CATEGORY_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            className="refresh-btn"
-            onClick={() => {
-              fetchTickets(pagination.page);
-              fetchOverviewStats();
-            }}
-            title="Làm mới danh sách công việc"
-          >
-            🔄 Tải lại dữ liệu
-          </button>
-        </div>
-      </section>
+      <TechnicianFilterBar
+        stats={stats}
+        statusFilter={statusFilter}
+        setStatusFilter={setStatusFilter}
+        searchInput={searchInput}
+        setSearchInput={setSearchInput}
+        categoryFilter={categoryFilter}
+        setCategoryFilter={setCategoryFilter}
+        onRefresh={() => {
+          fetchTickets(pagination.page);
+          fetchOverviewStats();
+        }}
+      />
 
       {/* 4. MAIN TASK CARDS LIST */}
       <div className="technician-tasks-list-container">
