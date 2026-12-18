@@ -13,6 +13,7 @@ import {
   Badge,
   Button,
   Card,
+  CardContent,
   ConfirmDialog,
   EmptyState,
   LoadingSpinner,
@@ -206,46 +207,52 @@ export const TicketRatingTab: React.FC = () => {
 
       {loading && tickets.length === 0 ? (
         <Card>
-          <div className="py-10 flex justify-center">
-            <LoadingSpinner size="lg" text="Đang tải danh sách chờ nghiệm thu..." />
-          </div>
+          <CardContent>
+            <div className="py-10 flex justify-center">
+              <LoadingSpinner size="lg" text="Đang tải danh sách chờ nghiệm thu..." />
+            </div>
+          </CardContent>
         </Card>
       ) : tickets.length === 0 ? (
         <Card>
-          <EmptyState
-            title="Không có phiếu chờ nghiệm thu"
-            description="Hiện tại không có phiếu sự cố nào ở trạng thái Đã sửa xong cần đánh giá."
-          />
+          <CardContent>
+            <EmptyState
+              title="Không có phiếu chờ nghiệm thu"
+              description="Hiện tại không có phiếu sự cố nào ở trạng thái Đã sửa xong cần đánh giá."
+            />
+          </CardContent>
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {tickets.map((ticket) => (
-            <Card key={ticket.id}>
-              <div className="flex flex-col h-full justify-between gap-4">
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-bold text-slate-900">
-                      #{ticket.id} — {ticket.title || formatTicketCategoryLabel(ticket.category)}
-                    </span>
-                    <Badge variant="success" dot>Đã sửa xong</Badge>
+            <Card key={ticket.id} className="border-l-4 border-l-emerald-500">
+              <CardContent className="h-full">
+                <div className="flex flex-col h-full justify-between gap-4">
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-sm font-bold text-slate-900">
+                        #{ticket.id} — {ticket.title || formatTicketCategoryLabel(ticket.category)}
+                      </span>
+                      <Badge variant="success" dot>Đã sửa xong</Badge>
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      Ngày gửi: {formatResidentDate(ticket.createdAt)}
+                    </div>
+                    <p className="text-sm text-slate-700 line-clamp-2">{ticket.description}</p>
                   </div>
-                  <div className="text-xs text-slate-500">
-                    Ngày gửi: {formatResidentDate(ticket.createdAt)}
-                  </div>
-                  <p className="text-sm text-slate-700 line-clamp-2">{ticket.description}</p>
-                </div>
 
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    setSuccessNotice('');
-                    setSelectedId(ticket.id);
-                  }}
-                >
-                  Nghiệm thu phiếu #{ticket.id}
-                </Button>
-              </div>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      setSuccessNotice('');
+                      setSelectedId(ticket.id);
+                    }}
+                  >
+                    Nghiệm thu phiếu #{ticket.id}
+                  </Button>
+                </div>
+              </CardContent>
             </Card>
           ))}
         </div>

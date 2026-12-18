@@ -12,7 +12,9 @@ import {
   Badge,
   Button,
   Card,
+  CardContent,
   EmptyState,
+  FeatureHeader,
   LoadingSpinner,
   Modal,
   Pagination,
@@ -80,50 +82,62 @@ export const ResidentNotificationsPage: React.FC = () => {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Bảng tin tòa nhà</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Thông báo chung và tin gửi riêng cho căn hộ của bạn
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <Badge variant={socketConnected ? 'success' : 'neutral'} dot>
-            {socketConnected ? 'Đang nhận cập nhật trực tiếp' : 'Cập nhật thủ công'}
-          </Badge>
-          <Button
-            variant="secondary"
-            size="sm"
-            isLoading={loading}
-            onClick={() => void fetchNotices(page)}
-          >
-            Tải lại bảng tin
-          </Button>
-        </div>
-      </div>
+      <FeatureHeader
+        accent="cyan"
+        eyebrow="Bảng tin tòa nhà"
+        icon="🔔"
+        title="Bảng tin tòa nhà"
+        description="Thông báo chung và tin gửi riêng cho căn hộ của bạn"
+        actions={
+          <>
+            <Badge variant={socketConnected ? 'success' : 'neutral'} dot>
+              {socketConnected ? 'Đang nhận cập nhật trực tiếp' : 'Cập nhật thủ công'}
+            </Badge>
+            <Button
+              variant="secondary"
+              size="sm"
+              isLoading={loading}
+              onClick={() => void fetchNotices(page)}
+            >
+              Tải lại bảng tin
+            </Button>
+          </>
+        }
+      />
 
       {error && <AlertBanner type="error" message={error} onClose={() => setError('')} />}
 
       {loading && notices.length === 0 ? (
         <Card>
-          <div className="py-10 flex justify-center">
-            <LoadingSpinner size="lg" text="Đang tải thông báo tòa nhà..." />
-          </div>
+          <CardContent>
+            <div className="py-10 flex justify-center">
+              <LoadingSpinner size="lg" text="Đang tải thông báo tòa nhà..." />
+            </div>
+          </CardContent>
         </Card>
       ) : notices.length === 0 ? (
         <Card>
-          <EmptyState
-            title="Chưa có thông báo nào"
-            description="Hiện tại chưa có thông báo nào trên trang này."
-          />
+          <CardContent>
+            <EmptyState
+              title="Chưa có thông báo nào"
+              description="Hiện tại chưa có thông báo nào trên trang này."
+            />
+          </CardContent>
         </Card>
       ) : (
         <div className="space-y-4">
           {notices.map((notice) => (
-            <Card key={notice.id}>
-              <div className="space-y-2.5">
+            <Card
+              key={notice.id}
+              className={
+                notice.targetRoom
+                  ? 'border-l-4 border-l-violet-500'
+                  : 'border-l-4 border-l-cyan-500'
+              }
+            >
+              <CardContent className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Badge variant={notice.targetRoom ? 'info' : 'primary'}>
+                  <Badge variant={notice.targetRoom ? 'violet' : 'cyan'}>
                     {notice.targetRoom ? `Căn hộ ${notice.targetRoom}` : 'Toàn tòa nhà'}
                   </Badge>
                   <span className="text-xs text-slate-500">{formatResidentDate(notice.createdAt)}</span>
@@ -139,7 +153,7 @@ export const ResidentNotificationsPage: React.FC = () => {
                     Đọc thông báo
                   </Button>
                 </div>
-              </div>
+              </CardContent>
             </Card>
           ))}
         </div>
@@ -168,7 +182,7 @@ export const ResidentNotificationsPage: React.FC = () => {
         {selectedNotice && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-              <Badge variant={selectedNotice.targetRoom ? 'info' : 'primary'}>
+              <Badge variant={selectedNotice.targetRoom ? 'violet' : 'cyan'}>
                 {selectedNotice.targetRoom ? `Căn hộ ${selectedNotice.targetRoom}` : 'Toàn tòa nhà'}
               </Badge>
               <span>

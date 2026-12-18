@@ -17,8 +17,10 @@ import {
   Badge,
   Button,
   Card,
+  CardContent,
   CardHeader,
   CardTitle,
+  FeatureHeader,
   LoadingSpinner,
 } from '../../components/common';
 
@@ -78,36 +80,7 @@ export const ResidentProfilePage: React.FC = () => {
   useEffect(() => {
     isMountedRef.current = true;
     void loadProfile();
-    const handleSaveContact = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (contactBusy) return;
-    setContactBusy(true);
-    setContactError('');
-    setPasswordNotice('');
-    try {
-      const res = (await axiosClient.put(API_ENDPOINTS.AUTH.ME, {
-        phone: contactPhone.trim() || null,
-        email: contactEmail.trim() || null,
-      })) as unknown as ApiEnvelope<ResidentProfile>;
-      if (!isMountedRef.current) return;
-      if (res?.data) {
-        setProfile(res.data);
-        setContactPhone(res.data.phone || '');
-        setContactEmail(res.data.email || '');
-      }
-      setIsEditingContact(false);
-      setPasswordNotice(res?.message || 'Cập nhật thông tin liên hệ thành công.');
-    } catch (err: unknown) {
-      if (!isMountedRef.current) return;
-      setContactError((err as { message?: string })?.message || 'Không thể cập nhật thông tin liên hệ.');
-    } finally {
-      if (isMountedRef.current) {
-        setContactBusy(false);
-      }
-    }
-  };
-
-  return () => {
+    return () => {
       isMountedRef.current = false;
       passwordAbortRef.current?.abort();
     };
@@ -204,21 +177,22 @@ export const ResidentProfilePage: React.FC = () => {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Căn hộ của tôi</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Thông tin cá nhân, căn hộ đang cư trú và quản lý bảo mật tài khoản
-          </p>
-        </div>
-        <Button
-          variant="secondary"
-          onClick={() => void loadProfile()}
-          isLoading={loading}
-        >
-          Tải lại hồ sơ
-        </Button>
-      </div>
+      <FeatureHeader
+        accent="sky"
+        eyebrow="Cổng cư dân"
+        icon="🏠"
+        title="Căn hộ của tôi"
+        description="Thông tin cá nhân, căn hộ đang cư trú và quản lý bảo mật tài khoản"
+        actions={
+          <Button
+            variant="secondary"
+            onClick={() => void loadProfile()}
+            isLoading={loading}
+          >
+            Tải lại hồ sơ
+          </Button>
+        }
+      />
 
       {error && (
         <AlertBanner
@@ -238,15 +212,17 @@ export const ResidentProfilePage: React.FC = () => {
 
       {loading && !profile ? (
         <Card>
-          <div className="py-12 flex justify-center">
-            <LoadingSpinner size="lg" text="Đang tải thông tin cư dân..." />
-          </div>
+          <CardContent>
+            <div className="py-12 flex justify-center">
+              <LoadingSpinner size="lg" text="Đang tải thông tin cư dân..." />
+            </div>
+          </CardContent>
         </Card>
       ) : (
         profile && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <Card>
-              <CardHeader>
+            <Card className="border-t-4 border-t-sky-500">
+              <CardHeader className="bg-sky-50/45">
                 <div className="flex items-center justify-between gap-2">
                   <CardTitle>{profile.fullName}</CardTitle>
                   <Badge variant={profile.isApproved ? 'success' : 'warning'} dot>
@@ -254,123 +230,127 @@ export const ResidentProfilePage: React.FC = () => {
                   </Badge>
                 </div>
               </CardHeader>
-              <dl className="space-y-3 text-sm">
-                <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                  <dt className="text-slate-500">Tên đăng nhập</dt>
-                  <dd className="font-semibold text-slate-800">{profile.username}</dd>
-                </div>
-                <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                  <dt className="text-slate-500">Email</dt>
-                  <dd className="font-medium text-slate-800">{profile.email || 'Chưa cập nhật'}</dd>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <dt className="text-slate-500">Số điện thoại</dt>
-                  <dd className="font-medium text-slate-800">{profile.phone || 'Chưa cập nhật'}</dd>
-                </div>
-              </dl>
-
-              {!isEditingContact ? (
-                <div className="mt-4 pt-3 border-t border-slate-100">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setContactPhone(profile.phone || '');
-                      setContactEmail(profile.email || '');
-                      setContactError('');
-                      setIsEditingContact(true);
-                    }}
-                  >
-                    Cập nhật liên hệ
-                  </Button>
-                </div>
-              ) : (
-                <form onSubmit={handleSaveContact} className="mt-4 pt-3 border-t border-slate-100 space-y-3">
-                  {contactError && <AlertBanner type="error" message={contactError} />}
-                  <div>
-                    <label htmlFor="res-edit-phone" className="block text-xs font-semibold uppercase text-slate-600 mb-1">
-                      Số điện thoại
-                    </label>
-                    <input
-                      id="res-edit-phone"
-                      type="text"
-                      value={contactPhone}
-                      onChange={(e) => setContactPhone(e.target.value)}
-                      disabled={contactBusy}
-                      placeholder="0901234567"
-                      className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="res-edit-email" className="block text-xs font-semibold uppercase text-slate-600 mb-1">
-                      Email
-                    </label>
-                    <input
-                      id="res-edit-email"
-                      type="email"
-                      value={contactEmail}
-                      onChange={(e) => setContactEmail(e.target.value)}
-                      disabled={contactBusy}
-                      placeholder="cudan@example.com"
-                      className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
-                  <div className="flex gap-2">
-                    <Button type="submit" variant="primary" size="sm" isLoading={contactBusy}>
-                      Lưu liên hệ
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      disabled={contactBusy}
-                      onClick={() => setIsEditingContact(false)}
-                    >
-                      Hủy
-                    </Button>
-                  </div>
-                </form>
-              )}
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Thông tin căn hộ</CardTitle>
-              </CardHeader>
-              {profile.room ? (
+              <CardContent>
                 <dl className="space-y-3 text-sm">
                   <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                    <dt className="text-slate-500">Số phòng</dt>
-                    <dd className="font-bold text-indigo-700">Phòng {profile.room.roomNumber}</dd>
+                    <dt className="text-slate-500">Tên đăng nhập</dt>
+                    <dd className="font-semibold text-slate-800">{profile.username}</dd>
                   </div>
                   <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                    <dt className="text-slate-500">Tầng</dt>
-                    <dd className="font-medium text-slate-800">Tầng {profile.room.floor}</dd>
-                  </div>
-                  <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                    <dt className="text-slate-500">Diện tích</dt>
-                    <dd className="font-medium text-slate-800">{profile.room.area} m²</dd>
+                    <dt className="text-slate-500">Email</dt>
+                    <dd className="font-medium text-slate-800">{profile.email || 'Chưa cập nhật'}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-slate-500">Trạng thái phòng</dt>
-                    <dd className="font-medium text-slate-800">{getResidentRoomStatusLabel(profile.room.status)}</dd>
+                    <dt className="text-slate-500">Số điện thoại</dt>
+                    <dd className="font-medium text-slate-800">{profile.phone || 'Chưa cập nhật'}</dd>
                   </div>
                 </dl>
-              ) : (
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Tài khoản của bạn hiện chưa được gắn căn hộ. Vui lòng liên hệ Ban quản lý để được hỗ trợ cập nhật.
-                </p>
-              )}
+
+                {!isEditingContact ? (
+                  <div className="mt-4 pt-3 border-t border-slate-100">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setContactPhone(profile.phone || '');
+                        setContactEmail(profile.email || '');
+                        setContactError('');
+                        setIsEditingContact(true);
+                      }}
+                    >
+                      Cập nhật liên hệ
+                    </Button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSaveContact} className="mt-4 pt-3 border-t border-slate-100 space-y-3">
+                    {contactError && <AlertBanner type="error" message={contactError} />}
+                    <div>
+                      <label htmlFor="res-edit-phone" className="block text-xs font-semibold uppercase text-slate-600 mb-1">
+                        Số điện thoại
+                      </label>
+                      <input
+                        id="res-edit-phone"
+                        type="text"
+                        value={contactPhone}
+                        onChange={(e) => setContactPhone(e.target.value)}
+                        disabled={contactBusy}
+                        placeholder="0901234567"
+                        className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-sky-500"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="res-edit-email" className="block text-xs font-semibold uppercase text-slate-600 mb-1">
+                        Email
+                      </label>
+                      <input
+                        id="res-edit-email"
+                        type="email"
+                        value={contactEmail}
+                        onChange={(e) => setContactEmail(e.target.value)}
+                        disabled={contactBusy}
+                        placeholder="cudan@example.com"
+                        className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-sky-500"
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      <Button type="submit" variant="primary" size="sm" isLoading={contactBusy}>
+                        Lưu liên hệ
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={contactBusy}
+                        onClick={() => setIsEditingContact(false)}
+                      >
+                        Hủy
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="border-t-4 border-t-blue-600">
+              <CardHeader className="bg-blue-50/45">
+                <CardTitle className="text-blue-950">Thông tin căn hộ</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {profile.room ? (
+                  <dl className="space-y-3 text-sm">
+                    <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
+                      <dt className="text-slate-500">Số phòng</dt>
+                      <dd className="font-bold text-blue-700">Phòng {profile.room.roomNumber}</dd>
+                    </div>
+                    <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
+                      <dt className="text-slate-500">Tầng</dt>
+                      <dd className="font-medium text-slate-800">Tầng {profile.room.floor}</dd>
+                    </div>
+                    <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
+                      <dt className="text-slate-500">Diện tích</dt>
+                      <dd className="font-medium text-slate-800">{profile.room.area} m²</dd>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-slate-500">Trạng thái phòng</dt>
+                      <dd className="font-medium text-slate-800">{getResidentRoomStatusLabel(profile.room.status)}</dd>
+                    </div>
+                  </dl>
+                ) : (
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    Tài khoản của bạn hiện chưa được gắn căn hộ. Vui lòng liên hệ Ban quản lý để được hỗ trợ cập nhật.
+                  </p>
+                )}
+              </CardContent>
             </Card>
           </div>
         )
       )}
 
-      <Card>
-        <CardHeader>
+      <Card className="border-t-4 border-t-rose-500">
+        <CardHeader className="bg-rose-50/45">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <CardTitle>Bảo mật tài khoản</CardTitle>
+              <CardTitle className="text-rose-950">Bảo mật tài khoản</CardTitle>
               <p className="text-xs text-slate-500 mt-1">
                 Đổi mật khẩu định kỳ để bảo vệ tài khoản. Sau khi đổi mật khẩu, hệ thống sẽ thu hồi phiên cũ.
               </p>
@@ -390,7 +370,8 @@ export const ResidentProfilePage: React.FC = () => {
         </CardHeader>
 
         {isChangingPassword && (
-          <form onSubmit={handleChangePassword} className="space-y-4 max-w-lg">
+          <CardContent>
+            <form onSubmit={handleChangePassword} className="space-y-4 max-w-lg">
             {passwordError && (
               <AlertBanner
                 type="error"
@@ -476,7 +457,8 @@ export const ResidentProfilePage: React.FC = () => {
                 Hủy
               </Button>
             </div>
-          </form>
+            </form>
+          </CardContent>
         )}
       </Card>
     </div>

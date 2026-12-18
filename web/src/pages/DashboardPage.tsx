@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { getStoredUser, ApiEnvelope } from '../utils/auth';
-import { StatCard, Button, Badge, AlertBanner } from '../components/common';
+import { StatCard, Button, Badge, AlertBanner, FeatureHeader } from '../components/common';
 import {
   AdminSystemSummary,
   DashboardStats,
@@ -202,18 +202,17 @@ export const DashboardPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* 1. Header Trang & Nút Làm Mới */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
-            {isAdmin ? 'Bảng Điều Khiển Quản Trị Hệ Thống' : 'Bàn Làm Việc Ban Quản Lý'}
-          </h2>
-          <p className="text-xs md:text-sm text-slate-500 font-medium mt-0.5">
-            {isAdmin
-              ? 'Tổng quan chỉ số vận hành toàn tòa nhà (chế độ theo dõi cho Quản trị viên). Quản trị nhân sự tại phân hệ Tài khoản.'
-              : 'Tổng quan chỉ số vận hành, tình trạng tòa nhà và các nhiệm vụ cần giải quyết ngay.'}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+      <FeatureHeader
+        accent="indigo"
+        eyebrow="Ban Quản Lý Tòa Nhà"
+        icon="🏢"
+        title={isAdmin ? 'Bảng Điều Khiển Quản Trị Hệ Thống' : 'Bàn Làm Việc Ban Quản Lý'}
+        description={
+          isAdmin
+            ? 'Tổng quan chỉ số vận hành toàn tòa nhà (chế độ theo dõi cho Quản trị viên). Quản trị nhân sự tại phân hệ Tài khoản.'
+            : 'Tổng quan chỉ số vận hành, tình trạng tòa nhà và các nhiệm vụ cần giải quyết ngay.'
+        }
+        actions={
           <Button
             variant="outline"
             size="md"
@@ -232,21 +231,21 @@ export const DashboardPage: React.FC = () => {
           >
             Làm mới số liệu
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       {errorMsg && <AlertBanner type="error" message={errorMsg} onClose={() => setErrorMsg('')} />}
 
       {/* 2. Thẻ KPI Tổng Quan 4 Khối Trọng Tâm */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard
+        <StatCard
           title="Tỷ lệ lấp đầy căn hộ"
           value={`${occupancyRate}%`}
           subtitle={`${stats.roomsOccupied} / ${stats.roomsTotal} căn đang ở`}
-          colorScheme="indigo"
+          colorScheme="blue"
           onClick={isBql ? () => navigate('/residents') : undefined}
           badge={
-            <Badge variant="primary" dot>
+            <Badge variant="info" dot>
               {stats.roomsVacant} phòng trống
             </Badge>
           }
@@ -266,7 +265,7 @@ export const DashboardPage: React.FC = () => {
           title="Cư dân cần duyệt mới"
           value={stats.residentsPending}
           subtitle={`Đã duyệt: ${stats.residentsApproved} cư dân`}
-          colorScheme={stats.residentsPending > 0 ? 'amber' : 'emerald'}
+          colorScheme={stats.residentsPending > 0 ? 'amber' : 'cyan'}
           onClick={isBql ? () => navigate('/residents') : undefined}
           badge={
             stats.residentsPending > 0 ? (
@@ -274,7 +273,7 @@ export const DashboardPage: React.FC = () => {
                 Cần duyệt
               </Badge>
             ) : (
-              <Badge variant="success">Hoàn tất</Badge>
+              <Badge variant="cyan">Hoàn tất</Badge>
             )
           }
           icon={
@@ -293,11 +292,11 @@ export const DashboardPage: React.FC = () => {
           title="Sự cố chờ điều phối"
           value={stats.ticketsPending}
           subtitle={`Đang xử lý: ${stats.ticketsInProgress} phiếu`}
-          colorScheme={stats.ticketsPending > 0 ? 'rose' : 'emerald'}
+          colorScheme={stats.ticketsPending > 0 ? 'orange' : 'emerald'}
           onClick={isBql ? () => navigate('/tickets/dispatch') : undefined}
           badge={
             stats.ticketsPending > 0 ? (
-              <Badge variant="danger" dot>
+              <Badge variant="orange" dot>
                 Khẩn cấp
               </Badge>
             ) : (
@@ -320,11 +319,11 @@ export const DashboardPage: React.FC = () => {
           title="Hóa đơn chưa thanh toán"
           value={stats.invoicesUnpaid}
           subtitle={`Tổng số hóa đơn: ${stats.invoicesTotal}`}
-          colorScheme={stats.invoicesUnpaid > 0 ? 'amber' : 'slate'}
+          colorScheme={stats.invoicesUnpaid > 0 ? 'rose' : 'emerald'}
           onClick={isBql ? () => navigate('/billing') : undefined}
           badge={
             stats.invoicesUnpaid > 0 ? (
-              <Badge variant="warning">Chưa nộp</Badge>
+              <Badge variant="danger">Chưa nộp</Badge>
             ) : (
               <Badge variant="success">Thu đủ</Badge>
             )

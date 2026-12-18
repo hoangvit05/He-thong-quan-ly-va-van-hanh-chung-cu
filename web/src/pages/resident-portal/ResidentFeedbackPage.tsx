@@ -12,9 +12,11 @@ import {
   Badge,
   Button,
   Card,
+  CardContent,
   CardHeader,
   CardTitle,
   EmptyState,
+  FeatureHeader,
   LoadingSpinner,
   Pagination,
 } from '../../components/common';
@@ -124,92 +126,102 @@ export const ResidentFeedbackPage: React.FC = () => {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Góp ý của tôi</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Gửi ý kiến đóng góp, phản ánh dịch vụ tới Ban Quản Lý và theo dõi phản hồi
-          </p>
-        </div>
-        <Button variant="secondary" isLoading={loading} onClick={() => void fetchMyFeedback(page)}>
-          Tải lại góp ý
-        </Button>
-      </div>
+      <FeatureHeader
+        accent="violet"
+        eyebrow="Hòm thư góp ý"
+        icon="✉️"
+        title="Góp ý của tôi"
+        description="Gửi ý kiến đóng góp, phản ánh dịch vụ tới Ban Quản Lý và theo dõi phản hồi"
+        actions={
+          <Button variant="secondary" isLoading={loading} onClick={() => void fetchMyFeedback(page)}>
+            Tải lại góp ý
+          </Button>
+        }
+      />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Gửi góp ý mới</CardTitle>
+      <Card className="border-t-4 border-t-violet-500">
+        <CardHeader className="bg-violet-50/45">
+          <CardTitle className="text-violet-950">Gửi góp ý mới</CardTitle>
         </CardHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {submitError && (
-            <AlertBanner type="error" message={submitError} onClose={() => setSubmitError('')} />
-          )}
-          {submitSuccess && (
-            <AlertBanner type="success" message={submitSuccess} onClose={() => setSubmitSuccess('')} />
-          )}
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {submitError && (
+              <AlertBanner type="error" message={submitError} onClose={() => setSubmitError('')} />
+            )}
+            {submitSuccess && (
+              <AlertBanner type="success" message={submitSuccess} onClose={() => setSubmitSuccess('')} />
+            )}
 
-          <div>
-            <label htmlFor="res-fb-title" className="block text-sm font-semibold text-slate-700 mb-1">
-              Tiêu đề góp ý (3–200 ký tự) <span className="text-rose-500">*</span>
-            </label>
-            <input
-              id="res-fb-title"
-              type="text"
-              required
-              maxLength={200}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              disabled={submitting}
-              placeholder="Ví dụ: Đề xuất bổ sung đèn chiếu sáng hành lang tầng 5"
-              className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
+            <div>
+              <label htmlFor="res-fb-title" className="block text-sm font-semibold text-slate-700 mb-1">
+                Tiêu đề góp ý (3–200 ký tự) <span className="text-rose-500">*</span>
+              </label>
+              <input
+                id="res-fb-title"
+                type="text"
+                required
+                maxLength={200}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                disabled={submitting}
+                placeholder="Ví dụ: Đề xuất bổ sung đèn chiếu sáng hành lang tầng 5"
+                className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-violet-500"
+              />
+            </div>
 
-          <div>
-            <label htmlFor="res-fb-content" className="block text-sm font-semibold text-slate-700 mb-1">
-              Nội dung góp ý (5–2000 ký tự) <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              id="res-fb-content"
-              rows={4}
-              required
-              maxLength={2000}
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              disabled={submitting}
-              placeholder="Nhập chi tiết ý kiến hoặc đề xuất của bạn..."
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
+            <div>
+              <label htmlFor="res-fb-content" className="block text-sm font-semibold text-slate-700 mb-1">
+                Nội dung góp ý (5–2000 ký tự) <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                id="res-fb-content"
+                rows={4}
+                required
+                maxLength={2000}
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                disabled={submitting}
+                placeholder="Nhập chi tiết ý kiến hoặc đề xuất của bạn..."
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-violet-500"
+              />
+            </div>
 
-          <div className="flex justify-end">
-            <Button type="submit" variant="primary" isLoading={submitting}>
-              Gửi góp ý
-            </Button>
-          </div>
-        </form>
+            <div className="flex justify-end">
+              <Button type="submit" variant="primary" isLoading={submitting}>
+                Gửi góp ý
+              </Button>
+            </div>
+          </form>
+        </CardContent>
       </Card>
 
       {listError && <AlertBanner type="error" message={listError} onClose={() => setListError('')} />}
 
       {loading && items.length === 0 ? (
         <Card>
-          <div className="py-10 flex justify-center">
-            <LoadingSpinner size="lg" text="Đang tải danh sách góp ý..." />
-          </div>
+          <CardContent>
+            <div className="py-10 flex justify-center">
+              <LoadingSpinner size="lg" text="Đang tải danh sách góp ý..." />
+            </div>
+          </CardContent>
         </Card>
       ) : items.length === 0 ? (
         <Card>
-          <EmptyState
-            title="Chưa có góp ý nào"
-            description="Bạn chưa gửi góp ý hoặc phản ánh nào tới Ban quản lý."
-          />
+          <CardContent>
+            <EmptyState
+              title="Chưa có góp ý nào"
+              description="Bạn chưa gửi góp ý hoặc phản ánh nào tới Ban quản lý."
+            />
+          </CardContent>
         </Card>
       ) : (
         <div className="space-y-4">
           {items.map((fb) => (
-            <Card key={fb.id}>
-              <div className="space-y-3">
+            <Card
+              key={fb.id}
+              className={fb.isResolved ? 'border-l-4 border-l-emerald-500' : 'border-l-4 border-l-amber-500'}
+            >
+              <CardContent className="space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h3 className="text-base font-bold text-slate-900">
@@ -226,16 +238,22 @@ export const ResidentFeedbackPage: React.FC = () => {
 
                 <p className="text-sm text-slate-700 whitespace-pre-wrap">{fb.content}</p>
 
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-sm">
-                  <div className="font-semibold text-slate-800 mb-1">
+                <div
+                  className={`p-3 rounded-lg border text-sm ${
+                    fb.reply
+                      ? 'bg-emerald-50/75 border-emerald-200 text-emerald-950'
+                      : 'bg-amber-50/55 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <div className="font-semibold mb-1">
                     Phản hồi của Ban quản lý
                     {fb.repliedAt ? ` (${formatResidentDate(fb.repliedAt)})` : ''}
                   </div>
-                  <p className="text-slate-600 whitespace-pre-wrap">
+                  <p className="whitespace-pre-wrap opacity-90">
                     {fb.reply || 'Chưa có phản hồi.'}
                   </p>
                 </div>
-              </div>
+              </CardContent>
             </Card>
           ))}
         </div>

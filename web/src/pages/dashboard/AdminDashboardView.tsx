@@ -7,10 +7,26 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  FeatureHeader,
   LoadingSpinner,
   StatCard,
 } from '../../components/common';
 import { AdminSystemSummary } from './types';
+
+function getRoleBadgeVariant(role: string) {
+  switch (role) {
+    case 'ADMIN':
+      return 'danger' as const;
+    case 'BQL':
+      return 'primary' as const;
+    case 'TECHNICIAN':
+      return 'success' as const;
+    case 'RESIDENT':
+      return 'sky' as const;
+    default:
+      return 'neutral' as const;
+  }
+}
 
 interface AdminDashboardViewProps {
   title: string;
@@ -38,24 +54,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
-            {title}
-          </h2>
-          <p className="text-xs md:text-sm text-slate-500 font-medium mt-0.5">
-            Mô hình IT Admin tách bạch: giám sát tài khoản toàn hệ thống và phân quyền nhân sự (không can thiệp hóa đơn/vận hành BQL).
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="md"
-          onClick={onRefresh}
-          isLoading={loading}
-        >
-          Làm mới số liệu
-        </Button>
-      </div>
+      <FeatureHeader
+        accent="rose"
+        eyebrow="Quản trị hệ thống"
+        icon="🛡️"
+        title={title}
+        description="Mô hình IT Admin tách bạch: giám sát tài khoản toàn hệ thống và phân quyền nhân sự (không can thiệp hóa đơn/vận hành BQL)."
+        actions={
+          <Button
+            variant="outline"
+            size="md"
+            onClick={onRefresh}
+            isLoading={loading}
+          >
+            Làm mới số liệu
+          </Button>
+        }
+      />
 
       {errorMsg && <AlertBanner type="error" message={errorMsg} onClose={onDismissError} />}
 
@@ -64,27 +79,27 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           title="Tổng tài khoản hệ thống"
           value={adminSummary?.totalUsers ?? '-'}
           subtitle={`Đang hoạt động: ${adminSummary?.activeUsers ?? 0}`}
-          colorScheme="indigo"
+          colorScheme="rose"
           onClick={() => onNavigate('/admin/accounts')}
-          badge={<Badge variant="primary" dot>Hệ thống</Badge>}
+          badge={<Badge variant="danger" dot>Hệ thống</Badge>}
         />
         <StatCard
           title="Nhân sự vận hành"
           value={adminSummary ? staffTotal : '-'}
           subtitle={`BQL: ${adminSummary?.byRole.BQL ?? 0} · Thợ: ${adminSummary?.byRole.TECHNICIAN ?? 0}`}
-          colorScheme="emerald"
+          colorScheme="indigo"
           onClick={() => onNavigate('/admin/accounts')}
-          badge={<Badge variant="success">ADMIN: {adminSummary?.byRole.ADMIN ?? 0}</Badge>}
+          badge={<Badge variant="primary">ADMIN: {adminSummary?.byRole.ADMIN ?? 0}</Badge>}
         />
         <StatCard
           title="Tài khoản bị khóa"
           value={adminSummary?.inactiveUsers ?? '-'}
           subtitle="Đã vô hiệu hóa (isActive=false)"
-          colorScheme={(adminSummary?.inactiveUsers ?? 0) > 0 ? 'rose' : 'slate'}
+          colorScheme={(adminSummary?.inactiveUsers ?? 0) > 0 ? 'amber' : 'emerald'}
           onClick={() => onNavigate('/admin/accounts')}
           badge={
             (adminSummary?.inactiveUsers ?? 0) > 0 ? (
-              <Badge variant="danger" dot>Đang khóa</Badge>
+              <Badge variant="warning" dot>Đang khóa</Badge>
             ) : (
               <Badge variant="success">An toàn</Badge>
             )
@@ -94,36 +109,47 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           title="Tài khoản cư dân"
           value={adminSummary?.byRole.RESIDENT ?? '-'}
           subtitle={`Chờ BQL duyệt: ${adminSummary?.pendingResidents ?? 0}`}
-          colorScheme={(adminSummary?.pendingResidents ?? 0) > 0 ? 'amber' : 'slate'}
-          badge={<Badge variant="info">Do BQL duyệt</Badge>}
+          colorScheme="sky"
+          badge={<Badge variant="sky">Do BQL duyệt</Badge>}
         />
       </div>
 
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm uppercase tracking-wider text-slate-500 font-bold">
+      <Card className="border-t-4 border-t-rose-500">
+        <CardHeader className="pb-3 bg-rose-50/40">
+          <CardTitle className="text-sm uppercase tracking-wider text-rose-800 font-bold">
             Lối tắt điều hướng quản trị hệ thống
           </CardTitle>
         </CardHeader>
-        <CardContent className="pt-0">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-slate-600 m-0">
-              Quản trị viên (IT Admin) quản lý tài khoản nhân sự, khóa/mở khóa, đặt lại mật khẩu và cập nhật bảo mật cá nhân.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="primary" size="md" onClick={() => onNavigate('/admin/accounts')}>
-                👤 Quản lý tài khoản nhân sự
-              </Button>
-              <Button variant="secondary" size="md" onClick={() => onNavigate('/account')}>
-                🔐 Tài khoản & Bảo mật cá nhân
-              </Button>
-            </div>
+        <CardContent className="pt-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigate('/admin/accounts')}
+              className="text-left p-4 rounded-xl border border-rose-200 border-l-4 border-l-rose-600 bg-rose-50/50 hover:bg-rose-50 transition flex items-center justify-between gap-3"
+            >
+              <div>
+                <div className="text-sm font-bold text-rose-950">🛡️ Quản lý tài khoản nhân sự</div>
+                <div className="text-xs text-rose-700 mt-0.5">Tạo BQL / Kỹ thuật, sửa thông tin, khóa & đặt lại mật khẩu</div>
+              </div>
+              <span className="text-rose-600 font-bold text-sm shrink-0">Mở →</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/account')}
+              className="text-left p-4 rounded-xl border border-violet-200 border-l-4 border-l-violet-600 bg-violet-50/50 hover:bg-violet-50 transition flex items-center justify-between gap-3"
+            >
+              <div>
+                <div className="text-sm font-bold text-violet-950">🔐 Tài khoản & Bảo mật cá nhân</div>
+                <div className="text-xs text-violet-700 mt-0.5">Cập nhật liên hệ quản trị và đổi mật khẩu phiên hiện tại</div>
+              </div>
+              <span className="text-violet-600 font-bold text-sm shrink-0">Mở →</span>
+            </button>
           </div>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
+      <Card className="border-t-4 border-t-indigo-500">
+        <CardHeader className="flex flex-row items-center justify-between pb-3 bg-indigo-50/35">
           <div>
             <CardTitle>Tài khoản tạo gần đây</CardTitle>
             <p className="text-xs text-slate-500">5 tài khoản mới nhất trên toàn hệ thống</p>
@@ -140,7 +166,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           ) : (
             <div className="divide-y divide-slate-100">
               {adminSummary.recentUsers.map((u) => (
-                <div key={u.id} className="p-4 flex items-center justify-between gap-3">
+                <div key={u.id} className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition">
                   <div>
                     <div className="text-sm font-bold text-slate-900">
                       {u.fullName} <span className="font-mono text-xs text-slate-500">({u.username})</span>
@@ -150,7 +176,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Badge variant="primary">{u.role}</Badge>
+                    <Badge variant={getRoleBadgeVariant(u.role)}>{u.role}</Badge>
                     <Badge variant={u.isActive ? 'success' : 'danger'}>
                       {u.isActive ? 'Hoạt động' : 'Đã khóa'}
                     </Badge>

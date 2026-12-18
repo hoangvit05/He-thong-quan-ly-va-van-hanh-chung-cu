@@ -631,6 +631,23 @@ export const TechnicianTasksPage: React.FC = () => {
       {/* 1. GREETING & HEADER BANNER */}
       <header className="tech-header-card">
         <div>
+          <span
+            style={{
+              display: 'inline-block',
+              padding: '0.15rem 0.65rem',
+              borderRadius: '9999px',
+              fontSize: '0.7rem',
+              fontWeight: 700,
+              letterSpacing: '0.05em',
+              textTransform: 'uppercase',
+              backgroundColor: '#d1fae5',
+              color: '#065f46',
+              border: '1px solid #a7f3d0',
+              marginBottom: '0.5rem',
+            }}
+          >
+            🛠️ Đội ngũ kỹ thuật
+          </span>
           <h1 className="tech-greeting-title">Không Gian Làm Việc Kỹ Thuật Viên</h1>
           <p className="tech-greeting-sub">
             Tiếp nhận sự cố kỹ thuật, cập nhật tiến độ sửa chữa tại hiện trường và kê khai vật tư thay thế

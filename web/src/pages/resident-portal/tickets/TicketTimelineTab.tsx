@@ -14,6 +14,7 @@ import {
   Badge,
   Button,
   Card,
+  CardContent,
   ConfirmDialog,
   EmptyState,
   LoadingSpinner,
@@ -21,6 +22,21 @@ import {
   Pagination,
   SecureMediaViewer,
 } from '../../../components/common';
+
+function statusLeftBorderClass(status: string): string {
+  switch (status) {
+    case 'PENDING':
+      return 'border-l-4 border-l-amber-500';
+    case 'ASSIGNED':
+      return 'border-l-4 border-l-sky-500';
+    case 'IN_PROGRESS':
+      return 'border-l-4 border-l-blue-600';
+    case 'COMPLETED':
+      return 'border-l-4 border-l-emerald-500';
+    default:
+      return 'border-l-4 border-l-slate-400';
+  }
+}
 
 function statusBadgeVariant(status: string): 'warning' | 'info' | 'primary' | 'success' | 'neutral' {
   switch (status) {
@@ -178,59 +194,65 @@ export const TicketTimelineTab: React.FC = () => {
 
       {loading && tickets.length === 0 ? (
         <Card>
-          <div className="py-10 flex justify-center">
-            <LoadingSpinner size="lg" text="Đang tải danh sách phiếu..." />
-          </div>
+          <CardContent>
+            <div className="py-10 flex justify-center">
+              <LoadingSpinner size="lg" text="Đang tải danh sách phiếu..." />
+            </div>
+          </CardContent>
         </Card>
       ) : tickets.length === 0 ? (
         <Card>
-          <EmptyState
-            title="Chưa có phiếu sự cố"
-            description="Bạn chưa gửi phiếu báo hỏng nào."
-          />
+          <CardContent>
+            <EmptyState
+              title="Chưa có phiếu sự cố"
+              description="Bạn chưa gửi phiếu báo hỏng nào."
+            />
+          </CardContent>
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {tickets.map((ticket) => (
-            <Card key={ticket.id}>
-              <div className="flex flex-col h-full justify-between gap-4">
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-bold text-slate-900">
-                      #{ticket.id} — {ticket.title || formatTicketCategoryLabel(ticket.category)}
-                    </span>
-                    <Badge variant={statusBadgeVariant(ticket.status)} dot>
-                      {getResidentTicketStatusLabel(ticket.status)}
-                    </Badge>
+            <Card key={ticket.id} className={statusLeftBorderClass(ticket.status)}>
+              <CardContent className="h-full">
+                <div className="flex flex-col h-full justify-between gap-4">
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-sm font-bold text-slate-900">
+                        #{ticket.id} — {ticket.title || formatTicketCategoryLabel(ticket.category)}
+                      </span>
+                      <Badge variant={statusBadgeVariant(ticket.status)} dot>
+                        {getResidentTicketStatusLabel(ticket.status)}
+                      </Badge>
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      Vị trí: {ticket.roomId === null ? 'Khu vực chung' : ticket.room?.roomNumber ? `Phòng ${ticket.room.roomNumber}` : 'Căn hộ của bạn'} · Ngày gửi: {formatResidentDate(ticket.createdAt)}
+                    </div>
+                    {ticket.isDuplicate && (
+                      <Badge variant="warning">Trùng lặp trong 24h</Badge>
+                    )}
+                    <p className="text-sm text-slate-700 line-clamp-2">{ticket.description}</p>
                   </div>
-                  <div className="text-xs text-slate-500">
-                    Vị trí: {ticket.roomId === null ? 'Khu vực chung' : ticket.room?.roomNumber ? `Phòng ${ticket.room.roomNumber}` : 'Căn hộ của bạn'} · Ngày gửi: {formatResidentDate(ticket.createdAt)}
-                  </div>
-                  {ticket.isDuplicate && (
-                    <Badge variant="warning">Trùng lặp trong 24h</Badge>
-                  )}
-                  <p className="text-sm text-slate-700 line-clamp-2">{ticket.description}</p>
-                </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setSelectedId(ticket.id)}
-                  >
-                    Xem tiến độ #{ticket.id}
-                  </Button>
-                  {ticket.status === 'PENDING' && (
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
-                      variant="danger"
+                      variant="secondary"
                       size="sm"
-                      onClick={() => setCancelTargetId(ticket.id)}
+                      onClick={() => setSelectedId(ticket.id)}
                     >
-                      Hủy phiếu
+                      Xem tiến độ #{ticket.id}
                     </Button>
-                  )}
+                    {ticket.status === 'PENDING' && (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => setCancelTargetId(ticket.id)}
+                      >
+                        Hủy phiếu
+                      </Button>
+                    )}
+                  </div>
                 </div>
-              </div>
+              </CardContent>
             </Card>
           ))}
         </div>
