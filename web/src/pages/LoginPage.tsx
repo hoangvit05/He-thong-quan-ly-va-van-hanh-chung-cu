@@ -4,6 +4,7 @@ import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { Header } from '../components/Layout/Header';
 import { MENU_ITEMS, getRoleDisplayName } from '../constants/menu';
+import { DEFAULT_ACTOR_THEME, getActorTheme } from '../constants/theme';
 import { useAuth } from '../contexts/AuthContext';
 import {
   setAuthSession,
@@ -238,6 +239,7 @@ export const LoginPage: React.FC = () => {
 
   const activeSlotInfo = actorSlots.find((s) => s.role === selectedSlot);
   const canShowResidentRegister = !isTestMode || selectedSlot === 'RESIDENT';
+  const loginTheme = isTestMode ? getActorTheme(selectedSlot) : DEFAULT_ACTOR_THEME;
 
   const handleResidentRegister = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -301,7 +303,7 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100">
+    <div className={`min-h-screen flex flex-col ${isTestMode ? loginTheme.layoutBgClass : 'bg-slate-100'}`}>
       {isTestMode && (
         <Header
           variant="login"
@@ -319,7 +321,7 @@ export const LoginPage: React.FC = () => {
       )}
 
       <div className="flex-1 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-6 sm:p-8 border border-slate-200">
+        <div className={`max-w-md w-full bg-white rounded-xl shadow-lg p-6 sm:p-8 border border-slate-200 ${loginTheme.loginCardTopBorder}`}>
           <h1 className="text-2xl font-bold text-center text-slate-800 mb-2">
             {isRegisterMode && canShowResidentRegister
               ? 'Đăng ký Tài khoản Cư dân'
@@ -332,10 +334,10 @@ export const LoginPage: React.FC = () => {
           </p>
 
           {isTestMode && (
-            <div className="mb-4 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
+            <div className={`mb-4 p-3 rounded-lg border text-xs space-y-1 ${loginTheme.loginSoftBannerClass}`}>
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-slate-600">Vai trò đăng nhập (Thử nghiệm):</span>
-                <span className="inline-flex items-center px-2 py-0.5 rounded font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                <span className="font-semibold">Vai trò đăng nhập (Thử nghiệm):</span>
+                <span className={`inline-flex items-center px-2 py-0.5 rounded font-bold border ${loginTheme.rolePillClass}`}>
                   {getRoleDisplayName(selectedSlot)}
                 </span>
               </div>
@@ -403,7 +405,7 @@ export const LoginPage: React.FC = () => {
                     type="text"
                     required
                     autoComplete="username"
-                    className="w-full min-h-[44px] border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
+                    className={`w-full min-h-[44px] border rounded-lg px-3 py-2 outline-none focus:ring-2 ${loginTheme.loginInputFocusClass}`}
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="Nhập tên đăng nhập, email hoặc SĐT"
@@ -419,7 +421,7 @@ export const LoginPage: React.FC = () => {
                       type={showPassword ? 'text' : 'password'}
                       required
                       autoComplete="current-password"
-                      className="w-full min-h-[44px] border rounded-lg pl-3 pr-20 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
+                      className={`w-full min-h-[44px] border rounded-lg pl-3 pr-20 py-2 outline-none focus:ring-2 ${loginTheme.loginInputFocusClass}`}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Nhập mật khẩu"
@@ -437,7 +439,7 @@ export const LoginPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full min-h-[44px] bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 rounded-lg transition disabled:bg-indigo-400"
+                  className={`w-full min-h-[44px] text-white font-medium py-2 rounded-lg transition ${loginTheme.loginButtonClass}`}
                 >
                   {loading
                     ? 'Đang xác thực...'

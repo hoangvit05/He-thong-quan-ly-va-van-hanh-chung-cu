@@ -23,6 +23,7 @@ import {
   LoadingSpinner,
   EmptyState,
   AlertBanner,
+  FeatureHeader,
 } from '../components/common';
 import {
   ApiErrorShape,
@@ -874,65 +875,62 @@ export const ResidentsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* 1. Header Trang & Bộ Chuyển Tab */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
-            Quản Lý Căn Hộ & Phê Duyệt Cư Dân
-          </h2>
-          <p className="text-xs md:text-sm text-slate-500 font-medium mt-0.5">
-            Theo dõi danh mục căn hộ, chỉ số sử dụng và duyệt thành viên mới vào tòa nhà.
-          </p>
-        </div>
-
-        {/* Nút thao tác nhanh */}
-        <div className="flex items-center gap-2">
-          {activeTab === 'ROOMS' && (
+      <FeatureHeader
+        accent="blue"
+        eyebrow="Vận hành tòa nhà"
+        icon="🏢"
+        title="Quản Lý Căn Hộ & Phê Duyệt Cư Dân"
+        description="Theo dõi danh mục căn hộ, chỉ số sử dụng và duyệt thành viên mới vào tòa nhà."
+        actions={
+          <>
+            {activeTab === 'ROOMS' && (
+              <Button
+                variant="primary"
+                size="md"
+                onClick={handleOpenCreateRoomModal}
+                icon={
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
+                  </svg>
+                }
+              >
+                Thêm căn hộ mới
+              </Button>
+            )}
+            {activeTab === 'RESIDENTS' && (
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => void handleOpenCreateResidentModal()}
+                icon={
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
+                  </svg>
+                }
+              >
+                Thêm cư dân mới
+              </Button>
+            )}
             <Button
-              variant="primary"
+              variant="outline"
               size="md"
-              onClick={handleOpenCreateRoomModal}
+              onClick={() => {
+                fetchOverviewStats();
+                if (activeTab === 'ROOMS') fetchRooms(roomsPagination.page);
+                else fetchResidents(residentsPagination.page);
+              }}
+              isLoading={roomsLoading || residentsLoading || statsLoading}
               icon={
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                 </svg>
               }
             >
-              Thêm căn hộ mới
+              Làm mới
             </Button>
-          )}
-          {activeTab === 'RESIDENTS' && (
-            <Button
-              variant="primary"
-              size="md"
-              onClick={() => void handleOpenCreateResidentModal()}
-              icon={
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-                </svg>
-              }
-            >
-              Thêm cư dân mới
-            </Button>
-          )}
-          <Button
-            variant="outline"
-            size="md"
-            onClick={() => {
-              fetchOverviewStats();
-              if (activeTab === 'ROOMS') fetchRooms(roomsPagination.page);
-              else fetchResidents(residentsPagination.page);
-            }}
-            isLoading={roomsLoading || residentsLoading || statsLoading}
-            icon={
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-              </svg>
-            }
-          >
-            Làm mới
-          </Button>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {actionNotice && (
         <AlertBanner
@@ -949,14 +947,14 @@ export const ResidentsPage: React.FC = () => {
       />
 
       {/* 3. Thanh Tab Điều Hướng */}
-      <div className="flex border-b border-slate-200">
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
         <button
           type="button"
           onClick={() => setActiveTab('ROOMS')}
-          className={`flex items-center gap-2 py-3 px-5 text-sm font-bold border-b-2 transition-all min-h-[44px] ${
+          className={`flex items-center gap-2 py-2.5 px-5 text-sm font-bold rounded-t-xl border-b-2 transition-all min-h-[44px] ${
             activeTab === 'ROOMS'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
+              ? 'border-blue-600 text-blue-700 bg-blue-50/80'
+              : 'border-transparent text-slate-600 hover:text-blue-700 hover:bg-blue-50/40'
           }`}
         >
           <span>🏢 Danh mục Căn hộ ({roomsPagination.total})</span>
@@ -964,10 +962,10 @@ export const ResidentsPage: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveTab('RESIDENTS')}
-          className={`flex items-center gap-2 py-3 px-5 text-sm font-bold border-b-2 transition-all min-h-[44px] ${
+          className={`flex items-center gap-2 py-2.5 px-5 text-sm font-bold rounded-t-xl border-b-2 transition-all min-h-[44px] ${
             activeTab === 'RESIDENTS'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
+              ? 'border-cyan-600 text-cyan-800 bg-cyan-50/80'
+              : 'border-transparent text-slate-600 hover:text-cyan-800 hover:bg-cyan-50/40'
           }`}
         >
           <span>👥 Cư dân Tòa nhà ({residentsPagination.total})</span>

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { getRoleDisplayName } from '../../constants/menu';
+import { getActorTheme } from '../../constants/theme';
 import { getRootRedirectPath, WEB_PORTAL_ROLES, type AppRole } from '../../utils/auth';
 import { Badge } from '../common/Badge';
 
@@ -190,6 +191,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const effectiveHighlightedRole =
     variant === 'login' && isTestMode ? selectedLoginSlot ?? activeActor : activeRole ?? activeActor;
+  const headerTheme = getActorTheme(effectiveHighlightedRole ?? displayRole);
 
   const actorNavContent = (
     <nav
@@ -272,7 +274,8 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="bg-white border-b border-slate-200 shadow-sm shrink-0 sticky top-0 z-30">
-      <div className="px-3 sm:px-4 md:px-6 min-h-[56px] xl:h-16 flex items-center justify-between gap-3">
+      <div className={`h-1 w-full ${headerTheme.topBarClass}`} aria-hidden="true" />
+      <div className={`px-3 sm:px-4 md:px-6 min-h-[56px] xl:h-16 flex items-center justify-between gap-3 ${headerTheme.headerSurfaceTint}`}>
         {/* Khối trái: Hamburger trên mobile + Tiêu đề cổng hợp nhất */}
         <div className="flex items-center gap-2.5 min-w-0">
           {variant === 'app' && onToggleMobile && (

@@ -333,6 +333,23 @@ export const FeedbackManagementPage: React.FC = () => {
       {/* 1. HEADER */}
       <header className="fb-header-card">
         <div>
+          <span
+            style={{
+              display: 'inline-block',
+              padding: '0.15rem 0.65rem',
+              borderRadius: '9999px',
+              fontSize: '0.7rem',
+              fontWeight: 700,
+              letterSpacing: '0.05em',
+              textTransform: 'uppercase',
+              backgroundColor: '#ede9fe',
+              color: '#5b21b6',
+              border: '1px solid #ddd6fe',
+              marginBottom: '0.5rem',
+            }}
+          >
+            💬 Phản ánh & Đóng góp
+          </span>
           <h1 className="fb-title">Hòm Thư Phản Ánh & Góp Ý Cư Dân</h1>
           <p className="fb-sub">
             Tiếp nhận tâm tư, ý kiến đóng góp của cư dân và gửi phản hồi giải quyết chính thức từ Ban Quản Lý
@@ -351,14 +368,14 @@ export const FeedbackManagementPage: React.FC = () => {
             <span>Tổng số ý kiến</span>
             <span>📬</span>
           </div>
-          <div className="kpi-value">{statsLoading ? '...' : stats.total}</div>
+          <div className="kpi-value" style={{ color: '#5b21b6' }}>{statsLoading ? '...' : stats.total}</div>
           <div className="kpi-subtext">Tất cả phản ánh đã tiếp nhận</div>
         </button>
 
         <button
           type="button"
           onClick={() => setStatusFilter('PENDING')}
-          className={`kpi-card ${statusFilter === 'PENDING' ? 'kpi-card-active' : ''}`}
+          className={`kpi-card kpi-card-pending ${statusFilter === 'PENDING' ? 'kpi-card-active' : ''}`}
         >
           <div className="kpi-label">
             <span>Chưa giải quyết</span>
@@ -373,7 +390,7 @@ export const FeedbackManagementPage: React.FC = () => {
         <button
           type="button"
           onClick={() => setStatusFilter('RESOLVED')}
-          className={`kpi-card ${statusFilter === 'RESOLVED' ? 'kpi-card-active' : ''}`}
+          className={`kpi-card kpi-card-resolved ${statusFilter === 'RESOLVED' ? 'kpi-card-active' : ''}`}
         >
           <div className="kpi-label">
             <span>Đã giải quyết xong</span>

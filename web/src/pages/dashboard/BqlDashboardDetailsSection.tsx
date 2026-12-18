@@ -38,33 +38,63 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
   return (
     <>
       {/* 3. Lối Tắt Thao Tác Nhanh (Quick Actions Bar) */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm uppercase tracking-wider text-slate-500 font-bold">
-            {isBql ? 'Thao tác nhanh cho Ban Quản Lý' : 'Lối tắt điều hướng theo vai trò'}
+      <Card className="border-t-4 border-t-indigo-500">
+        <CardHeader className="pb-3 bg-indigo-50/40">
+          <CardTitle className="text-sm uppercase tracking-wider text-indigo-900 font-bold">
+            {isBql ? 'Thao tác nhanh cho Ban Quản Lý (Phân màu theo phân hệ)' : 'Lối tắt điều hướng theo vai trò'}
           </CardTitle>
         </CardHeader>
-        <CardContent className="pt-0">
+        <CardContent className="pt-4">
           {isBql ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <Button variant="secondary" size="md" onClick={() => onNavigate('/residents')}>
-                🏢 Quản lý Căn hộ
-              </Button>
-              <Button variant="secondary" size="md" onClick={() => onNavigate('/residents')}>
-                👤 Duyệt Cư dân mới
-              </Button>
-              <Button variant="secondary" size="md" onClick={() => onNavigate('/tickets/dispatch')}>
-                🔧 Bảng điều phối sự cố
-              </Button>
-              <Button variant="secondary" size="md" onClick={() => onNavigate('/billing')}>
-                💳 Lập hóa đơn & Biểu phí
-              </Button>
-              <Button variant="secondary" size="md" onClick={() => onNavigate('/announcements')}>
-                📢 Phát thông báo tòa nhà
-              </Button>
-              <Button variant="secondary" size="md" onClick={() => onNavigate('/feedback')}>
-                📬 Hòm thư góp ý ({stats.feedbackPending} chờ xử lý)
-              </Button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => onNavigate('/residents')}
+                className="min-h-[48px] text-left px-3.5 py-2.5 rounded-xl border border-blue-200 border-l-4 border-l-blue-600 bg-blue-50/60 hover:bg-blue-50 text-blue-950 font-semibold text-sm transition flex items-center justify-between gap-2"
+              >
+                <span>🏢 Quản lý Căn hộ</span>
+                <span className="text-xs font-bold text-blue-700">Mở →</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/residents')}
+                className="min-h-[48px] text-left px-3.5 py-2.5 rounded-xl border border-sky-200 border-l-4 border-l-sky-600 bg-sky-50/60 hover:bg-sky-50 text-sky-950 font-semibold text-sm transition flex items-center justify-between gap-2"
+              >
+                <span>👤 Duyệt Cư dân mới</span>
+                <span className="text-xs font-bold text-sky-700">Mở →</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/tickets/dispatch')}
+                className="min-h-[48px] text-left px-3.5 py-2.5 rounded-xl border border-orange-200 border-l-4 border-l-orange-600 bg-orange-50/60 hover:bg-orange-50 text-orange-950 font-semibold text-sm transition flex items-center justify-between gap-2"
+              >
+                <span>🔧 Bảng điều phối sự cố</span>
+                <span className="text-xs font-bold text-orange-700">Mở →</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/billing')}
+                className="min-h-[48px] text-left px-3.5 py-2.5 rounded-xl border border-emerald-200 border-l-4 border-l-emerald-600 bg-emerald-50/60 hover:bg-emerald-50 text-emerald-950 font-semibold text-sm transition flex items-center justify-between gap-2"
+              >
+                <span>💳 Lập hóa đơn & Biểu phí</span>
+                <span className="text-xs font-bold text-emerald-700">Mở →</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/announcements')}
+                className="min-h-[48px] text-left px-3.5 py-2.5 rounded-xl border border-cyan-200 border-l-4 border-l-cyan-600 bg-cyan-50/60 hover:bg-cyan-50 text-cyan-950 font-semibold text-sm transition flex items-center justify-between gap-2"
+              >
+                <span>📢 Phát thông báo tòa nhà</span>
+                <span className="text-xs font-bold text-cyan-700">Mở →</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/feedback')}
+                className="min-h-[48px] text-left px-3.5 py-2.5 rounded-xl border border-violet-200 border-l-4 border-l-violet-600 bg-violet-50/60 hover:bg-violet-50 text-violet-950 font-semibold text-sm transition flex items-center justify-between gap-2"
+              >
+                <span>📬 Hòm thư góp ý ({stats.feedbackPending} chờ xử lý)</span>
+                <span className="text-xs font-bold text-violet-700">Mở →</span>
+              </button>
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -81,11 +111,11 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
 
       {/* 4. Nhiệm Vụ Cần Xử Lý Ngay (Split Grid 2 Cột) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
+        <Card className="border-t-4 border-t-orange-500">
+          <CardHeader className="flex flex-row items-center justify-between pb-3 bg-orange-50/45">
             <div>
-              <CardTitle>Sự cố cần gán Thợ gấp</CardTitle>
-              <p className="text-xs text-slate-500">Các phiếu báo hỏng mới gửi đang ở trạng thái PENDING</p>
+              <CardTitle className="text-orange-950">Sự cố cần gán Thợ gấp</CardTitle>
+              <p className="text-xs text-slate-600">Các phiếu báo hỏng mới gửi đang ở trạng thái PENDING</p>
             </div>
             {isBql && (
               <Button
@@ -140,11 +170,11 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
+        <Card className="border-t-4 border-t-violet-500">
+          <CardHeader className="flex flex-row items-center justify-between pb-3 bg-violet-50/45">
             <div>
-              <CardTitle>Ý kiến cư dân chờ phản hồi</CardTitle>
-              <p className="text-xs text-slate-500">Các góp ý, phản ánh chưa được BQL đánh dấu giải quyết</p>
+              <CardTitle className="text-violet-950">Ý kiến cư dân chờ phản hồi</CardTitle>
+              <p className="text-xs text-slate-600">Các góp ý, phản ánh chưa được BQL đánh dấu giải quyết</p>
             </div>
             {isBql && (
               <Button variant="outline" size="sm" onClick={() => onNavigate('/feedback')} className="shrink-0">
@@ -194,11 +224,11 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
       </div>
 
       {/* 5. Bảng Tin Tòa Nhà Mới Phát Hành */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
+      <Card className="border-t-4 border-t-cyan-500">
+        <CardHeader className="flex flex-row items-center justify-between pb-3 bg-cyan-50/45">
           <div>
-            <CardTitle>Thông báo tòa nhà gần đây</CardTitle>
-            <p className="text-xs text-slate-500">Các thông báo mới phát hành tới cư dân</p>
+            <CardTitle className="text-cyan-950">Thông báo tòa nhà gần đây</CardTitle>
+            <p className="text-xs text-slate-600">Các thông báo mới phát hành tới cư dân</p>
           </div>
           {isBql && (
             <Button variant="outline" size="sm" onClick={() => onNavigate('/announcements')}>

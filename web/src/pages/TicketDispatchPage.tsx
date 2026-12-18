@@ -27,6 +27,7 @@ import {
   LoadingSpinner,
   EmptyState,
   AlertBanner,
+  FeatureHeader,
 } from '../components/common';
 import {
   ApiErrorShape,
@@ -524,16 +525,13 @@ export const TicketDispatchPage: React.FC = () => {
   return (
     <div style={{ width: '100%', maxWidth: '1280px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
       {/* TIÊU ĐỀ TRANG VÀ NÚT TẢI LẠI */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-        <div>
-          <h1 style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-            Bảng Điều Phối Sự Cố Kỹ Thuật
-          </h1>
-          <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', margin: '0.25rem 0 0 0' }}>
-            Tiếp nhận báo hỏng, nhận diện sự cố gửi trùng lặp trong 24h và phân công kỹ thuật viên xử lý
-          </p>
-        </div>
-        <div>
+      <FeatureHeader
+        accent="orange"
+        eyebrow="Điều phối khẩn cấp"
+        icon="🔧"
+        title="Bảng Điều Phối Sự Cố Kỹ Thuật"
+        description="Tiếp nhận báo hỏng, nhận diện sự cố gửi trùng lặp trong 24h và phân công kỹ thuật viên xử lý"
+        actions={
           <Button
             variant="secondary"
             onClick={() => {
@@ -544,8 +542,8 @@ export const TicketDispatchPage: React.FC = () => {
           >
             🔄 Tải lại dữ liệu
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       {/* THÔNG BÁO TOÀN TRANG NẾU CÓ */}
       {actionNotice && (

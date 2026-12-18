@@ -29,8 +29,8 @@ export const ResidentsOverviewStats: React.FC<ResidentsOverviewStatsProps> = ({
         title="Tổng số căn hộ"
         value={stats.totalRooms ?? '-'}
         subtitle={`Phòng trống: ${stats.vacantRooms ?? 0} căn`}
-        colorScheme="indigo"
-        badge={<Badge variant="primary">{occupancyPercent}% đã ở</Badge>}
+        colorScheme="blue"
+        badge={<Badge variant="info">{occupancyPercent}% đã ở</Badge>}
       />
       <StatCard
         title="Căn hộ đang ở"

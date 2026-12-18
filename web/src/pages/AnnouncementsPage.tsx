@@ -392,6 +392,23 @@ export const AnnouncementsPage: React.FC = () => {
       {/* 1. HEADER */}
       <header className="ann-header-card">
         <div>
+          <span
+            style={{
+              display: 'inline-block',
+              padding: '0.15rem 0.65rem',
+              borderRadius: '9999px',
+              fontSize: '0.7rem',
+              fontWeight: 700,
+              letterSpacing: '0.05em',
+              textTransform: 'uppercase',
+              backgroundColor: '#cffafe',
+              color: '#155e75',
+              border: '1px solid #a5f3fc',
+              marginBottom: '0.5rem',
+            }}
+          >
+            📢 Thông báo tòa nhà
+          </span>
           <h1 className="ann-title">Quản Lý & Phát Thông Báo Tòa Nhà</h1>
           <p className="ann-sub">
             Soạn và gửi thông báo chính thức của Ban Quản Lý tới toàn thể cư dân hoặc từng căn hộ
@@ -420,14 +437,14 @@ export const AnnouncementsPage: React.FC = () => {
             <span>Tổng số thông báo</span>
             <span>📢</span>
           </div>
-          <div className="kpi-value">{statsLoading ? '...' : stats.total}</div>
+          <div className="kpi-value" style={{ color: '#0e7490' }}>{statsLoading ? '...' : stats.total}</div>
           <div className="kpi-subtext">Đã phát hành trên hệ thống</div>
         </button>
 
         <button
           type="button"
           onClick={() => setScopeFilter('GENERAL')}
-          className={`kpi-card ${scopeFilter === 'GENERAL' ? 'kpi-card-active' : ''}`}
+          className={`kpi-card kpi-card-general ${scopeFilter === 'GENERAL' ? 'kpi-card-active' : ''}`}
         >
           <div className="kpi-label">
             <span>Thông báo toàn tòa nhà</span>
@@ -442,7 +459,7 @@ export const AnnouncementsPage: React.FC = () => {
         <button
           type="button"
           onClick={() => setScopeFilter('TARGETED')}
-          className={`kpi-card ${scopeFilter === 'TARGETED' ? 'kpi-card-active' : ''}`}
+          className={`kpi-card kpi-card-targeted ${scopeFilter === 'TARGETED' ? 'kpi-card-active' : ''}`}
         >
           <div className="kpi-label">
             <span>Thông báo riêng căn hộ</span>

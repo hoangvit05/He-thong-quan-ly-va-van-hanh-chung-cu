@@ -1,12 +1,24 @@
 import React from 'react';
 
+export type StatCardColorScheme =
+  | 'indigo'
+  | 'emerald'
+  | 'amber'
+  | 'rose'
+  | 'slate'
+  | 'blue'
+  | 'sky'
+  | 'cyan'
+  | 'violet'
+  | 'orange';
+
 export interface StatCardProps {
   title: string;
   value: string | number;
   subtitle?: string;
   badge?: React.ReactNode;
   icon?: React.ReactNode;
-  colorScheme?: 'indigo' | 'emerald' | 'amber' | 'rose' | 'slate';
+  colorScheme?: StatCardColorScheme;
   onClick?: () => void;
 }
 
@@ -19,31 +31,69 @@ export const StatCard: React.FC<StatCardProps> = ({
   colorScheme = 'indigo',
   onClick,
 }) => {
-  const schemeStyles = {
+  const schemeStyles: Record<
+    StatCardColorScheme,
+    { border: string; iconBg: string; valueColor: string; surface: string }
+  > = {
     indigo: {
-      border: 'border-indigo-100 hover:border-indigo-300',
-      iconBg: 'bg-indigo-50 text-indigo-600',
+      border: 'border-indigo-200 border-t-4 border-t-indigo-600 hover:border-indigo-300',
+      iconBg: 'bg-indigo-100 text-indigo-700',
       valueColor: 'text-indigo-950',
+      surface: 'bg-gradient-to-br from-white to-indigo-50/35',
     },
     emerald: {
-      border: 'border-emerald-100 hover:border-emerald-300',
-      iconBg: 'bg-emerald-50 text-emerald-600',
+      border: 'border-emerald-200 border-t-4 border-t-emerald-600 hover:border-emerald-300',
+      iconBg: 'bg-emerald-100 text-emerald-700',
       valueColor: 'text-emerald-950',
+      surface: 'bg-gradient-to-br from-white to-emerald-50/35',
     },
     amber: {
-      border: 'border-amber-100 hover:border-amber-300',
-      iconBg: 'bg-amber-50 text-amber-600',
+      border: 'border-amber-200 border-t-4 border-t-amber-500 hover:border-amber-300',
+      iconBg: 'bg-amber-100 text-amber-700',
       valueColor: 'text-amber-950',
+      surface: 'bg-gradient-to-br from-white to-amber-50/35',
     },
     rose: {
-      border: 'border-rose-100 hover:border-rose-300',
-      iconBg: 'bg-rose-50 text-rose-600',
+      border: 'border-rose-200 border-t-4 border-t-rose-600 hover:border-rose-300',
+      iconBg: 'bg-rose-100 text-rose-700',
       valueColor: 'text-rose-950',
+      surface: 'bg-gradient-to-br from-white to-rose-50/35',
+    },
+    blue: {
+      border: 'border-blue-200 border-t-4 border-t-blue-600 hover:border-blue-300',
+      iconBg: 'bg-blue-100 text-blue-700',
+      valueColor: 'text-blue-950',
+      surface: 'bg-gradient-to-br from-white to-blue-50/35',
+    },
+    sky: {
+      border: 'border-sky-200 border-t-4 border-t-sky-500 hover:border-sky-300',
+      iconBg: 'bg-sky-100 text-sky-700',
+      valueColor: 'text-sky-950',
+      surface: 'bg-gradient-to-br from-white to-sky-50/40',
+    },
+    cyan: {
+      border: 'border-cyan-200 border-t-4 border-t-cyan-600 hover:border-cyan-300',
+      iconBg: 'bg-cyan-100 text-cyan-700',
+      valueColor: 'text-cyan-950',
+      surface: 'bg-gradient-to-br from-white to-cyan-50/40',
+    },
+    violet: {
+      border: 'border-violet-200 border-t-4 border-t-violet-600 hover:border-violet-300',
+      iconBg: 'bg-violet-100 text-violet-700',
+      valueColor: 'text-violet-950',
+      surface: 'bg-gradient-to-br from-white to-violet-50/35',
+    },
+    orange: {
+      border: 'border-orange-200 border-t-4 border-t-orange-600 hover:border-orange-300',
+      iconBg: 'bg-orange-100 text-orange-700',
+      valueColor: 'text-orange-950',
+      surface: 'bg-gradient-to-br from-white to-orange-50/35',
     },
     slate: {
-      border: 'border-slate-200 hover:border-slate-300',
-      iconBg: 'bg-slate-100 text-slate-600',
+      border: 'border-slate-200 border-t-4 border-t-slate-500 hover:border-slate-300',
+      iconBg: 'bg-slate-100 text-slate-700',
       valueColor: 'text-slate-900',
+      surface: 'bg-white',
     },
   };
 
@@ -64,7 +114,7 @@ export const StatCard: React.FC<StatCardProps> = ({
             }
           : undefined
       }
-      className={`bg-white rounded-xl border p-5 shadow-sm transition-all ${style.border} ${
+      className={`${style.surface} rounded-xl border p-5 shadow-sm transition-all ${style.border} ${
         onClick ? 'cursor-pointer hover:shadow-md active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500' : ''
       }`}
     >

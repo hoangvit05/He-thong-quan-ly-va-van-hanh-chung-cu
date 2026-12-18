@@ -3,6 +3,7 @@ import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { useAuth } from '../../contexts/AuthContext';
+import { getActorTheme } from '../../constants/theme';
 
 export const RouteLoadingFallback: React.FC = () => (
   <div className="flex items-center justify-center min-h-[400px] text-slate-500 font-medium">
@@ -39,9 +40,10 @@ export const AppLayout: React.FC = () => {
   }
 
   const outletSessionKey = `${activeUser?.id ?? 'anon'}:${activeRole ?? 'guest'}:${sessionEpoch}`;
+  const actorTheme = getActorTheme(activeRole);
 
   return (
-    <div className="flex min-h-screen bg-slate-50 font-sans text-slate-900 selection:bg-indigo-500 selection:text-white">
+    <div className={`flex min-h-screen ${actorTheme.layoutBgClass} font-sans text-slate-900 selection:bg-indigo-500 selection:text-white`}>
       {/* 1. Sidebar điều hướng đa màn hình theo active role */}
       <Sidebar
         isMobileOpen={isMobileMenuOpen}

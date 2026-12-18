@@ -31,6 +31,7 @@ import {
   LoadingSpinner,
   EmptyState,
   AlertBanner,
+  FeatureHeader,
 } from '../components/common';
 import {
   ApiErrorShape,
@@ -703,31 +704,30 @@ export const BillingManagerPage: React.FC = () => {
   return (
     <div style={{ width: '100%', maxWidth: '1280px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
       {/* HEADER TRANG & NÚT TẠO MỚI */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-        <div>
-          <h1 style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-            Quản Lý Hóa Đơn & Đối Soát Thanh Toán
-          </h1>
-          <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', margin: '0.25rem 0 0 0' }}>
-            Lập biểu phí định kỳ, kiểm tra thanh toán qua VietQR và đối soát sổ sách kế toán chung cư
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              fetchInvoices(pagination.page);
-              fetchSystemStats();
-            }}
-            isLoading={loading}
-          >
-            🔄 Tải lại dữ liệu
-          </Button>
-          <Button variant="primary" onClick={handleOpenCreateModal}>
-            ➕ Lập hóa đơn mới
-          </Button>
-        </div>
-      </div>
+      <FeatureHeader
+        accent="emerald"
+        eyebrow="Tài chính & Kế toán"
+        icon="💳"
+        title="Quản Lý Hóa Đơn & Đối Soát Thanh Toán"
+        description="Lập biểu phí định kỳ, kiểm tra thanh toán qua VietQR và đối soát sổ sách kế toán chung cư"
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                fetchInvoices(pagination.page);
+                fetchSystemStats();
+              }}
+              isLoading={loading}
+            >
+              🔄 Tải lại dữ liệu
+            </Button>
+            <Button variant="primary" onClick={handleOpenCreateModal}>
+              ➕ Lập hóa đơn mới
+            </Button>
+          </>
+        }
+      />
 
       {actionNotice && (
         <AlertBanner

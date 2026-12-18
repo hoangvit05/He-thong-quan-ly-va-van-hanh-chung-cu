@@ -1,6 +1,16 @@
 import React from 'react';
 
-export type BadgeVariant = 'success' | 'warning' | 'danger' | 'info' | 'neutral' | 'primary';
+export type BadgeVariant =
+  | 'success'
+  | 'warning'
+  | 'danger'
+  | 'info'
+  | 'neutral'
+  | 'primary'
+  | 'violet'
+  | 'cyan'
+  | 'orange'
+  | 'sky';
 
 export interface BadgeProps {
   variant?: BadgeVariant;
@@ -40,6 +50,26 @@ export const Badge: React.FC<BadgeProps> = ({
       bg: 'bg-indigo-50 border-indigo-200',
       text: 'text-indigo-800',
       dotColor: 'bg-indigo-500',
+    },
+    violet: {
+      bg: 'bg-violet-50 border-violet-200',
+      text: 'text-violet-800',
+      dotColor: 'bg-violet-500',
+    },
+    cyan: {
+      bg: 'bg-cyan-50 border-cyan-200',
+      text: 'text-cyan-800',
+      dotColor: 'bg-cyan-500',
+    },
+    orange: {
+      bg: 'bg-orange-50 border-orange-200',
+      text: 'text-orange-800',
+      dotColor: 'bg-orange-500',
+    },
+    sky: {
+      bg: 'bg-sky-50 border-sky-200',
+      text: 'text-sky-800',
+      dotColor: 'bg-sky-500',
     },
     neutral: {
       bg: 'bg-slate-100 border-slate-200',

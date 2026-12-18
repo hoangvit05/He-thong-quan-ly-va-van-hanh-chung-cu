@@ -32,7 +32,7 @@ export const TechnicianOverviewStats: React.FC<TechnicianOverviewStatsProps> = (
       <button
         type="button"
         onClick={() => onSelectStatus('ASSIGNED')}
-        className={`kpi-card ${statusFilter === 'ASSIGNED' ? 'kpi-card-active' : ''}`}
+        className={`kpi-card kpi-card-assigned ${statusFilter === 'ASSIGNED' ? 'kpi-card-active' : ''}`}
       >
         <div className="kpi-label">
           <span>Chờ nhận việc</span>
@@ -47,7 +47,7 @@ export const TechnicianOverviewStats: React.FC<TechnicianOverviewStatsProps> = (
       <button
         type="button"
         onClick={() => onSelectStatus('IN_PROGRESS')}
-        className={`kpi-card ${statusFilter === 'IN_PROGRESS' ? 'kpi-card-active' : ''}`}
+        className={`kpi-card kpi-card-progress ${statusFilter === 'IN_PROGRESS' ? 'kpi-card-active' : ''}`}
       >
         <div className="kpi-label">
           <span>Đang sửa chữa</span>
@@ -62,7 +62,7 @@ export const TechnicianOverviewStats: React.FC<TechnicianOverviewStatsProps> = (
       <button
         type="button"
         onClick={() => onSelectStatus('COMPLETED')}
-        className={`kpi-card ${statusFilter === 'COMPLETED' ? 'kpi-card-active' : ''}`}
+        className={`kpi-card kpi-card-completed ${statusFilter === 'COMPLETED' ? 'kpi-card-active' : ''}`}
       >
         <div className="kpi-label">
           <span>Chờ nghiệm thu</span>
@@ -77,7 +77,7 @@ export const TechnicianOverviewStats: React.FC<TechnicianOverviewStatsProps> = (
       <button
         type="button"
         onClick={() => onSelectStatus('CLOSED')}
-        className={`kpi-card ${statusFilter === 'CLOSED' ? 'kpi-card-active' : ''}`}
+        className={`kpi-card kpi-card-closed ${statusFilter === 'CLOSED' ? 'kpi-card-active' : ''}`}
       >
         <div className="kpi-label">
           <span>Đã hoàn tất đóng</span>

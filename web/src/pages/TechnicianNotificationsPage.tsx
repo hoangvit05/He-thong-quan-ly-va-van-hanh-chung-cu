@@ -8,7 +8,9 @@ import {
   Badge,
   Button,
   Card,
+  CardContent,
   EmptyState,
+  FeatureHeader,
   LoadingSpinner,
   Modal,
   Pagination,
@@ -59,40 +61,45 @@ export const TechnicianNotificationsPage: React.FC = () => {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Bảng tin tòa nhà</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Thông báo chung toàn tòa nhà dành cho kỹ thuật viên (lịch cắt điện/nước, bảo trì)
-          </p>
-        </div>
-        <Button variant="secondary" size="sm" isLoading={loading} onClick={() => void fetchNotices(page)}>
-          Tải lại
-        </Button>
-      </div>
+      <FeatureHeader
+        accent="cyan"
+        eyebrow="Bảng tin tòa nhà"
+        icon="📢"
+        title="Bảng tin tòa nhà"
+        description="Thông báo chung toàn tòa nhà dành cho kỹ thuật viên (lịch cắt điện/nước, bảo trì)"
+        actions={
+          <Button variant="secondary" size="sm" isLoading={loading} onClick={() => void fetchNotices(page)}>
+            Tải lại
+          </Button>
+        }
+      />
 
       {error && <AlertBanner type="error" message={error} onClose={() => setError('')} />}
 
       {loading && notices.length === 0 ? (
         <Card>
-          <div className="py-10 flex justify-center">
-            <LoadingSpinner size="lg" text="Đang tải thông báo tòa nhà..." />
-          </div>
+          <CardContent>
+            <div className="py-10 flex justify-center">
+              <LoadingSpinner size="lg" text="Đang tải thông báo tòa nhà..." />
+            </div>
+          </CardContent>
         </Card>
       ) : notices.length === 0 ? (
         <Card>
-          <EmptyState
-            title="Chưa có thông báo chung nào"
-            description="Hiện chưa có thông báo toàn tòa nhà nào được Ban Quản Lý phát hành."
-          />
+          <CardContent>
+            <EmptyState
+              title="Chưa có thông báo chung nào"
+              description="Hiện chưa có thông báo toàn tòa nhà nào được Ban Quản Lý phát hành."
+            />
+          </CardContent>
         </Card>
       ) : (
         <div className="space-y-4">
           {notices.map((notice) => (
-            <Card key={notice.id}>
-              <div className="space-y-2">
+            <Card key={notice.id} className="border-l-4 border-l-cyan-500 hover:border-cyan-300">
+              <CardContent className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Badge variant="primary">Toàn tòa nhà</Badge>
+                  <Badge variant="cyan">Toàn tòa nhà</Badge>
                   <span className="text-xs text-slate-500">{formatResidentDate(notice.createdAt)}</span>
                 </div>
                 <h3 className="text-base font-bold text-slate-900">{notice.title}</h3>
@@ -102,7 +109,7 @@ export const TechnicianNotificationsPage: React.FC = () => {
                     Đọc chi tiết
                   </Button>
                 </div>
-              </div>
+              </CardContent>
             </Card>
           ))}
         </div>

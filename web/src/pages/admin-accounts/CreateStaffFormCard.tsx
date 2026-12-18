@@ -30,11 +30,12 @@ export const CreateStaffFormCard: React.FC<CreateStaffFormCardProps> = ({
   return (
     <form
       onSubmit={onSubmit}
-      className="bg-white p-6 rounded-lg border shadow-sm grid grid-cols-1 md:grid-cols-2 gap-4"
+      className="bg-white p-6 rounded-xl border border-slate-200 border-t-4 border-t-indigo-600 shadow-sm grid grid-cols-1 md:grid-cols-2 gap-4"
     >
-      <div className="md:col-span-2">
-        <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wide">
-          Tạo tài khoản nhân viên mới
+      <div className="md:col-span-2 pb-2 border-b border-slate-100">
+        <h2 className="text-sm font-bold text-indigo-900 uppercase tracking-wide flex items-center gap-2">
+          <span className="w-2.5 h-2.5 rounded-full bg-indigo-600 inline-block" aria-hidden="true" />
+          Tạo tài khoản nhân viên mới (BQL / Kỹ thuật)
         </h2>
         {createMsg && (
           <div

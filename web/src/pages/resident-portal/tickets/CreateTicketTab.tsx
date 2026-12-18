@@ -22,7 +22,7 @@ import {
   validateResidentTicketInput,
 } from '../../../utils/residentPortal';
 import { TICKET_CATEGORIES } from '../../../constants/ticketCategories';
-import { AlertBanner, Button, Card, CardHeader, CardTitle } from '../../../components/common';
+import { AlertBanner, Button, Card, CardContent, CardHeader, CardTitle } from '../../../components/common';
 
 interface CreateTicketTabProps {
   onGoToTimeline: () => void;
@@ -283,8 +283,8 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
 
   if (receipt) {
     return (
-      <Card>
-        <div className="space-y-4">
+      <Card className="border-t-4 border-t-emerald-500">
+        <CardContent className="space-y-4">
           <AlertBanner
             type={receipt.isDuplicate ? 'warning' : 'success'}
             message={`Đã tiếp nhận phiếu báo hỏng #${receipt.id}. ${
@@ -315,18 +315,19 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
               Tạo phiếu khác
             </Button>
           </div>
-        </div>
+        </CardContent>
       </Card>
     );
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Gửi phiếu báo hỏng / sự cố mới</CardTitle>
+    <Card className="border-t-4 border-t-orange-500">
+      <CardHeader className="bg-orange-50/45">
+        <CardTitle className="text-orange-950">Gửi phiếu báo hỏng / sự cố mới</CardTitle>
       </CardHeader>
 
-      <form onSubmit={handleSubmitTicket} className="space-y-5">
+      <CardContent>
+        <form onSubmit={handleSubmitTicket} className="space-y-5">
         {submitError && (
           <AlertBanner
             type="error"
@@ -534,7 +535,8 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
             Gửi báo hỏng
           </Button>
         </div>
-      </form>
+        </form>
+      </CardContent>
     </Card>
   );
 };
