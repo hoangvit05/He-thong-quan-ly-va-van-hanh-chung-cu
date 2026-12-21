@@ -238,6 +238,43 @@ runTest('User Test 12: Không chứa mật khẩu dạng plaintext trong bản g
   }
 });
 
+// 12.1. Có đủ 4 tài khoản demo chính cho 4 actor với mật khẩu DEFAULT_DEMO_PASSWORD ('111')
+runTest('User Test 12.1: Đủ 4 tài khoản demo chính (ad111, bql111, tech111, res111)', () => {
+  assert.strictEqual(DEFAULT_DEMO_PASSWORD, '111', 'Mật khẩu demo mặc định phải là 111');
+  const roomStatusMap = new Map<number, RoomStatus>(defaultRooms.map((r) => [r.id, r.status]));
+  const expected: Array<{ username: string; role: Role; email: string; expectRoom: boolean }> = [
+    { username: 'ad111', role: Role.ADMIN, email: 'ad111@chungcu.internal', expectRoom: false },
+    { username: 'bql111', role: Role.BQL, email: 'bql111@chungcu.internal', expectRoom: false },
+    { username: 'tech111', role: Role.TECHNICIAN, email: 'tech111@chungcu.internal', expectRoom: false },
+    { username: 'res111', role: Role.RESIDENT, email: 'res111@example.invalid', expectRoom: true },
+  ];
+
+  for (const spec of expected) {
+    const user = defaultUsers.find((u) => u.username === spec.username);
+    assert.ok(user, `Thiếu tài khoản demo chính: ${spec.username}`);
+    assert.strictEqual(user!.role, spec.role, `Sai role cho ${spec.username}`);
+    assert.strictEqual(user!.email, spec.email, `Sai email synthetic cho ${spec.username}`);
+    assert.strictEqual(user!.isApproved, true, `${spec.username} phải được phê duyệt sẵn`);
+    assert.strictEqual(user!.isActive, true, `${spec.username} phải đang hoạt động`);
+    assert.strictEqual(user!.phone, null, `${spec.username} phải có phone = null`);
+    assert.strictEqual(
+      verifyPasswordSync(DEFAULT_DEMO_PASSWORD, user!.password),
+      true,
+      `Mật khẩu của ${spec.username} không khớp DEFAULT_DEMO_PASSWORD`
+    );
+    if (spec.expectRoom) {
+      assert.ok(user!.roomId !== null, `${spec.username} phải được gán roomId`);
+      assert.strictEqual(
+        roomStatusMap.get(user!.roomId!),
+        RoomStatus.OCCUPIED,
+        `${spec.username} phải thuộc phòng OCCUPIED`
+      );
+    } else {
+      assert.strictEqual(user!.roomId, null, `${spec.username} không được có roomId`);
+    }
+  }
+});
+
 // 13. Cùng seed và cùng input tạo ra cùng dữ liệu nghiệp vụ
 runTest('User Test 13: Cùng seed và cùng input rooms tạo ra kết quả giống nhau', () => {
   const cachedHash = defaultUsers[0].password;

@@ -11,7 +11,7 @@ const SALT_ROUNDS = 10;
  * Mật khẩu giả lập mặc định cho môi trường demo / testing
  * TUYỆT ĐỐI KHÔNG SỬ DỤNG TRÊN MÔI TRƯỜNG PRODUCTION!
  */
-export const DEFAULT_DEMO_PASSWORD = 'Password123!';
+export const DEFAULT_DEMO_PASSWORD = '111';
 
 /**
  * Băm mật khẩu bằng thuật toán Bcrypt ($2a$ hoặc $2b$)
