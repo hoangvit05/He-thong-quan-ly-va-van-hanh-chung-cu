@@ -310,7 +310,7 @@ Thư mục `backend/dataset/` chứa công cụ sinh dữ liệu mẫu tổng h�
   - `INVOICES`: `400–600`, `PAYMENTS`: `300–500`
   - `FEEDBACKS`: `30–50`, `NOTIFICATIONS`: `20–30`, `MEDIA_ASSETS`: `0`
 - **Quy ước tài khoản kiểm thử do Dataset sinh:**
-  - `admin` (`ADMIN`), `bql_01`–`bql_02` (`BQL`), `technician_01`–`technician_05` (`TECHNICIAN`), và `cudan_<roomNumber>_<unitIndex>` (`RESIDENT`, trong đó ~95% đã duyệt và ~5% chưa duyệt `isApproved = false`).
+  - `ad111` (`ADMIN`), `bql111`, `bql_02` (`BQL`), `tech111`, `technician_02`–`technician_05` (`TECHNICIAN`), và `res111` cùng `cudan_<roomNumber>_<unitIndex>` (`RESIDENT`, trong đó `res111` luôn đã duyệt và toàn bộ cư dân có ~95% đã duyệt / ~5% chưa duyệt `isApproved = false`).
   - Mật khẩu mặc định của tài khoản synthetic được định nghĩa trong `backend/dataset/seed/utils/password.ts` (chỉ dùng cho môi trường dev/test; **không công khai giá trị mật khẩu trong tài liệu và không dùng cho tài khoản thật**).
 - **Cơ chế bảo vệ của Seed Engine (`backend/dataset/seed/index.ts`):**
   - Từ chối ngay nếu `NODE_ENV === 'production'`.

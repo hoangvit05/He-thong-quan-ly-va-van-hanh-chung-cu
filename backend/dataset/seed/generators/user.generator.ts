@@ -82,11 +82,11 @@ export function generateUsers(
   // 1. Sinh tài khoản Quản trị viên (ADMIN: 1)
   users.push({
     id: currentUserId++,
-    username: 'admin',
+    username: 'ad111',
     password: passwordHash,
     fullName: 'Quản Trị Viên Hệ Thống',
     phone: null,
-    email: 'admin@chungcu.internal',
+    email: 'ad111@chungcu.internal',
     role: Role.ADMIN,
     roomId: null,
     isApproved: true,
@@ -101,13 +101,14 @@ export function generateUsers(
   for (let i = 0; i < DATASET_CONFIG.TARGET_COUNTS.USERS.BQL; i++) {
     const idx = i + 1;
     const padIdx = idx < 10 ? `0${idx}` : `${idx}`;
+    const isPrimaryDemo = i === 0;
     users.push({
       id: currentUserId++,
-      username: `bql_${padIdx}`,
+      username: isPrimaryDemo ? 'bql111' : `bql_${padIdx}`,
       password: passwordHash,
       fullName: bqlNames[i] ?? `Cán Bộ BQL ${padIdx}`,
       phone: null,
-      email: `bql_${padIdx}@chungcu.internal`,
+      email: isPrimaryDemo ? 'bql111@chungcu.internal' : `bql_${padIdx}@chungcu.internal`,
       role: Role.BQL,
       roomId: null,
       isApproved: true,
@@ -129,13 +130,14 @@ export function generateUsers(
   for (let i = 0; i < DATASET_CONFIG.TARGET_COUNTS.USERS.TECHNICIAN; i++) {
     const idx = i + 1;
     const padIdx = idx < 10 ? `0${idx}` : `${idx}`;
+    const isPrimaryDemo = i === 0;
     users.push({
       id: currentUserId++,
-      username: `technician_${padIdx}`,
+      username: isPrimaryDemo ? 'tech111' : `technician_${padIdx}`,
       password: passwordHash,
       fullName: techNames[i] ?? `Kỹ Thuật Viên ${padIdx}`,
       phone: null,
-      email: `tech_${padIdx}@chungcu.internal`,
+      email: isPrimaryDemo ? 'tech111@chungcu.internal' : `tech_${padIdx}@chungcu.internal`,
       role: Role.TECHNICIAN,
       roomId: null,
       isApproved: true,
@@ -177,8 +179,11 @@ export function generateUsers(
     const givenName = prng.pickOne(VIETNAMESE_GIVEN_NAMES);
     const fullName = `${surname} ${middleName} ${givenName}`;
 
-    const username = `cudan_${room.roomNumber}_${unitIndex}`;
-    const email = `cudan_${room.roomNumber}_${unitIndex}@example.invalid`;
+    const isPrimaryDemo = i === 0;
+    const username = isPrimaryDemo ? 'res111' : `cudan_${room.roomNumber}_${unitIndex}`;
+    const email = isPrimaryDemo
+      ? 'res111@example.invalid'
+      : `cudan_${room.roomNumber}_${unitIndex}@example.invalid`;
 
     // Đảm bảo mỗi phòng OCCUPIED có ít nhất 1 cư dân đã được duyệt (unitIndex === 1)
     const isApproved = unitIndex === 1 ? true : prng.next() < 0.95;
