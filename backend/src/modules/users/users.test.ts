@@ -1009,7 +1009,7 @@ async function runAllTests() {
     const nonResUserAssign = await invokeResidentsRouter({
       method: 'PUT',
       url: '/1/room',
-      user: { id: 1, role: Role.ADMIN },
+      user: { id: 2, role: Role.BQL },
       body: { roomId: 2 },
       params: { id: '1' },
     });
@@ -1058,15 +1058,24 @@ async function runAllTests() {
     });
     assert(sameRoomAssign.statusCode === 200, 'Gán phòng: Gán trùng phòng hiện tại trả về 200 OK Idempotent');
 
-    // 7.B.12 Chuyển phòng cho cư dân đã duyệt -> thành công, đồng bộ trạng thái
-    const transferRes = await invokeResidentsRouter({
+    // 7.B.12 IT Admin bị chặn chuyển phòng (403) và BQL chuyển phòng cho cư dân đã duyệt -> thành công, đồng bộ trạng thái
+    const adminTransferBlocked = await invokeResidentsRouter({
       method: 'PUT',
       url: '/10/room',
       user: { id: 1, role: Role.ADMIN },
       body: { roomId: 2 },
       params: { id: '10' },
     });
-    assert(transferRes.statusCode === 200, 'Gán phòng: Chuyển phòng cư dân đã duyệt thành công (200 OK)');
+    assert(adminTransferBlocked.statusCode === 403, 'IT Admin tách bạch: ADMIN bị chặn PUT /apartments/residents/:id/room (403 Forbidden)');
+
+    const transferRes = await invokeResidentsRouter({
+      method: 'PUT',
+      url: '/10/room',
+      user: { id: 2, role: Role.BQL },
+      body: { roomId: 2 },
+      params: { id: '10' },
+    });
+    assert(transferRes.statusCode === 200, 'Gán phòng: BQL chuyển phòng cư dân đã duyệt thành công (200 OK)');
     assert(transferRes.body?.data?.roomId === 2, 'Gán phòng: Cư dân được chuyển sang roomId = 2');
 
     // -------------------------------------------------------------------------

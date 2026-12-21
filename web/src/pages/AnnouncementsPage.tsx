@@ -323,8 +323,11 @@ export const AnnouncementsPage: React.FC = () => {
 
   useEffect(() => {
     fetchAnnouncements(1);
+  }, [fetchAnnouncements]);
+
+  useEffect(() => {
     fetchOverviewStats();
-  }, [fetchAnnouncements, fetchOverviewStats]);
+  }, [fetchOverviewStats]);
 
   // -------------------------------------------------------------------------
   // HÀNH ĐỘNG: SOẠN & PHÁT THÔNG BÁO MỚI (POST /api/notifications)
@@ -340,6 +343,7 @@ export const AnnouncementsPage: React.FC = () => {
 
   const handleCreateAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (createSubmitting) return;
     setCreateError('');
 
     const targetRoomVal = createScope === 'ROOM' ? createTargetRoom.trim() : null;

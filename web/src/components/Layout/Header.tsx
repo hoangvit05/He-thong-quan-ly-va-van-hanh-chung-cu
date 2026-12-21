@@ -195,7 +195,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const actorNavContent = (
     <nav
-      aria-label="Điều hướng phân hệ theo Actor"
+      aria-label="Điều hướng phân hệ theo vai trò"
       className="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5"
     >
       {WEB_PORTAL_ROLES.map((role) => {

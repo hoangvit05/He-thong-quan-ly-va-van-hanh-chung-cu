@@ -80,11 +80,11 @@ export const TicketDispatchFilterBar: React.FC<TicketDispatchFilterBarProps> = (
             <label style={labelStyle}>Trạng thái</label>
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={inputBoxStyle}>
               <option value="">Tất cả trạng thái</option>
-              <option value="PENDING">Chờ tiếp nhận (PENDING)</option>
-              <option value="ASSIGNED">Đã phân công (ASSIGNED)</option>
-              <option value="IN_PROGRESS">Đang xử lý (IN_PROGRESS)</option>
-              <option value="COMPLETED">Chờ nghiệm thu (COMPLETED)</option>
-              <option value="CLOSED">Đã đóng phiếu (CLOSED)</option>
+              <option value="PENDING">Chờ tiếp nhận</option>
+              <option value="ASSIGNED">Đã phân công</option>
+              <option value="IN_PROGRESS">Đang xử lý</option>
+              <option value="COMPLETED">Chờ nghiệm thu</option>
+              <option value="CLOSED">Đã đóng phiếu</option>
             </select>
           </div>
 

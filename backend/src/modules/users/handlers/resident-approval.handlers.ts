@@ -23,80 +23,12 @@ export async function approveResidentHandler(req: Request, res: Response) {
 
     const userId = paramValidation.userId;
 
-    // 1. Kiểm tra sự tồn tại của người dùng
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      include: {
-        room: {
-          select: {
-            id: true,
-            roomNumber: true,
-            floor: true,
-            area: true,
-            status: true,
-          },
-        },
-      },
-    });
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        data: null,
-        message: 'Không tìm thấy tài khoản người dùng trên hệ thống.',
-      });
-    }
-
-    // 2. Kiểm tra vai trò: Chỉ tài khoản RESIDENT mới thuộc quy trình phê duyệt cư dân
-    if (user.role !== Role.RESIDENT) {
-      return res.status(400).json({
-        success: false,
-        data: null,
-        message: `Chỉ có thể phê duyệt tài khoản cư dân. Tài khoản này có vai trò [${user.role}].`,
-      });
-    }
-
-    // 3. Kiểm tra điều kiện phòng: Cư dân bắt buộc phải được gán vào căn hộ trước khi duyệt
-    if (user.roomId === null || !user.room) {
-      return res.status(400).json({
-        success: false,
-        data: null,
-        message: 'Tài khoản cư dân chưa được gán vào căn hộ nào. Vui lòng gán căn hộ trước khi phê duyệt.',
-      });
-    }
-
-    // 4. Kiểm tra trạng thái phòng: Không thể duyệt vào phòng đang bảo dưỡng (MAINTENANCE)
-    if (user.room.status === RoomStatus.MAINTENANCE) {
-      return res.status(400).json({
-        success: false,
-        data: null,
-        message: 'Không thể phê duyệt cư dân vào căn hộ đang trong trạng thái bảo trì (MAINTENANCE).',
-      });
-    }
-
-    // 5. Xử lý trường hợp tài khoản đã được duyệt trước đó (Idempotent response)
-    if (user.isApproved) {
-      return res.status(200).json({
-        success: true,
-        data: {
-          id: user.id,
-          username: user.username,
-          fullName: user.fullName,
-          phone: user.phone,
-          email: user.email,
-          role: user.role,
-          roomId: user.roomId,
-          isApproved: true,
-          room: user.room,
-        },
-        message: 'Tài khoản cư dân đã được phê duyệt trước đó.',
-      });
-    }
-
     // Thực hiện toàn bộ kiểm tra và cập nhật trong transaction có khóa FOR UPDATE để bảo đảm tính nguyên tử và chống race condition
     const result = await prisma.$transaction(async (tx) => {
-      // 1. Khóa hàng User của cư dân
-      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+      // 1. Khóa hàng User của cư dân (chỉ khóa khi DB thực hỗ trợ $queryRaw)
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+      }
 
       const user = await tx.user.findUnique({
         where: { id: userId },
@@ -121,12 +53,18 @@ export async function approveResidentHandler(req: Request, res: Response) {
         throw new Error(`INVALID_ROLE_${user.role}`);
       }
 
+      if (user.isActive === false) {
+        throw new Error('USER_DEACTIVATED');
+      }
+
       if (user.roomId === null || !user.room) {
         throw new Error('NO_ROOM_ASSIGNED');
       }
 
       // 2. Khóa hàng Room tương ứng
-      await tx.$queryRaw`SELECT id FROM "Room" WHERE id = ${user.roomId} FOR UPDATE`;
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM "Room" WHERE id = ${user.roomId} FOR UPDATE`;
+      }
 
       const currentRoom = await tx.room.findUnique({
         where: { id: user.roomId },
@@ -230,6 +168,14 @@ export async function approveResidentHandler(req: Request, res: Response) {
         success: false,
         data: null,
         message: `Chỉ có thể phê duyệt tài khoản cư dân. Tài khoản này có vai trò [${role}].`,
+      });
+    }
+
+    if (error?.message === 'USER_DEACTIVATED') {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: 'Không thể phê duyệt tài khoản cư dân đã bị vô hiệu hóa.',
       });
     }
 

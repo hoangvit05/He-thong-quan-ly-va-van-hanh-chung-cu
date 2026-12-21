@@ -600,7 +600,7 @@ export async function runRoomsIntegrationTests(
     const transferApprovedRes = await invokeApi({
       method: 'PUT',
       url: `/api/apartments/residents/${residentUser.id}/room`,
-      token: adminToken,
+      token: bqlToken,
       body: { roomId: targetRoom.id },
     });
     assert(transferApprovedRes.statusCode === 200, 'Chuyển phòng cho cư dân đã duyệt thành công (200 OK)');
@@ -757,13 +757,13 @@ export async function runRoomsIntegrationTests(
       invokeApi({
         method: 'PUT',
         url: `/api/apartments/residents/${concurRes1.id}/room`,
-        token: adminToken,
+        token: bqlToken,
         body: { roomId: concurRoomDst1.id },
       }),
       invokeApi({
         method: 'PUT',
         url: `/api/apartments/residents/${concurRes2.id}/room`,
-        token: adminToken,
+        token: bqlToken,
         body: { roomId: concurRoomDst2.id },
       }),
     ]);
@@ -854,13 +854,13 @@ export async function runRoomsIntegrationTests(
       invokeApi({
         method: 'PUT',
         url: `/api/apartments/residents/${concurRes1.id}/room`,
-        token: adminToken,
+        token: bqlToken,
         body: { roomId: concurRoomTarget.id },
       }),
       invokeApi({
         method: 'PUT',
         url: `/api/apartments/residents/${concurRes2.id}/room`,
-        token: adminToken,
+        token: bqlToken,
         body: { roomId: concurRoomTarget.id },
       }),
     ]);
@@ -909,7 +909,7 @@ export async function runRoomsIntegrationTests(
       invokeApi({
         method: 'PUT',
         url: `/api/apartments/residents/${concurResMaint.id}/room`,
-        token: adminToken,
+        token: bqlToken,
         body: { roomId: concurRoomMaint.id },
       }),
     ]);

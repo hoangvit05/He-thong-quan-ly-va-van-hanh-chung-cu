@@ -128,10 +128,14 @@ export function generatePayments(
         invoice.paidAmount = invoice.totalAmount;
         invoice.updatedAt = paidAt;
       } else {
-        // 2 lần thanh toán: Lần 1 trả một phần, lần 2 trả nốt phần còn lại
+        // 2 lần thanh toán: Lần 1 trả một phần, lần 2 trả nốt phần còn lại (an toàn với hóa đơn nhỏ)
+        const minSplitUnit = Prisma.Decimal.min(
+          toDecimal(10000),
+          invoice.totalAmount.div(2).toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN)
+        );
         const frac = prng.nextInt(35, 65) / 100;
         const p1Raw = invoice.totalAmount.times(new Prisma.Decimal(frac.toString())).toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN);
-        const p1Amount = toDecimal(p1Raw.isZero() ? toDecimal(10000) : p1Raw);
+        const p1Amount = toDecimal(p1Raw.isZero() ? minSplitUnit : p1Raw);
         const p2Amount = toDecimal(invoice.totalAmount.minus(p1Amount));
 
         // Lần 1
@@ -182,15 +186,19 @@ export function generatePayments(
         .times(new Prisma.Decimal(partialFrac.toString()))
         .toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN);
 
-      // Đảm bảo nghiêm ngặt: 0 < targetPartial < totalAmount
+      // Đảm bảo nghiêm ngặt: 0 < targetPartial < totalAmount (an toàn với hóa đơn nhỏ <= 50,000 VND)
+      const minPartialFloor = Prisma.Decimal.min(
+        toDecimal(50000),
+        invoice.totalAmount.div(2).toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN)
+      );
       if (targetPartial.lessThanOrEqualTo(0)) {
-        targetPartial = toDecimal(50000);
+        targetPartial = toDecimal(minPartialFloor.greaterThan(0) ? minPartialFloor : new Prisma.Decimal('0.01'));
       }
       if (targetPartial.greaterThanOrEqualTo(invoice.totalAmount)) {
-        targetPartial = toDecimal(invoice.totalAmount.minus(toDecimal(50000)));
+        targetPartial = toDecimal(invoice.totalAmount.minus(minPartialFloor.greaterThan(0) ? minPartialFloor : new Prisma.Decimal('0.01')));
       }
 
-      if (!allowMulti) {
+      if (!allowMulti || targetPartial.lessThanOrEqualTo(new Prisma.Decimal('0.01'))) {
         // 1 lần thanh toán một phần
         const method = prng.pickWeighted(DATASET_CONFIG.PAYMENT_METHOD_DISTRIBUTION);
         const pid = paymentIdCounter++;
@@ -215,8 +223,12 @@ export function generatePayments(
       } else {
         // 2 lần thanh toán một phần
         const subFrac = prng.nextInt(40, 60) / 100;
+        const minSubUnit = Prisma.Decimal.min(
+          toDecimal(10000),
+          targetPartial.div(2).toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN)
+        );
         const p1Raw = targetPartial.times(new Prisma.Decimal(subFrac.toString())).toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN);
-        const p1Amount = toDecimal(p1Raw.isZero() ? toDecimal(10000) : p1Raw);
+        const p1Amount = toDecimal(p1Raw.isZero() ? minSubUnit : p1Raw);
         const p2Amount = toDecimal(targetPartial.minus(p1Amount));
 
         const method1 = prng.pickWeighted(DATASET_CONFIG.PAYMENT_METHOD_DISTRIBUTION);

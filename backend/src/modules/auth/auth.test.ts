@@ -205,24 +205,40 @@ async function runAllTests() {
   };
 
   const originalFindFirst = prisma.user.findFirst;
+  const originalFindMany = prisma.user.findMany;
   const originalFindUnique = prisma.user.findUnique;
   const originalUpdate = prisma.user.update;
 
-  // Stub prisma.user.findFirst
-  (prisma.user as any).findFirst = async (args: any) => {
+  const mockLookupMatches = (args: any) => {
     const conditions = args?.where?.OR || [];
+    const matches: any[] = [];
+    const pushUnique = (u: any) => {
+      if (!matches.some((m) => m.id === u.id)) matches.push(u);
+    };
     for (const cond of conditions) {
       if (cond.username === 'admin' || cond.email === 'admin@building.vn' || cond.phone === '0901112222') {
-        return mockAdminUser;
+        pushUnique(mockAdminUser);
       }
       if (cond.username === 'resident_101' || cond.email === 'resident101@building.vn' || cond.phone === '0988776655') {
-        return mockApprovedResident;
+        pushUnique(mockApprovedResident);
       }
       if (cond.username === 'resident_unapproved' || cond.email === 'newbie@building.vn') {
-        return mockUnapprovedResident;
+        pushUnique(mockUnapprovedResident);
       }
     }
-    return null;
+    return matches;
+  };
+
+  // Stub prisma.user.findFirst & findMany
+  (prisma.user as any).findFirst = async (args: any) => {
+    return mockLookupMatches(args)[0] || null;
+  };
+  (prisma.user as any).findMany = async (args: any) => {
+    const conditions = args?.where?.OR || [];
+    if (conditions.some((c: any) => c.phone === '0912345678')) {
+      return [mockAdminUser, mockApprovedResident];
+    }
+    return mockLookupMatches(args);
   };
 
   // 3.1 Đăng nhập thành công bằng username
@@ -764,8 +780,28 @@ async function runAllTests() {
     (prisma.user as any).update = origMeUpdate;
   }
 
+  // Đăng nhập bằng số điện thoại trùng nhiều tài khoản -> 409 Conflict
+  const dupPhoneLoginRes = await invokeAuthRouter({
+    method: 'POST',
+    url: '/login',
+    body: { username: '0912345678', password: 'anyPassword123' },
+  });
+  assert(
+    dupPhoneLoginRes.statusCode === 409,
+    'Số điện thoại trùng nhiều tài khoản trả về HTTP 409 yêu cầu dùng tên đăng nhập/email'
+  );
+
+  // Chặn tự đăng ký username thuần số giống số điện thoại
+  const numericUserReg = validateRegisterInput({
+    username: '0901112222',
+    password: 'Password123!',
+    fullName: 'Nguyen Van Test',
+  });
+  assert(!numericUserReg.isValid, 'Chặn đăng ký username chỉ gồm 9-15 chữ số giống số điện thoại');
+
   // Khôi phục Prisma stubs
   (prisma.user as any).findFirst = originalFindFirst;
+  (prisma.user as any).findMany = originalFindMany;
   (prisma.user as any).findUnique = originalFindUnique;
   (prisma.user as any).update = originalUpdate;
 

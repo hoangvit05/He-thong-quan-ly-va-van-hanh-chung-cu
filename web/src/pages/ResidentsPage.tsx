@@ -52,10 +52,22 @@ export const ResidentsPage: React.FC = () => {
 
   // Chống rò rỉ bộ nhớ & cập nhật state khi unmount
   const isMountedRef = useRef<boolean>(true);
+  const assignCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const createResCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const roomCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimerRef = (ref: React.MutableRefObject<ReturnType<typeof setTimeout> | null>) => {
+    if (ref.current) {
+      clearTimeout(ref.current);
+      ref.current = null;
+    }
+  };
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      clearTimerRef(assignCloseTimerRef);
+      clearTimerRef(createResCloseTimerRef);
+      clearTimerRef(roomCloseTimerRef);
     };
   }, []);
 
@@ -334,6 +346,10 @@ export const ResidentsPage: React.FC = () => {
           }
         }
 
+        if (list.length === 0 && targetPage > 1 && meta.total > 0 && targetPage > meta.totalPages) {
+          void fetchRooms(Math.max(1, meta.totalPages));
+          return;
+        }
         setRooms(list);
         setRoomsPagination(meta);
       } catch (err: unknown) {
@@ -450,6 +466,10 @@ export const ResidentsPage: React.FC = () => {
           }
         }
 
+        if (list.length === 0 && targetPage > 1 && meta.total > 0 && targetPage > meta.totalPages) {
+          void fetchResidents(Math.max(1, meta.totalPages));
+          return;
+        }
         setResidents(list);
         setResidentsPagination(meta);
       } catch (err: unknown) {
@@ -498,7 +518,7 @@ export const ResidentsPage: React.FC = () => {
   };
 
   const handleExecuteApprove = async () => {
-    if (!approvingResident) return;
+    if (!approvingResident || approvingLoading) return;
 
     setApprovingLoading(true);
     setActionNotice(null);
@@ -535,12 +555,15 @@ export const ResidentsPage: React.FC = () => {
 
         setIsConfirmApproveOpen(false);
         setApprovingResident(null);
+        fetchResidents(residentsPagination.page);
         fetchRooms(roomsPagination.page);
         fetchOverviewStats();
       }
     } catch (err: unknown) {
       if (isMountedRef.current) {
         const msg = parseErrorMessage(err, 'Lỗi khi phê duyệt tài khoản cư dân.');
+        setIsConfirmApproveOpen(false);
+        setApprovingResident(null);
         setActionNotice({
           type: 'error',
           text: msg,
@@ -588,7 +611,7 @@ export const ResidentsPage: React.FC = () => {
 
   const handleSubmitAssignRoom = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!assigningResident) return;
+    if (!assigningResident || assignSubmitting) return;
 
     if (!selectedAssignRoomId) {
       setAssignError('Vui lòng chọn căn hộ để gán cho cư dân.');
@@ -620,7 +643,9 @@ export const ResidentsPage: React.FC = () => {
         await fetchRooms(roomsPagination.page);
         await fetchOverviewStats();
 
-        setTimeout(() => {
+        clearTimerRef(assignCloseTimerRef);
+        assignCloseTimerRef.current = setTimeout(() => {
+          assignCloseTimerRef.current = null;
           if (isMountedRef.current) {
             setIsAssignModalOpen(false);
             setAssignSuccess('');
@@ -654,21 +679,19 @@ export const ResidentsPage: React.FC = () => {
     setCreateResidentSuccess('');
     setIsCreateResidentModalOpen(true);
 
-    if (assignRoomsList.length === 0) {
-      setAssignLoadingRooms(true);
-      try {
-        const fetchedRoomsRes = await fetchAllPaginatedItems<RoomItem>(API_ENDPOINTS.ROOMS.LIST);
-        if (isMountedRef.current) {
-          setAssignRoomsList(fetchedRoomsRes.items.length > 0 ? fetchedRoomsRes.items : rooms);
-        }
-      } catch {
-        if (isMountedRef.current) {
-          setAssignRoomsList(rooms);
-        }
-      } finally {
-        if (isMountedRef.current) {
-          setAssignLoadingRooms(false);
-        }
+    setAssignLoadingRooms(true);
+    try {
+      const fetchedRoomsRes = await fetchAllPaginatedItems<RoomItem>(API_ENDPOINTS.ROOMS.LIST);
+      if (isMountedRef.current) {
+        setAssignRoomsList(fetchedRoomsRes.items.length > 0 ? fetchedRoomsRes.items : rooms);
+      }
+    } catch {
+      if (isMountedRef.current) {
+        setAssignRoomsList(rooms);
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setAssignLoadingRooms(false);
       }
     }
   };
@@ -715,7 +738,9 @@ export const ResidentsPage: React.FC = () => {
         fetchRooms(roomsPagination.page),
         fetchOverviewStats(),
       ]);
-      setTimeout(() => {
+      clearTimerRef(createResCloseTimerRef);
+      createResCloseTimerRef.current = setTimeout(() => {
+        createResCloseTimerRef.current = null;
         if (isMountedRef.current) {
           setIsCreateResidentModalOpen(false);
           setCreateResidentSuccess('');
@@ -767,6 +792,7 @@ export const ResidentsPage: React.FC = () => {
       }
     } catch (err: unknown) {
       if (isMountedRef.current) {
+        setResidentLifeCycleAction(null);
         setActionNotice({
           type: 'error',
           text: parseErrorMessage(
@@ -813,6 +839,7 @@ export const ResidentsPage: React.FC = () => {
 
   const handleSubmitRoomForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (roomFormSubmitting) return;
     setRoomFormError('');
     setRoomFormSuccess('');
 
@@ -853,18 +880,23 @@ export const ResidentsPage: React.FC = () => {
         setRoomFormSuccess(`Tạo mới căn hộ [${roomFormData.roomNumber}] thành công!`);
       }
 
+      if (!isMountedRef.current) return;
       await fetchRooms(roomsPagination.page);
       await fetchOverviewStats();
 
-      setTimeout(() => {
+      clearTimerRef(roomCloseTimerRef);
+      roomCloseTimerRef.current = setTimeout(() => {
+        roomCloseTimerRef.current = null;
         if (isMountedRef.current) {
           setIsRoomModalOpen(false);
           setRoomFormSuccess('');
         }
       }, 700);
     } catch (err: unknown) {
-      const msg = parseErrorMessage(err, 'Lỗi khi lưu thông tin căn hộ.');
-      setRoomFormError(msg);
+      if (isMountedRef.current) {
+        const msg = parseErrorMessage(err, 'Lỗi khi lưu thông tin căn hộ.');
+        setRoomFormError(msg);
+      }
     } finally {
       if (isMountedRef.current) {
         setRoomFormSubmitting(false);
@@ -945,6 +977,8 @@ export const ResidentsPage: React.FC = () => {
         stats={stats}
         onSelectResidentsTab={() => setActiveTab('RESIDENTS')}
       />
+
+      {statsError && <AlertBanner type="warning" message={statsError} />}
 
       {/* 3. Thanh Tab Điều Hướng */}
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
@@ -1034,7 +1068,10 @@ export const ResidentsPage: React.FC = () => {
         submitting={roomFormSubmitting}
         error={roomFormError}
         success={roomFormSuccess}
-        onClose={() => setIsRoomModalOpen(false)}
+        onClose={() => {
+          clearTimerRef(roomCloseTimerRef);
+          setIsRoomModalOpen(false);
+        }}
         onSubmit={handleSubmitRoomForm}
       />
 
@@ -1049,7 +1086,10 @@ export const ResidentsPage: React.FC = () => {
         error={assignError}
         roomsWarning={assignRoomsWarning}
         success={assignSuccess}
-        onClose={() => setIsAssignModalOpen(false)}
+        onClose={() => {
+          clearTimerRef(assignCloseTimerRef);
+          setIsAssignModalOpen(false);
+        }}
         onSubmit={handleSubmitAssignRoom}
       />
 
@@ -1080,7 +1120,12 @@ export const ResidentsPage: React.FC = () => {
         submitting={createResidentSubmitting}
         error={createResidentError}
         success={createResidentSuccess}
-        onClose={() => !createResidentSubmitting && setIsCreateResidentModalOpen(false)}
+        onClose={() => {
+          if (!createResidentSubmitting) {
+            clearTimerRef(createResCloseTimerRef);
+            setIsCreateResidentModalOpen(false);
+          }
+        }}
         onSubmit={handleSubmitCreateResident}
       />
 
@@ -1096,7 +1141,7 @@ export const ResidentsPage: React.FC = () => {
           }
           message={
             residentLifeCycleAction.type === 'MOVE_OUT'
-              ? `Cư dân [${residentLifeCycleAction.resident.fullName}] sẽ được gỡ khỏi căn hộ hiện tại. Nếu căn hộ không còn cư dân đã duyệt nào khác, trạng thái phòng sẽ chuyển về Trống (VACANT).`
+              ? `Cư dân [${residentLifeCycleAction.resident.fullName}] sẽ được gỡ khỏi căn hộ hiện tại. Nếu căn hộ không còn cư dân đã duyệt nào khác, trạng thái phòng sẽ chuyển về Phòng trống.`
               : `Thu hồi phê duyệt của [${residentLifeCycleAction.resident.fullName}] sẽ đăng xuất ngay các phiên đang hoạt động và chặn đăng nhập cho đến khi được BQL duyệt lại.`
           }
           confirmLabel={

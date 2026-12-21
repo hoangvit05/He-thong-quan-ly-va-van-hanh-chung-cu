@@ -60,10 +60,17 @@ export const TicketRatingTab: React.FC = () => {
         `${API_ENDPOINTS.TICKETS.MY_TICKETS}?page=${targetPage}&limit=10&status=COMPLETED`
       )) as unknown as ApiEnvelope<ResidentTicket[]>;
       if (seq !== listSeqRef.current || !isMountedRef.current) return;
-      setTickets(Array.isArray(res?.data) ? res.data : []);
+      const items = Array.isArray(res?.data) ? res.data : [];
+      const nextTotal = res?.pagination?.total ?? 0;
+      const nextTotalPages = Math.max(1, res?.pagination?.totalPages ?? 1);
+      if (items.length === 0 && targetPage > 1 && nextTotal > 0 && targetPage > nextTotalPages) {
+        void fetchCompleted(nextTotalPages, silent);
+        return;
+      }
+      setTickets(items);
       setPage(res?.pagination?.page ?? targetPage);
-      setTotalPages(Math.max(1, res?.pagination?.totalPages ?? 1));
-      setTotal(res?.pagination?.total ?? 0);
+      setTotalPages(nextTotalPages);
+      setTotal(nextTotal);
     } catch (err: unknown) {
       if (seq !== listSeqRef.current || !isMountedRef.current) return;
       if (!silent) {
@@ -306,7 +313,6 @@ export const TicketRatingTab: React.FC = () => {
                 <SecureMediaViewer
                   mediaUrl={detailTicket.completedMediaUrl}
                   alt={`Nghiệm thu #${detailTicket.id}`}
-                  compact
                 />
               </div>
             )}

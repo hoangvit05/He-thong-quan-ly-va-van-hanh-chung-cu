@@ -96,7 +96,7 @@ export const TechnicianNotificationsPage: React.FC = () => {
       ) : (
         <div className="space-y-4">
           {notices.map((notice) => (
-            <Card key={notice.id} className="border-l-4 border-l-cyan-500 hover:border-cyan-300">
+            <Card key={notice.id} className="border-l-4 border-l-cyan-500 hover:border-y-cyan-300 hover:border-r-cyan-300">
               <CardContent className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <Badge variant="cyan">Toàn tòa nhà</Badge>

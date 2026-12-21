@@ -35,6 +35,7 @@ export async function validateMediaPermission(
       roomId: number | null;
       technicianId: number | null;
       status: TicketStatus;
+      resident?: { roomId: number | null } | null;
     } | null;
 
     try {
@@ -46,6 +47,7 @@ export async function validateMediaPermission(
           roomId: true,
           technicianId: true,
           status: true,
+          resident: { select: { roomId: true } },
         },
       });
     } catch (dbErr: any) {
@@ -65,10 +67,12 @@ export async function validateMediaPermission(
     if (purpose === 'tickets') {
       if (currentUser.role === Role.RESIDENT) {
         const isCreator = ticket.residentId === currentUser.id;
+        const creatorStillInRoom = !ticket.resident || ticket.resident.roomId === ticket.roomId;
         const isSameRoom = !!(
           ticket.roomId &&
           currentUser.roomId &&
-          ticket.roomId === currentUser.roomId
+          ticket.roomId === currentUser.roomId &&
+          creatorStillInRoom
         );
         const roomStillValid =
           ticket.roomId === null

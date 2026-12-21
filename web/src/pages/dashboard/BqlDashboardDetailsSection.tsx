@@ -99,7 +99,7 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-slate-600 m-0">
-                Tài khoản Quản trị viên (ADMIN) có thể xem tổng quan số liệu tại đây và thao tác quản trị nhân sự tại phân hệ Tài khoản.
+                Tài khoản Quản trị viên có thể xem tổng quan số liệu tại đây và thao tác quản trị nhân sự tại phân hệ Tài khoản.
               </p>
               <Button variant="primary" size="md" onClick={() => onNavigate('/admin/accounts')}>
                 👤 Quản lý tài khoản nhân sự
@@ -115,7 +115,7 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
           <CardHeader className="flex flex-row items-center justify-between pb-3 bg-orange-50/45">
             <div>
               <CardTitle className="text-orange-950">Sự cố cần gán Thợ gấp</CardTitle>
-              <p className="text-xs text-slate-600">Các phiếu báo hỏng mới gửi đang ở trạng thái PENDING</p>
+              <p className="text-xs text-slate-600">Các phiếu báo hỏng mới gửi đang chờ tiếp nhận</p>
             </div>
             {isBql && (
               <Button
@@ -142,7 +142,7 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <Badge variant="danger" dot>
-                          Căn {t.room?.roomNumber || 'Khu chung'}
+                          {t.room?.roomNumber ? `Căn ${t.room.roomNumber}` : 'Khu vực chung'}
                         </Badge>
                         <span className="text-xs font-bold text-slate-700 uppercase">
                           {formatTicketCategoryLabel(t.category)}
@@ -237,7 +237,11 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
           )}
         </CardHeader>
         <CardContent className="p-0">
-          {recentNotices.length === 0 ? (
+          {loading ? (
+            <div className="p-6 flex justify-center">
+              <LoadingSpinner size="sm" text="Đang tải thông báo..." />
+            </div>
+          ) : recentNotices.length === 0 ? (
             <div className="p-6 text-center text-slate-500 text-sm font-medium">
               Chưa có thông báo nào được phát hành.
             </div>

@@ -70,7 +70,9 @@
 .announcements-page .kpi-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.08);
-  border-color: #67e8f9;
+  border-right-color: #67e8f9;
+  border-bottom-color: #67e8f9;
+  border-left-color: #67e8f9;
 }
 .announcements-page .kpi-card-active {
   border-color: #0891b2;
@@ -193,7 +195,9 @@
 }
 .announcements-page .ann-card:hover {
   box-shadow: 0 6px 12px -2px rgba(0, 0, 0, 0.08);
-  border-color: #cbd5e1;
+  border-top-color: #cbd5e1;
+  border-right-color: #cbd5e1;
+  border-bottom-color: #cbd5e1;
 }
 .announcements-page .ann-card-header {
   padding: 1rem 1.25rem;

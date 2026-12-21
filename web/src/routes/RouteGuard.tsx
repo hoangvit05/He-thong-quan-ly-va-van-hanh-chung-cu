@@ -23,7 +23,7 @@ export const RequireAuth: React.FC = () => {
   }
 
   if (decision.status === 403) {
-    return <UnauthorizedPage />;
+    return <UnauthorizedPage standalone />;
   }
 
   return <Outlet />;

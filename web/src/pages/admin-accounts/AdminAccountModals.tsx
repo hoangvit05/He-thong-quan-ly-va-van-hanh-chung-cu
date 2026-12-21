@@ -55,13 +55,13 @@ export const AdminAccountModals: React.FC<AdminAccountModalsProps> = ({
             <Button variant="secondary" disabled={editSubmitting} onClick={onCloseEdit}>
               Đóng
             </Button>
-            <Button variant="primary" isLoading={editSubmitting} onClick={onSaveEdit}>
+            <Button variant="primary" type="submit" form="edit-staff-account-form" isLoading={editSubmitting}>
               Lưu thay đổi
             </Button>
           </>
         }
       >
-        <form onSubmit={onSaveEdit} className="space-y-4">
+        <form id="edit-staff-account-form" onSubmit={onSaveEdit} className="space-y-4">
           {editError && <AlertBanner type="error" message={editError} />}
           <div>
             <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
@@ -109,13 +109,13 @@ export const AdminAccountModals: React.FC<AdminAccountModalsProps> = ({
             <Button variant="secondary" disabled={resetSubmitting} onClick={onCloseReset}>
               Hủy
             </Button>
-            <Button variant="primary" isLoading={resetSubmitting} onClick={onSubmitReset}>
+            <Button variant="primary" type="submit" form="reset-staff-password-form" isLoading={resetSubmitting}>
               Xác nhận đặt lại
             </Button>
           </>
         }
       >
-        <form onSubmit={onSubmitReset} className="space-y-4">
+        <form id="reset-staff-password-form" onSubmit={onSubmitReset} className="space-y-4">
           {resetError && <AlertBanner type="error" message={resetError} />}
           <div>
             <label className="block text-xs font-bold uppercase text-slate-600 mb-1">

@@ -53,6 +53,7 @@ export const CreateAnnouncementModal: React.FC<CreateAnnouncementModalProps> = (
             type="button"
             className="modal-close-btn"
             onClick={onClose}
+            disabled={submitting}
             aria-label="Đóng cửa sổ"
           >
             ×

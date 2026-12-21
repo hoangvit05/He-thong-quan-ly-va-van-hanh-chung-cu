@@ -76,13 +76,31 @@ export const BillingManagerPage: React.FC = () => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      clearCreateCloseTimer();
+      clearPayCloseTimer();
     };
   }, []);
 
-  // Request Sequence Counters độc lập
+  // Request Sequence Counters & modal auto-close timer refs độc lập
   const invoicesListSeqRef = useRef<number>(0);
   const invoicesStatsSeqRef = useRef<number>(0);
   const roomsOptionsSeqRef = useRef<number>(0);
+  const qrReqSeqRef = useRef<number>(0);
+  const createCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const payCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearCreateCloseTimer = () => {
+    if (createCloseTimerRef.current) {
+      clearTimeout(createCloseTimerRef.current);
+      createCloseTimerRef.current = null;
+    }
+  };
+  const clearPayCloseTimer = () => {
+    if (payCloseTimerRef.current) {
+      clearTimeout(payCloseTimerRef.current);
+      payCloseTimerRef.current = null;
+    }
+  };
 
   // STATE: Danh sách & phân trang
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
@@ -459,7 +477,9 @@ export const BillingManagerPage: React.FC = () => {
         await fetchInvoices(1);
         fetchSystemStats();
 
-        setTimeout(() => {
+        clearCreateCloseTimer();
+        createCloseTimerRef.current = setTimeout(() => {
+          createCloseTimerRef.current = null;
           if (isMountedRef.current) {
             setIsCreateModalOpen(false);
             setCreateSuccess('');
@@ -489,8 +509,9 @@ export const BillingManagerPage: React.FC = () => {
     }
   };
 
-  // Mở modal VietQR
+  // Mở modal VietQR (có sequence guard chống race condition khi chuyển hóa đơn nhanh)
   const handleOpenVietQrModal = async (invoice: InvoiceItem) => {
+    const reqSeq = ++qrReqSeqRef.current;
     setCurrentQrInvoice(invoice);
     setQrData(null);
     setQrError('');
@@ -503,17 +524,17 @@ export const BillingManagerPage: React.FC = () => {
         API_ENDPOINTS.INVOICES.VIETQR(invoice.id)
       )) as unknown as ApiEnvelope<VietQrData>;
 
-      if (res && res.data && isMountedRef.current) {
+      if (reqSeq !== qrReqSeqRef.current || !isMountedRef.current) return;
+      if (res && res.data) {
         setQrData(res.data);
-      } else if (isMountedRef.current) {
+      } else {
         setQrError('Không nhận được dữ liệu mã VietQR từ máy chủ.');
       }
     } catch (err: unknown) {
-      if (isMountedRef.current) {
-        setQrError(parseErrorMessage(err, 'Không thể tạo mã VietQR thanh toán.'));
-      }
+      if (reqSeq !== qrReqSeqRef.current || !isMountedRef.current) return;
+      setQrError(parseErrorMessage(err, 'Không thể tạo mã VietQR thanh toán.'));
     } finally {
-      if (isMountedRef.current) {
+      if (reqSeq === qrReqSeqRef.current && isMountedRef.current) {
         setQrLoading(false);
       }
     }
@@ -655,7 +676,9 @@ export const BillingManagerPage: React.FC = () => {
         fetchInvoices(pagination.page);
         fetchSystemStats();
 
-        setTimeout(() => {
+        clearPayCloseTimer();
+        payCloseTimerRef.current = setTimeout(() => {
+          payCloseTimerRef.current = null;
           if (isMountedRef.current) {
             setIsPayModalOpen(false);
             setPaySuccess('');
@@ -673,7 +696,7 @@ export const BillingManagerPage: React.FC = () => {
         if (!status || status >= 500 || status === 429 || (status === 409 && Boolean(apiErr.retryAfter))) {
           const retryHint = apiErr.retryAfter
             ? ` Vui lòng thử lại sau ${apiErr.retryAfter} giây.`
-            : ' Có thể máy chủ đã tiếp nhận giao dịch trước khi phản hồi bị ngắt; giữ nguyên thông tin và bấm thử lại sẽ dùng cùng khóa Idempotency-Key để tránh ghi trùng.';
+            : ' Có thể máy chủ đã tiếp nhận giao dịch trước khi phản hồi bị ngắt; giữ nguyên thông tin và bấm thử lại để hệ thống chống ghi trùng tự động.';
           setPayError(`${backendMessage}${retryHint}`);
         } else if (status === 409) {
           if (backendMessage.toLowerCase().includes('idempotency-key')) {
@@ -776,7 +799,10 @@ export const BillingManagerPage: React.FC = () => {
 
       <CreateInvoiceModal
         isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
+        onClose={() => {
+          clearCreateCloseTimer();
+          setIsCreateModalOpen(false);
+        }}
         onSubmit={handleSubmitCreateInvoice}
         formData={createFormData}
         setFormData={setCreateFormData}
@@ -789,7 +815,11 @@ export const BillingManagerPage: React.FC = () => {
 
       <VietQrModal
         isOpen={isQrModalOpen}
-        onClose={() => setIsQrModalOpen(false)}
+        onClose={() => {
+          qrReqSeqRef.current++;
+          setIsQrModalOpen(false);
+          setQrLoading(false);
+        }}
         invoice={currentQrInvoice}
         loading={qrLoading}
         error={qrError}
@@ -800,7 +830,10 @@ export const BillingManagerPage: React.FC = () => {
 
       <PaymentReconciliationModal
         isOpen={isPayModalOpen}
-        onClose={() => setIsPayModalOpen(false)}
+        onClose={() => {
+          clearPayCloseTimer();
+          setIsPayModalOpen(false);
+        }}
         onSubmit={handleSubmitPayment}
         invoice={payInvoice}
         formData={payFormData}

@@ -17,8 +17,12 @@ export const Card: React.FC<CardProps> = ({ children, className = '', ...props }
 };
 
 export const CardHeader: React.FC<CardProps> = ({ children, className = '', ...props }) => {
+  const hasFlexRow = /\bflex-row\b/.test(className);
+  const baseLayout = hasFlexRow ? 'flex' : 'flex flex-col space-y-1.5';
+  const hasPadding = /(?:^|\s)p-\S/.test(className);
+  const basePadding = hasPadding ? '' : 'p-5 md:p-6';
   return (
-    <div className={`p-5 md:p-6 border-b border-slate-100 flex flex-col space-y-1.5 ${className}`} {...props}>
+    <div className={`${basePadding} border-b border-slate-100 ${baseLayout} ${className}`} {...props}>
       {children}
     </div>
   );
@@ -29,8 +33,12 @@ export const CardTitle: React.FC<React.HTMLAttributes<HTMLHeadingElement>> = ({
   className = '',
   ...props
 }) => {
+  const hasTextSize = /\b(?:sm:|md:|lg:|xl:)?text-(?:xs|sm|base|lg|xl|[2-9]xl)\b/.test(className);
+  const hasTextColor = /\btext-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|white|black)(?:-\d{2,3})?\b/.test(className);
+  const baseSize = hasTextSize ? '' : 'text-base md:text-lg';
+  const baseColor = hasTextColor ? '' : 'text-slate-900';
   return (
-    <h3 className={`text-base md:text-lg font-bold text-slate-900 tracking-tight ${className}`} {...props}>
+    <h3 className={`${baseSize} font-bold ${baseColor} tracking-tight ${className}`} {...props}>
       {children}
     </h3>
   );
@@ -49,8 +57,10 @@ export const CardDescription: React.FC<React.HTMLAttributes<HTMLParagraphElement
 };
 
 export const CardContent: React.FC<CardProps> = ({ children, className = '', ...props }) => {
+  const hasPadding = /(?:^|\s)p-\S/.test(className);
+  const basePadding = hasPadding ? '' : 'p-5 md:p-6';
   return (
-    <div className={`p-5 md:p-6 ${className}`} {...props}>
+    <div className={`${basePadding} ${className}`} {...props}>
       {children}
     </div>
   );

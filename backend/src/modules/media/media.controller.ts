@@ -63,7 +63,7 @@ router.post('/signature', mediaSignatureRateLimiter, async (req: Request, res: R
       return res.status(403).json({
         success: false,
         data: null,
-        message: errorMsg.split(': ')[1] || errorMsg,
+        message: errorMsg.replace(/^[A-Z0-9_]+:\s*/, ''),
       });
     }
 
@@ -71,7 +71,7 @@ router.post('/signature', mediaSignatureRateLimiter, async (req: Request, res: R
       return res.status(404).json({
         success: false,
         data: null,
-        message: errorMsg.split(': ')[1] || errorMsg,
+        message: errorMsg.replace(/^[A-Z0-9_]+:\s*/, ''),
       });
     }
 
@@ -82,7 +82,7 @@ router.post('/signature', mediaSignatureRateLimiter, async (req: Request, res: R
       return res.status(400).json({
         success: false,
         data: null,
-        message: errorMsg.split(': ')[1] || errorMsg,
+        message: errorMsg.replace(/^[A-Z0-9_]+:\s*/, ''),
       });
     }
 
@@ -125,7 +125,7 @@ router.post('/confirm', async (req: Request, res: Response) => {
       return res.status(403).json({
         success: false,
         data: null,
-        message: errorMsg.split(': ')[1] || errorMsg,
+        message: errorMsg.replace(/^[A-Z0-9_]+:\s*/, ''),
       });
     }
 
@@ -133,7 +133,7 @@ router.post('/confirm', async (req: Request, res: Response) => {
       return res.status(404).json({
         success: false,
         data: null,
-        message: errorMsg.split(': ')[1] || errorMsg,
+        message: errorMsg.replace(/^[A-Z0-9_]+:\s*/, ''),
       });
     }
 
@@ -150,7 +150,7 @@ router.post('/confirm', async (req: Request, res: Response) => {
       return res.status(400).json({
         success: false,
         data: null,
-        message: errorMsg.split(': ')[1] || errorMsg,
+        message: errorMsg.replace(/^[A-Z0-9_]+:\s*/, ''),
       });
     }
 
@@ -182,7 +182,7 @@ router.post('/confirm', async (req: Request, res: Response) => {
       return res.status(502).json({
         success: false,
         data: null,
-        message: errorMsg.split(': ')[1] || errorMsg,
+        message: errorMsg.replace(/^[A-Z0-9_]+:\s*/, ''),
       });
     }
 
@@ -230,6 +230,7 @@ router.get('/access/:publicId(*)', async (req: Request, res: Response) => {
             residentId: true,
             roomId: true,
             technicianId: true,
+            resident: { select: { roomId: true } },
           },
         },
       },
@@ -269,12 +270,14 @@ router.get('/access/:publicId(*)', async (req: Request, res: Response) => {
 
           if (currentUser.role === Role.RESIDENT) {
             const isOwner = asset.ticket.residentId === currentUser.id;
-            const isRoomResident = !!(
+            const creatorStillInRoom = !asset.ticket.resident || asset.ticket.resident.roomId === asset.ticket.roomId;
+            const isActiveCoResident = !!(
               asset.ticket.roomId &&
               currentUser.roomId &&
-              asset.ticket.roomId === currentUser.roomId
+              asset.ticket.roomId === currentUser.roomId &&
+              creatorStillInRoom
             );
-            if (!isOwner && !isRoomResident) {
+            if (!isOwner && !isActiveCoResident) {
               return res.status(403).json({
                 success: false,
                 data: null,

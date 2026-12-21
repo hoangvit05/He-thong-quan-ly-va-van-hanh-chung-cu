@@ -48,6 +48,7 @@ export const AcceptTaskModal: React.FC<AcceptTaskModalProps> = ({
             type="button"
             className="modal-close-btn"
             onClick={onClose}
+            disabled={submitting}
             aria-label="Đóng cửa sổ"
           >
             ×
@@ -135,6 +136,7 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
             type="button"
             className="modal-close-btn"
             onClick={onClose}
+            disabled={submitting}
             aria-label="Đóng cửa sổ"
           >
             ×
@@ -291,7 +293,7 @@ export const CompleteTaskModal: React.FC<CompleteTaskModalProps> = ({
               htmlFor="complete-media-file-input"
               style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#0f172a', marginBottom: '0.375rem' }}
             >
-              Tải ảnh / video nghiệm thu trực tiếp (Direct Signed Upload, tùy chọn):
+              Tải ảnh / video nghiệm thu trực tiếp (tùy chọn):
             </label>
 
             {isSafeMediaUrl(ticket.completedMediaUrl) && !selectedMediaFile && (
@@ -678,7 +680,7 @@ export const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({ previewMed
             rel="noopener noreferrer"
             className="btn btn-secondary"
           >
-            Mở trong tab mới ↗
+            Mở trong thẻ mới ↗
           </a>
           <button
             type="button"

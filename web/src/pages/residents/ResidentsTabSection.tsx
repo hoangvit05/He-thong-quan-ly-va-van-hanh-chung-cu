@@ -53,7 +53,7 @@ export const ResidentsTabSection: React.FC<ResidentsTabSectionProps> = ({
             type="text"
             value={residentSearchInput}
             onChange={(e) => setResidentSearchInput(e.target.value)}
-            placeholder="Tìm theo họ tên, username, số điện thoại..."
+            placeholder="Tìm theo họ tên, tên đăng nhập, số điện thoại..."
             className="w-full pl-10 pr-4 py-2.5 h-11 text-sm bg-slate-50 border border-slate-300 rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500 transition"
           />
           <svg className="w-5 h-5 absolute left-3 top-3 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">

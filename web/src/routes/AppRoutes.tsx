@@ -55,7 +55,7 @@ export const AppRoutes: React.FC = () => {
     <Routes>
       {/* 1. Tuyến đường công khai của Unified Web Portal */}
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/unauthorized" element={<UnauthorizedPage />} />
+      <Route path="/unauthorized" element={<UnauthorizedPage standalone />} />
 
       {/* 2. Tuyến đường yêu cầu đăng nhập (dùng chung AppLayout + thanh điều hướng 4 Actor) */}
       <Route element={<RequireAuth />}>

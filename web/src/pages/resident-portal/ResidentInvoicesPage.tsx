@@ -452,7 +452,14 @@ export const ResidentInvoicesPage: React.FC = () => {
                   {selectedInvoice.payments.map((payment) => (
                     <li key={payment.id} className="py-2 flex justify-between gap-2">
                       <span className="text-slate-600">
-                        {formatResidentDate(payment.paidAt)} · {payment.paymentMethod}
+                        {formatResidentDate(payment.paidAt)} ·{' '}
+                        {payment.paymentMethod === 'VIETQR'
+                          ? 'VietQR'
+                          : payment.paymentMethod === 'BANK_TRANSFER'
+                          ? 'Chuyển khoản ngân hàng'
+                          : payment.paymentMethod === 'CASH'
+                          ? 'Tiền mặt'
+                          : payment.paymentMethod}
                       </span>
                       <span className="font-semibold text-emerald-700">
                         +{formatResidentMoney(payment.amount)}

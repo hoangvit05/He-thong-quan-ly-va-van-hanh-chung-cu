@@ -51,13 +51,13 @@ export const CreateResidentModal: React.FC<CreateResidentModalProps> = ({
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
             Đóng
           </Button>
-          <Button variant="primary" onClick={onSubmit} isLoading={submitting}>
+          <Button variant="primary" type="submit" form="create-resident-modal-form" isLoading={submitting}>
             Tạo tài khoản cư dân
           </Button>
         </>
       }
     >
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form id="create-resident-modal-form" onSubmit={onSubmit} className="space-y-4">
         {error && <AlertBanner type="error" message={error} />}
         {success && <AlertBanner type="success" message={success} />}
 

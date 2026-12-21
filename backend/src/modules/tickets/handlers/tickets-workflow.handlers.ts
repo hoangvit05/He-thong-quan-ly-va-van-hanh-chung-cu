@@ -70,14 +70,14 @@ export async function assignTicketHandler(req: Request, res: Response) {
     });
   } catch (error: any) {
     if (error.message?.startsWith('NOT_FOUND')) {
-      return res.status(404).json({ success: false, data: null, message: error.message.split(': ')[1] || error.message });
+      return res.status(404).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
     if (
       error.message?.startsWith('CLOSED_TICKET:') ||
       error.message?.startsWith('INVALID_ROLE:') ||
       error.message?.startsWith('INVALID_STATUS:')
     ) {
-      return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] || error.message });
+      return res.status(400).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
     console.error('[Tickets Controller Error - PUT /:id/assign]:', sanitizeForLog(String(error?.message || error)));
     res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi gán việc cho thợ kỹ thuật.' });
@@ -150,13 +150,13 @@ export async function rateTicketHandler(req: Request, res: Response) {
     });
   } catch (error: any) {
     if (error.message?.startsWith('NOT_FOUND:')) {
-      return res.status(404).json({ success: false, data: null, message: error.message.split(': ')[1] });
+      return res.status(404).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
     if (error.message?.startsWith('FORBIDDEN:')) {
-      return res.status(403).json({ success: false, data: null, message: error.message.split(': ')[1] });
+      return res.status(403).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
     if (error.message?.startsWith('ALREADY_CLOSED:') || error.message?.startsWith('INVALID_STATUS:')) {
-      return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] });
+      return res.status(400).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
     console.error('[Tickets Controller Error - POST /:id/rate]:', sanitizeForLog(String(error?.message || error)));
     res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lưu đánh giá nghiệm thu.' });

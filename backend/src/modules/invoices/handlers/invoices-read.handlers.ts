@@ -290,8 +290,8 @@ export async function getInvoiceVietQrHandler(req: Request, res: Response) {
       });
     }
 
-    // Chuyển đổi an toàn sang VND số nguyên cho cổng VietQR
-    const remainingVnd = Math.round(remainingDec.toNumber());
+    // Chuyển đổi an toàn sang VND số nguyên cho cổng VietQR (làm tròn lên để tránh 0 VND hoặc trả thiếu phần lẻ)
+    const remainingVnd = remainingDec.ceil().toNumber();
 
     // Sinh đầy đủ thông tin chuyển khoản ngân hàng & link VietQR động (fail-closed ở Prod nếu thiếu env)
     const qrDetails = generateVietQRDetails({

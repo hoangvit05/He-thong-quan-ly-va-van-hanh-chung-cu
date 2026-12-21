@@ -472,6 +472,19 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
     }
   }
 
+  for (const room of dataset.rooms) {
+    if (room.status === RoomStatus.OCCUPIED) {
+      const approvedCount = dataset.users.filter(
+        (u) => u.role === Role.RESIDENT && u.roomId === room.id && u.isApproved
+      ).length;
+      if (approvedCount === 0) {
+        throw new Error(
+          `[Pre-write Validation Failed] Phòng #${room.id} (${room.roomNumber}) có trạng thái OCCUPIED nhưng không có cư dân đã phê duyệt nào.`
+        );
+      }
+    }
+  }
+
   // Invoice relations
   for (const inv of dataset.invoices) {
     if (!roomMap.has(inv.roomId)) {

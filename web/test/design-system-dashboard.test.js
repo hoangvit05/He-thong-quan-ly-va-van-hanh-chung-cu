@@ -46,6 +46,7 @@ describe('1. DESIGN SYSTEM & SHARED COMPONENTS INTEGRITY', () => {
     assert(buttonSource.includes('min-h-[44px]'), 'Nút cỡ chuẩn (md) phải có chiều cao tối thiểu 44px');
     assert(buttonSource.includes('min-h-[48px]'), 'Nút cỡ lớn (lg) phải có chiều cao tối thiểu 48px');
     assert(buttonSource.includes('disabled={disabled || isLoading}'), 'Phải vô hiệu hóa nút khi đang loading');
+    assert(buttonSource.includes("type = 'button'"), 'Button phải mặc định type="button" tránh vô tình submit form');
   });
 
   it('DS-03: Kiểm tra Modal.tsx hỗ trợ phím Escape và bọc overlay dễ tiếp cận', () => {
@@ -54,6 +55,15 @@ describe('1. DESIGN SYSTEM & SHARED COMPONENTS INTEGRITY', () => {
     assert(modalSource.includes("e.key === 'Escape'"), 'Modal phải lắng nghe phím Escape');
     assert(modalSource.includes('aria-modal="true"'), 'Modal phải có thuộc tính aria-modal');
     assert(modalSource.includes('role="dialog"'), 'Modal phải có role dialog');
+    assert(modalSource.includes('openModalStack'), 'Modal phải quản lý stack để xử lý Escape và scroll lock khi lồng nhau');
+  });
+
+  it('DS-03B: Kiểm tra Card.tsx tránh ghi đè Tailwind class flex-row/p-0/color/size', () => {
+    const cardPath = path.join(commonPath, 'Card.tsx');
+    const cardSource = fs.readFileSync(cardPath, 'utf8');
+    assert(cardSource.includes('hasFlexRow'), 'CardHeader phải bỏ flex-col khi caller truyền flex-row');
+    assert(cardSource.includes('hasPadding'), 'CardHeader/CardContent phải bỏ padding mặc định khi caller ghi đè');
+    assert(cardSource.includes('hasTextColor'), 'CardTitle phải bỏ text-slate-900 khi caller truyền màu chữ riêng');
   });
 
   it('DS-04: Kiểm tra Sidebar.tsx và Header.tsx hỗ trợ chế độ Responsive Mobile Drawer', () => {

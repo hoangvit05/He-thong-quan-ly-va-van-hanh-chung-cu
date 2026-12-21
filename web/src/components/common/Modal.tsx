@@ -1,4 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
+
+const openModalStack: symbol[] = [];
 
 export interface ModalProps {
   isOpen: boolean;
@@ -19,22 +21,34 @@ export const Modal: React.FC<ModalProps> = ({
   footer,
   maxWidth = 'lg',
 }) => {
-  // Lắng nghe phím Escape để đóng modal an toàn
+  const modalTokenRef = useRef<symbol>(Symbol('Modal'));
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Lắng nghe phím Escape (chỉ đóng modal trên cùng) và khóa cuộn nền an toàn khi mở nhiều modal lồng nhau
   useEffect(() => {
+    if (!isOpen) return;
+    const token = modalTokenRef.current;
+    openModalStack.push(token);
+    document.body.style.overflow = 'hidden';
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
+      if (e.key === 'Escape' && openModalStack[openModalStack.length - 1] === token) {
+        onCloseRef.current();
       }
     };
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleKeyDown);
-    }
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.body.style.overflow = '';
       window.removeEventListener('keydown', handleKeyDown);
+      const idx = openModalStack.lastIndexOf(token);
+      if (idx !== -1) {
+        openModalStack.splice(idx, 1);
+      }
+      if (openModalStack.length === 0) {
+        document.body.style.overflow = '';
+      }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

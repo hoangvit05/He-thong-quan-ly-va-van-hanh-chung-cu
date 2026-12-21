@@ -165,11 +165,15 @@ export function validateCreateInvoiceInput(data: any): {
   // 4. Kiểm tra dueDate (nếu có)
   let dueDate: Date | null = null;
   if (data.dueDate !== undefined && data.dueDate !== null && data.dueDate !== '') {
-    const parsedDate = new Date(data.dueDate);
-    if (isNaN(parsedDate.getTime())) {
-      errors.push('Hạn nộp tiền (dueDate) không đúng định dạng ngày tháng hợp lệ.');
+    if (typeof data.dueDate !== 'string') {
+      errors.push('Hạn nộp tiền (dueDate) phải là chuỗi ngày tháng hợp lệ.');
     } else {
-      dueDate = parsedDate;
+      const parsedDate = new Date(data.dueDate);
+      if (isNaN(parsedDate.getTime())) {
+        errors.push('Hạn nộp tiền (dueDate) không đúng định dạng ngày tháng hợp lệ.');
+      } else {
+        dueDate = parsedDate;
+      }
     }
   }
 

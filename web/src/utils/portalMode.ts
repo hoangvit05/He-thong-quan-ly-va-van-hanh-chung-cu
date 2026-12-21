@@ -97,9 +97,9 @@ export function getPortalModeConfig(mode: PortalMode = getPortalMode()): PortalM
       allowMultiSessionVault: true,
       allowActorSwitching: true,
       storageType: 'sessionStorage',
-      label: 'TEST MODE',
-      shortLabel: 'TEST',
-      description: 'Môi trường kiểm thử đa phiên độc lập (JWT & RBAC thật từ Backend)',
+      label: 'CHẾ ĐỘ THỬ NGHIỆM',
+      shortLabel: 'THỬ NGHIỆM',
+      description: 'Môi trường kiểm thử đa phiên độc lập (xác thực và phân quyền thật từ máy chủ)',
     };
   }
 
@@ -110,8 +110,8 @@ export function getPortalModeConfig(mode: PortalMode = getPortalMode()): PortalM
     allowMultiSessionVault: false,
     allowActorSwitching: false,
     storageType: 'localStorage',
-    label: 'REAL MODE',
-    shortLabel: 'REAL',
-    description: 'Môi trường vận hành chuẩn RBAC (1 phiên duy nhất theo vai trò)',
+    label: 'CHẾ ĐỘ VẬN HÀNH',
+    shortLabel: 'VẬN HÀNH',
+    description: 'Môi trường vận hành chuẩn phân quyền (1 phiên duy nhất theo vai trò)',
   };
 }

@@ -37,13 +37,13 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
             Hủy bỏ
           </Button>
-          <Button variant="primary" onClick={onSubmit} isLoading={submitting}>
+          <Button variant="primary" type="submit" form="room-form-modal" isLoading={submitting}>
             {editingRoom ? 'Lưu cập nhật' : 'Tạo mới'}
           </Button>
         </>
       }
     >
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form id="room-form-modal" onSubmit={onSubmit} className="space-y-4">
         {error && <AlertBanner type="error" message={error} />}
         {success && <AlertBanner type="success" message={success} />}
 
@@ -103,9 +103,9 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({
             }
             className="w-full px-3 py-2.5 h-11 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
           >
-            <option value="VACANT">Phòng trống (VACANT)</option>
-            {editingRoom && <option value="OCCUPIED">Đang có người ở (OCCUPIED)</option>}
-            <option value="MAINTENANCE">Đang bảo trì (MAINTENANCE)</option>
+            <option value="VACANT">Phòng trống</option>
+            {editingRoom && <option value="OCCUPIED">Đang có người ở</option>}
+            <option value="MAINTENANCE">Đang bảo trì</option>
           </select>
         </div>
       </form>
