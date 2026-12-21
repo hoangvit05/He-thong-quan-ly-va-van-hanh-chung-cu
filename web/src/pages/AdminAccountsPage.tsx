@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { getStoredUser, validateWebPassword } from '../utils/auth';
-import { AppRole } from '../constants/menu';
+import { AppRole, getRoleDisplayName } from '../constants/menu';
 import {
   StaffAccount,
   PaginationMeta,
@@ -110,7 +110,7 @@ export const AdminAccountsPage: React.FC = () => {
     if (!isAdmin) {
       setCreateMsg({
         type: 'error',
-        text: 'Chỉ Quản trị viên (ADMIN) mới có quyền tạo tài khoản nhân viên BQL và Thợ kỹ thuật.',
+        text: 'Chỉ Quản trị viên mới có quyền tạo tài khoản nhân viên Ban quản lý và Kỹ thuật viên.',
       });
       return;
     }
@@ -153,7 +153,7 @@ export const AdminAccountsPage: React.FC = () => {
       });
 
       if (!isMountedRef.current) return;
-      setCreateMsg({ type: 'success', text: `Tạo tài khoản ${role} thành công!` });
+      setCreateMsg({ type: 'success', text: `Tạo tài khoản ${getRoleDisplayName(role)} thành công!` });
       setUsername('');
       setPassword('');
       setFullName('');
@@ -309,25 +309,25 @@ export const AdminAccountsPage: React.FC = () => {
       case 'ADMIN':
         return (
           <span className="px-2.5 py-1 text-xs rounded-full font-semibold bg-rose-100 text-rose-800 border border-rose-200">
-            Quản trị viên (ADMIN)
+            Quản trị viên
           </span>
         );
       case 'BQL':
         return (
           <span className="px-2.5 py-1 text-xs rounded-full font-semibold bg-indigo-100 text-indigo-800 border border-indigo-200">
-            Ban Quản Lý (BQL)
+            Ban quản lý
           </span>
         );
       case 'TECHNICIAN':
         return (
           <span className="px-2.5 py-1 text-xs rounded-full font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
-            Thợ Kỹ Thuật (TECHNICIAN)
+            Kỹ thuật viên
           </span>
         );
       case 'RESIDENT':
         return (
           <span className="px-2.5 py-1 text-xs rounded-full font-semibold bg-sky-100 text-sky-800 border border-sky-200">
-            Cư Dân (RESIDENT)
+            Cư dân
           </span>
         );
       default:
@@ -382,7 +382,7 @@ export const AdminAccountsPage: React.FC = () => {
         />
       ) : (
         <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm p-4 rounded-lg">
-          Tài khoản hiện tại không có quyền quản trị viên cao nhất (ADMIN). Chỉ ADMIN mới có thể tạo thêm tài khoản BQL hoặc Thợ kỹ thuật.
+          Tài khoản hiện tại không có quyền Quản trị viên. Chỉ Quản trị viên mới có thể tạo thêm tài khoản Ban quản lý hoặc Kỹ thuật viên.
         </div>
       )}
 
@@ -392,7 +392,7 @@ export const AdminAccountsPage: React.FC = () => {
           <thead className="bg-rose-50/70 text-xs uppercase font-bold text-rose-900 border-b border-rose-100">
             <tr>
               <th className="p-3">Họ và tên</th>
-              <th className="p-3">Username</th>
+              <th className="p-3">Tên đăng nhập</th>
               <th className="p-3">Vai trò</th>
               <th className="p-3">Trạng thái</th>
               {isAdmin && <th className="p-3 text-right">Thao tác</th>}

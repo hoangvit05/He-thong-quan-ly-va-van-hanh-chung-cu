@@ -353,7 +353,7 @@ export async function updateAdminUserStatusHandler(req: Request, res: Response) 
       return res.status(400).json({
         success: false,
         data: null,
-        message: error.message.split(': ')[1],
+        message: error.message.replace(/^[A-Z0-9_]+:\s*/, ''),
       });
     }
     console.error(

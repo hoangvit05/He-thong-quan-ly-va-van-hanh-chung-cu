@@ -103,7 +103,9 @@ export async function executeWithIdempotency<T = any>(
   }
 
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + (params.ttlMs ?? DEFAULT_TTL_MS));
+  const IN_PROGRESS_LEASE_MS = 60_000;
+  const leaseExpiresAt = new Date(now.getTime() + IN_PROGRESS_LEASE_MS);
+  const completedExpiresAt = new Date(now.getTime() + (params.ttlMs ?? DEFAULT_TTL_MS));
   const requestHash = computeRequestFingerprint(params.requestPayload);
   const keyWhere = {
     userId_endpoint_idempotencyKey: {
@@ -136,7 +138,7 @@ export async function executeWithIdempotency<T = any>(
         idempotencyKey: params.idempotencyKey,
         requestHash,
         state: 'IN_PROGRESS',
-        expiresAt,
+        expiresAt: leaseExpiresAt,
       },
     });
     lockRecordId = created.id;
@@ -190,14 +192,15 @@ export async function executeWithIdempotency<T = any>(
             state: 'COMPLETED',
             statusCode: resOutcome.statusCode,
             responseBody: JSON.parse(JSON.stringify(resOutcome.body)),
+            expiresAt: completedExpiresAt,
           },
         });
       }
       return resOutcome;
     });
 
-    // Nếu nghiệp vụ trả kết quả không lưu idempotency (ví dụ 4xx nhẹ không commit DB), giải phóng lock record
-    if (outcome.persistIdempotency === false) {
+    // Nếu nghiệp vụ trả kết quả không lưu idempotency hoặc lỗi máy chủ 5xx, giải phóng lock record ngay
+    if (outcome.persistIdempotency === false || outcome.statusCode >= 500) {
       await prisma.idempotencyRecord.deleteMany({ where: { id: lockRecordId } }).catch(() => {});
     }
 

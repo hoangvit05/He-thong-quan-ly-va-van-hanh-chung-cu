@@ -60,6 +60,10 @@ export async function assignResidentRoomHandler(req: Request, res: Response) {
         throw new Error(`INVALID_ROLE_${user.role}`);
       }
 
+      if (targetRoomId !== null && user.isActive === false) {
+        throw new Error('USER_DEACTIVATED');
+      }
+
       // 2. Khóa các phòng liên quan theo thứ tự ID tăng dần để triệt tiêu hoàn toàn nguy cơ deadlock
       const oldRoomId = user.roomId;
       const roomsToLock = Array.from(
@@ -249,6 +253,14 @@ export async function assignResidentRoomHandler(req: Request, res: Response) {
         success: false,
         data: null,
         message: `Chỉ có thể gán căn hộ cho tài khoản có vai trò cư dân. Tài khoản này có vai trò [${role}].`,
+      });
+    }
+
+    if (error?.message === 'USER_DEACTIVATED') {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: 'Không thể gán căn hộ cho tài khoản cư dân đã bị vô hiệu hóa.',
       });
     }
 

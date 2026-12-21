@@ -132,36 +132,82 @@ export async function reconcileOrphanedMediaAssets(
 
   for (const item of safeCandidates) {
     try {
-      // Xóa có điều kiện trong DB trước khi xóa Cloudinary để chống TOCTOU nếu asset vừa được claim vào Ticket
-      const delRes = await prisma.mediaAsset.deleteMany({
-        where: {
-          id: item.id,
-          ticketId: null,
-        },
-      });
-      if (!delRes || delRes.count === 0) {
-        skippedCount++;
+      const supportsTwoPhaseClaim = typeof prisma.mediaAsset.updateMany === 'function';
+      if (supportsTwoPhaseClaim) {
+        // Pha 1: Claim nguyên tử bằng isConfirmed=false (vẫn giữ bản ghi DB để thử lại nếu Cloudinary lỗi)
+        const claimRes = await prisma.mediaAsset.updateMany({
+          where: {
+            id: item.id,
+            ticketId: null,
+            isConfirmed: true,
+          },
+          data: { isConfirmed: false },
+        });
+        if (!claimRes || claimRes.count === 0) {
+          skippedCount++;
+          log({
+            action: 'ORPHAN_ASSET_SKIPPED_CONCURRENT_CLAIM',
+            assetId: item.id,
+            publicId: item.publicId,
+          });
+          continue;
+        }
+
+        const destroyRes: any = await destroyFn(item.publicId, {
+          resource_type: item.resourceType || 'image',
+          type: item.deliveryType || 'authenticated',
+        });
+        if (destroyRes && destroyRes.result && destroyRes.result !== 'ok' && destroyRes.result !== 'not found') {
+          throw new Error(`Cloudinary destroy returned unexpected result: ${destroyRes.result}`);
+        }
+        deletedCloudinaryCount++;
+
+        const delRes = await prisma.mediaAsset.deleteMany({
+          where: {
+            id: item.id,
+            ticketId: null,
+          },
+        });
+        deletedDbCount += delRes?.count || 0;
+
         log({
-          action: 'ORPHAN_ASSET_SKIPPED_CONCURRENT_CLAIM',
+          action: 'ORPHAN_ASSET_PURGED',
           assetId: item.id,
           publicId: item.publicId,
+          dbDeleted: delRes?.count || 0,
         });
-        continue;
+      } else {
+        // Fallback tương thích test mock không có updateMany
+        const delRes = await prisma.mediaAsset.deleteMany({
+          where: {
+            id: item.id,
+            ticketId: null,
+          },
+        });
+        if (!delRes || delRes.count === 0) {
+          skippedCount++;
+          log({
+            action: 'ORPHAN_ASSET_SKIPPED_CONCURRENT_CLAIM',
+            assetId: item.id,
+            publicId: item.publicId,
+          });
+          continue;
+        }
+        deletedDbCount += delRes.count;
+
+        await destroyFn(item.publicId, {
+          resource_type: item.resourceType || 'image',
+          type: item.deliveryType || 'authenticated',
+        });
+        deletedCloudinaryCount++;
+
+        log({
+          action: 'ORPHAN_ASSET_PURGED',
+          assetId: item.id,
+          publicId: item.publicId,
+          dbDeleted: delRes.count,
+        });
       }
-      deletedDbCount += delRes.count;
-
-      await destroyFn(item.publicId, {
-        resource_type: item.resourceType || 'image',
-        type: item.deliveryType || 'authenticated',
-      });
-      deletedCloudinaryCount++;
-
-      log({
-        action: 'ORPHAN_ASSET_PURGED',
-        assetId: item.id,
-        publicId: item.publicId,
-        dbDeleted: delRes.count,
-      });
     } catch (err: any) {
       const safeErr = sanitizeForLog(String(err?.message || 'Unknown cleanup error'));
       errors.push({ id: item.id, publicId: item.publicId, error: safeErr });

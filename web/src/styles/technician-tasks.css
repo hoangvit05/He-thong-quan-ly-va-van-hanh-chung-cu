@@ -94,7 +94,9 @@
 .tech-tasks-page .kpi-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.08);
-  border-color: #6ee7b7;
+  border-right-color: #6ee7b7;
+  border-bottom-color: #6ee7b7;
+  border-left-color: #6ee7b7;
 }
 .tech-tasks-page .kpi-card-active {
   border-color: #059669;
@@ -239,7 +241,9 @@
 }
 .tech-tasks-page .task-card:hover {
   box-shadow: 0 6px 12px -2px rgba(0, 0, 0, 0.08);
-  border-color: #cbd5e1;
+  border-top-color: #cbd5e1;
+  border-right-color: #cbd5e1;
+  border-bottom-color: #cbd5e1;
 }
 .tech-tasks-page .task-card-header {
   padding: 1rem 1.25rem;

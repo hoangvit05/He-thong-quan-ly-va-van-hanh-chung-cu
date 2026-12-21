@@ -208,11 +208,13 @@ export async function createTicketHandler(req: Request, res: Response) {
         }
 
         // Xác minh căn hộ tồn tại và khớp với căn hộ của cư dân nếu báo sự cố căn hộ
+        let roomNumberForTitle: string | null = null;
         if (effectiveRoomId !== null) {
           const room = await tx.room.findUnique({ where: { id: effectiveRoomId } });
           if (!room) {
             throw new Error('NOT_FOUND_ROOM: Căn hộ chỉ định không tồn tại trên hệ thống.');
           }
+          roomNumberForTitle = room.roomNumber || null;
           if (resident.roomId === null) {
             throw new Error(
               'ROOM_MISMATCH: Cư dân được chọn chưa được gán căn hộ nên chỉ có thể báo sự cố khu vực chung (roomId = null).'
@@ -247,9 +249,12 @@ export async function createTicketHandler(req: Request, res: Response) {
 
         const isDuplicate = !!existingSimilarTicket;
 
+        const trimmedTitle = typeof title === 'string' ? title.trim() : '';
         const createdTicket = await tx.ticket.create({
           data: {
-            title: title ? String(title).trim() : `${category.trim()} - ${effectiveRoomId ? `Phòng ${effectiveRoomId}` : 'Khu vực chung'}`,
+            title:
+              trimmedTitle ||
+              `${category.trim()} - ${roomNumberForTitle ? `Phòng ${roomNumberForTitle}` : effectiveRoomId ? `Phòng ${effectiveRoomId}` : 'Khu vực chung'}`,
             category: category.trim(),
             description: description.trim(),
             mediaUrl: mediaUrl || null,
@@ -313,13 +318,13 @@ export async function createTicketHandler(req: Request, res: Response) {
       return res.status(error.statusCode).json({ success: false, data: null, message: error.message });
     }
     if (error.message?.startsWith('INVALID_RESIDENT_ROLE:') || error.message?.startsWith('ROOM_MISMATCH:')) {
-      return res.status(400).json({ success: false, data: null, message: error.message.split(': ')[1] });
+      return res.status(400).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
     if (error.message?.startsWith('ASSET_CLAIM_FAILED:')) {
-      return res.status(409).json({ success: false, data: null, message: error.message.split(': ')[1] });
+      return res.status(409).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
     if (error.message?.startsWith('NOT_FOUND_')) {
-      return res.status(404).json({ success: false, data: null, message: error.message.split(': ')[1] });
+      return res.status(404).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
     if (error.message?.startsWith('LOCK_FAILED:')) {
       return res.status(409).json({

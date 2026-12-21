@@ -58,10 +58,18 @@ export * from './ticket-dispatch/types';
 export const TicketDispatchPage: React.FC = () => {
   // Chống rò rỉ bộ nhớ khi unmount
   const isMountedRef = useRef<boolean>(true);
+  const assignCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearAssignCloseTimer = () => {
+    if (assignCloseTimerRef.current) {
+      clearTimeout(assignCloseTimerRef.current);
+      assignCloseTimerRef.current = null;
+    }
+  };
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      clearAssignCloseTimer();
     };
   }, []);
 
@@ -361,6 +369,10 @@ export const TicketDispatchPage: React.FC = () => {
           }
         }
 
+        if (list.length === 0 && targetPage > 1 && meta.total > 0 && targetPage > meta.totalPages) {
+          void fetchTickets(Math.max(1, meta.totalPages));
+          return;
+        }
         setTickets(list);
         setPagination(meta);
       } catch (err: unknown) {
@@ -395,13 +407,15 @@ export const TicketDispatchPage: React.FC = () => {
   // -----------------------------------------------------------------------
   const handleOpenAssignModal = (ticket: TicketItem) => {
     if (ticket.status === 'COMPLETED' || ticket.status === 'CLOSED') {
+      const statusLabel = ticket.status === 'COMPLETED' ? 'Chờ nghiệm thu' : 'Đã đóng phiếu';
       setActionNotice({
         type: 'error',
-        text: `Phiếu ở trạng thái ${ticket.status} không thể phân công hoặc đổi thợ.`,
+        text: `Phiếu ở trạng thái ${statusLabel} không thể phân công hoặc đổi thợ.`,
       });
       return;
     }
 
+    clearAssignCloseTimer();
     setSelectedTicket(ticket);
     setSelectedTechnicianId(ticket.technicianId ? String(ticket.technicianId) : '');
     setAssignError('');
@@ -460,9 +474,12 @@ export const TicketDispatchPage: React.FC = () => {
         );
 
         setAssignSuccess('Đã phân công việc cho Thợ kỹ thuật thành công!');
+        fetchTickets(pagination.page);
         fetchOverviewStats();
 
-        setTimeout(() => {
+        clearAssignCloseTimer();
+        assignCloseTimerRef.current = setTimeout(() => {
+          assignCloseTimerRef.current = null;
           if (isMountedRef.current) {
             setIsAssignModalOpen(false);
             setAssignSuccess('');
@@ -607,6 +624,7 @@ export const TicketDispatchPage: React.FC = () => {
         success={assignSuccess}
         error={assignError}
         onClose={() => {
+          clearAssignCloseTimer();
           setIsAssignModalOpen(false);
           setSelectedTicket(null);
         }}

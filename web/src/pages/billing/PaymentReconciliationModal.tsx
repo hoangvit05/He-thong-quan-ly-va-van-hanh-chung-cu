@@ -130,7 +130,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
         </div>
 
         <div>
-          <label style={labelStyle}>Mã chuẩn chi / Mã giao dịch ngân hàng (transactionCode)</label>
+          <label style={labelStyle}>Mã chuẩn chi / Mã giao dịch ngân hàng</label>
           <input
             type="text"
             maxLength={100}
@@ -143,7 +143,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
         </div>
 
         <div>
-          <label style={labelStyle}>Ghi chú đối soát sao kê (note)</label>
+          <label style={labelStyle}>Ghi chú đối soát sao kê</label>
           <textarea
             rows={2}
             maxLength={500}
@@ -164,7 +164,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
             borderTop: '1px solid var(--border-color)',
           }}
         >
-          <Button variant="secondary" disabled={submitting} onClick={onClose}>
+          <Button type="button" variant="secondary" disabled={submitting} onClick={onClose}>
             Hủy bỏ
           </Button>
           <Button variant="primary" isLoading={submitting} type="submit">

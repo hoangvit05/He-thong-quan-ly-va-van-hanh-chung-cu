@@ -141,7 +141,8 @@ export async function confirmUploadedAsset(
     { revalidatingConfirm: true }
   );
 
-  // 2. Khởi tạo Cloudinary Client để truy vấn Admin API
+  // 2. Xác minh cấu hình Cloudinary và khởi tạo client để truy vấn Admin API
+  requireCloudinaryConfig();
   const cloudinary = initCloudinaryClient();
 
   // 3. Truy vấn trực tiếp Cloudinary Admin API theo đúng deliveryType đã ký
@@ -174,14 +175,17 @@ export async function confirmUploadedAsset(
   const actualBytes = Number(resource.bytes);
   const actualFormat = String(resource.format || '').toLowerCase();
 
-  // 4. Kiểm tra giới hạn dung lượng thực tế
-  if (actualBytes > intent.maxBytes) {
+  // 4. Kiểm tra giới hạn dung lượng thực tế (chặn 0 byte / NaN / vượt hạn mức)
+  if (!Number.isInteger(actualBytes) || actualBytes <= 0 || actualBytes > intent.maxBytes) {
     try {
       await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, type: verifiedDeliveryType });
     } catch (cleanupErr: any) {
-      console.error(`[Cloudinary Cleanup Warning] Không thể xóa tài sản vượt dung lượng (${publicId}):`, sanitizeForLog(String(cleanupErr?.message || '')));
+      console.error(`[Cloudinary Cleanup Warning] Không thể xóa tài sản dung lượng không hợp lệ (${publicId}):`, sanitizeForLog(String(cleanupErr?.message || '')));
     }
 
+    if (!Number.isInteger(actualBytes) || actualBytes <= 0) {
+      throw new Error('FILE_TOO_LARGE: Dung lượng tệp thực tế không hợp lệ (<= 0 byte). Tệp đã bị hủy bỏ.');
+    }
     const actualMb = (actualBytes / (1024 * 1024)).toFixed(2);
     const maxMb = (intent.maxBytes / (1024 * 1024)).toFixed(0);
     throw new Error(`FILE_TOO_LARGE: Dung lượng tệp thực tế (${actualMb} MB) vượt quá giới hạn cho phép (${maxMb} MB). Tệp đã bị hủy bỏ.`);

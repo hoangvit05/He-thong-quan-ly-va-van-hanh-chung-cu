@@ -152,6 +152,8 @@ export function validateCreateRoomInput(body: any): ValidationResult<CreateRoomI
       errors.push('Số phòng (roomNumber) không được để trống.');
     } else if (trimmed.length > 50) {
       errors.push('Số phòng (roomNumber) không được vượt quá 50 ký tự.');
+    } else if (trimmed.includes(':')) {
+      errors.push('Số phòng (roomNumber) không được chứa dấu hai chấm (:).');
     }
   }
 
@@ -243,6 +245,8 @@ export function validateUpdateRoomInput(body: any): ValidationResult<UpdateRoomI
         errors.push('Số phòng (roomNumber) không được để trống.');
       } else if (trimmed.length > 50) {
         errors.push('Số phòng (roomNumber) không được vượt quá 50 ký tự.');
+      } else if (trimmed.includes(':')) {
+        errors.push('Số phòng (roomNumber) không được chứa dấu hai chấm (:).');
       } else {
         parsed.roomNumber = trimmed;
       }

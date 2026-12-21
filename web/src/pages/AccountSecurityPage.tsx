@@ -4,6 +4,7 @@ import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiEnvelope, saveAuthRedirectNotice } from '../utils/auth';
+import { getRoleDisplayName } from '../constants/menu';
 import { validateResidentPasswordChange } from '../utils/residentPortal';
 import {
   AlertBanner,
@@ -43,7 +44,7 @@ interface StaffProfileData {
 
 export const AccountSecurityPage: React.FC = () => {
   const navigate = useNavigate();
-  const { logoutActiveSlot } = useAuth();
+  const { clearActiveSession } = useAuth();
   const isMountedRef = useRef(true);
   const fetchSeqRef = useRef(0);
 
@@ -151,7 +152,7 @@ export const AccountSecurityPage: React.FC = () => {
       saveAuthRedirectNotice(
         'Đã đổi mật khẩu thành công. Phiên cũ của tài khoản này đã được thu hồi, vui lòng đăng nhập lại.'
       );
-      await logoutActiveSlot();
+      clearActiveSession();
       navigate('/login', { replace: true });
     } catch (err: unknown) {
       if (!isMountedRef.current) return;
@@ -196,7 +197,7 @@ export const AccountSecurityPage: React.FC = () => {
                 <div className="flex items-center justify-between gap-2">
                   <CardTitle>{profile.fullName}</CardTitle>
                   <Badge variant={getRoleBadgeVariant(profile.role)} dot>
-                    {profile.role}
+                    {getRoleDisplayName(profile.role)}
                   </Badge>
                 </div>
               </CardHeader>

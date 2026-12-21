@@ -85,7 +85,7 @@ export const VietQrModal: React.FC<VietQrModalProps> = ({
                     >
                       {imageError
                         ? 'Không tải được ảnh QR từ nhà cung cấp. Vui lòng dùng thông tin chuyển khoản thủ công bên dưới.'
-                        : 'Không có URL ảnh QR'}
+                        : 'Không có đường dẫn ảnh mã QR'}
                     </div>
                   )}
                 </div>

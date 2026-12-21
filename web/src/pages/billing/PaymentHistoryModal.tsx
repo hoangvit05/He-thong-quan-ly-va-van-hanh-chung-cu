@@ -40,7 +40,14 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({ invoic
                 </span>
               </div>
               <div>
-                <strong>Phương thức:</strong> {payment.paymentMethod}
+                <strong>Phương thức:</strong>{' '}
+                {payment.paymentMethod === 'VIETQR'
+                  ? 'VietQR'
+                  : payment.paymentMethod === 'BANK_TRANSFER'
+                  ? 'Chuyển khoản ngân hàng'
+                  : payment.paymentMethod === 'CASH'
+                  ? 'Tiền mặt'
+                  : payment.paymentMethod}
               </div>
               {payment.transactionCode && (
                 <div>

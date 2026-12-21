@@ -3,12 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { getRoleDisplayName } from '../constants/menu';
 import { getRootRedirectPath } from '../utils/auth';
+import { Header } from '../components/Layout/Header';
 
 interface UnauthorizedPageProps {
   requiredRoles?: string[];
+  standalone?: boolean;
 }
 
-export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRoles }) => {
+export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRoles, standalone = false }) => {
   const navigate = useNavigate();
   const [loggingOut, setLoggingOut] = useState(false);
   const { activeUser: user, activeRole, isTestMode, logoutActiveSlot, clearActiveSession } = useAuth();
@@ -33,7 +35,7 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRole
     }
   };
 
-  return (
+  const cardContent = (
     <div className="min-h-[400px] flex items-center justify-center p-4">
       <div className="max-w-md w-full bg-white border border-red-200 rounded-xl shadow-sm p-6 text-center space-y-4">
         <div className="w-14 h-14 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto text-2xl font-bold">
@@ -83,4 +85,15 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRole
       </div>
     </div>
   );
+
+  if (standalone && isTestMode) {
+    return (
+      <div className="min-h-screen flex flex-col bg-slate-100">
+        <Header variant="login" />
+        <div className="flex-1 flex items-center justify-center">{cardContent}</div>
+      </div>
+    );
+  }
+
+  return cardContent;
 };

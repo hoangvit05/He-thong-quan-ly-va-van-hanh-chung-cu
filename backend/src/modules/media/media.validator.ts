@@ -183,6 +183,12 @@ export function extractPublicIdFromCloudinaryUrl(url: string): string | null {
     let pathSegments = segments.slice(3);
     if (pathSegments.length === 0) return null;
 
+    // Bỏ đoạn chữ ký Cloudinary authenticated nếu có (ví dụ s--AbCd1234--)
+    if (/^s--[A-Za-z0-9_-]+--$/.test(pathSegments[0])) {
+      pathSegments = pathSegments.slice(1);
+    }
+    if (pathSegments.length === 0) return null;
+
     // Bỏ version nếu có (ví dụ v1729600000)
     if (pathSegments[0].startsWith('v') && /^\d+$/.test(pathSegments[0].substring(1))) {
       pathSegments = pathSegments.slice(1);

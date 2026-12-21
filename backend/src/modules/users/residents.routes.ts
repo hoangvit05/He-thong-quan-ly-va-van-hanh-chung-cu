@@ -99,6 +99,7 @@ residentsRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request
               roomNumber: true,
               floor: true,
               area: true,
+              status: true,
             },
           },
         },
@@ -153,5 +154,5 @@ residentsRouter.put('/:id/revoke', requireRoles(Role.BQL), revokeResidentApprova
  * PUT /api/apartments/residents/:id/room
  * Endpoint riêng gán và chuyển căn hộ cho cư dân
  */
-residentsRouter.put('/:id/room', requireRoles(Role.ADMIN, Role.BQL), assignResidentRoomHandler);
+residentsRouter.put('/:id/room', requireRoles(Role.BQL), assignResidentRoomHandler);
 

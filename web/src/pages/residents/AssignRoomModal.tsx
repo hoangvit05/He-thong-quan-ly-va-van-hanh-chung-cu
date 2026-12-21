@@ -43,13 +43,13 @@ export const AssignRoomModal: React.FC<AssignRoomModalProps> = ({
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
             Đóng
           </Button>
-          <Button variant="primary" onClick={onSubmit} isLoading={submitting}>
+          <Button variant="primary" type="submit" form="assign-room-modal-form" isLoading={submitting}>
             Xác nhận gán phòng
           </Button>
         </>
       }
     >
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form id="assign-room-modal-form" onSubmit={onSubmit} className="space-y-4">
         {error && <AlertBanner type="error" message={error} />}
         {roomsWarning && <AlertBanner type="warning" message={roomsWarning} />}
         {success && <AlertBanner type="success" message={success} />}
@@ -87,7 +87,7 @@ export const AssignRoomModal: React.FC<AssignRoomModalProps> = ({
             </select>
           )}
           <p className="mt-1 text-xs text-slate-500">
-            * Lưu ý: Không thể gán cư dân vào các phòng đang trong trạng thái bảo trì (MAINTENANCE).
+            * Lưu ý: Không thể gán cư dân vào các phòng đang trong trạng thái bảo trì.
           </p>
         </div>
       </form>

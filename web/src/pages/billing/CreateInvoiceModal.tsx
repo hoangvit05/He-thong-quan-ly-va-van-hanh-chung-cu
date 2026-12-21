@@ -98,7 +98,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
         </div>
 
         <div>
-          <label style={labelStyle}>Hạn nộp tiền (dueDate)</label>
+          <label style={labelStyle}>Hạn nộp tiền</label>
           <input
             type="date"
             value={formData.dueDate}
@@ -190,7 +190,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
             borderTop: '1px solid var(--border-color)',
           }}
         >
-          <Button variant="secondary" disabled={submitting} onClick={onClose}>
+          <Button type="button" variant="secondary" disabled={submitting} onClick={onClose}>
             Hủy bỏ
           </Button>
           <Button variant="primary" isLoading={submitting} type="submit">

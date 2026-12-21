@@ -70,13 +70,20 @@ export const ResidentNotificationsPage: React.FC = () => {
     void fetchNotices(page);
   }, [fetchNotices, page]);
 
-  const handleRealtimeRefresh = useCallback(() => {
-    if (page !== 1) {
-      setPage(1);
-    } else {
-      void fetchNotices(1, true);
-    }
-  }, [fetchNotices, page]);
+  const handleRealtimeRefresh = useCallback(
+    (reason: 'connect' | 'notification:new') => {
+      if (reason === 'notification:new') {
+        if (page !== 1) {
+          setPage(1);
+        } else {
+          void fetchNotices(1, true);
+        }
+      } else {
+        void fetchNotices(page, true);
+      }
+    },
+    [fetchNotices, page]
+  );
 
   const socketConnected = useResidentNotificationSocket(handleRealtimeRefresh);
 

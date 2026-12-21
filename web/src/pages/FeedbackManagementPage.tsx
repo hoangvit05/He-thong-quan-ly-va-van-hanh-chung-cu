@@ -211,13 +211,19 @@ export const FeedbackManagementPage: React.FC = () => {
 
         if (seq === fetchSeqRef.current && isMountedRef.current) {
           if (res && res.success && Array.isArray(res.data)) {
+            const nextTotalPages = res.pagination ? Math.max(1, res.pagination.totalPages) : 1;
+            const nextTotal = res.pagination?.total ?? res.data.length;
+            if (res.data.length === 0 && pageToLoad > 1 && nextTotal > 0 && pageToLoad > nextTotalPages) {
+              void fetchFeedbacks(nextTotalPages);
+              return;
+            }
             setFeedbacks(res.data);
             if (res.pagination) {
               setPagination({
                 page: res.pagination.page,
                 limit: res.pagination.limit,
                 total: res.pagination.total,
-                totalPages: Math.max(1, res.pagination.totalPages),
+                totalPages: nextTotalPages,
               });
             }
           } else {
@@ -241,8 +247,11 @@ export const FeedbackManagementPage: React.FC = () => {
 
   useEffect(() => {
     fetchFeedbacks(1);
+  }, [fetchFeedbacks]);
+
+  useEffect(() => {
     fetchOverviewStats();
-  }, [fetchFeedbacks, fetchOverviewStats]);
+  }, [fetchOverviewStats]);
 
   // -------------------------------------------------------------------------
   // HÀNH ĐỘNG 1: GỬI CÂU TRẢ LỜI PHẢN HỒI (POST /api/feedback/:id/reply)
@@ -256,7 +265,7 @@ export const FeedbackManagementPage: React.FC = () => {
 
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!replyingFeedback) return;
+    if (!replyingFeedback || replySubmitting) return;
     setReplyError('');
 
     // Kiểm định nội dung phản hồi
@@ -297,6 +306,7 @@ export const FeedbackManagementPage: React.FC = () => {
   // HÀNH ĐỘNG 2: CẬP NHẬT TRẠNG THÁI NHANH (PATCH /api/feedback/:id/status)
   // -------------------------------------------------------------------------
   const handleToggleStatus = async (feedback: FeedbackItem) => {
+    if (statusUpdatingId !== null) return;
     const nextStatus = !feedback.isResolved;
     setStatusUpdatingId(feedback.id);
 

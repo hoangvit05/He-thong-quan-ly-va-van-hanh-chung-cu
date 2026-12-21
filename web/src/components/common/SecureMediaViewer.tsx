@@ -97,7 +97,7 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
         }}
       >
         <span>⏳</span>
-        <span>Đang tải quyền xem media...</span>
+        <span>Đang tải quyền xem tệp đính kèm...</span>
       </div>
     );
   }
@@ -210,7 +210,7 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
       <button
         type="button"
         onClick={() => onOpenPreview?.(resolvedUrl, 'image')}
-        title="Bấm để xem ảnh phóng to"
+        title={onOpenPreview ? 'Bấm để xem ảnh phóng to' : undefined}
         style={{
           width: '88px',
           height: '88px',

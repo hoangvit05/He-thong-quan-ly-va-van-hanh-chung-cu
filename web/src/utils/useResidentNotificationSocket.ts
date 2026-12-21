@@ -11,7 +11,9 @@ export const SOCKET_STABILITY_WINDOW_MS = 30000;
  * Luôn đồng bộ với active session hiện tại: ngắt kết nối cũ ngay khi đổi actor hoặc thu hồi JWT,
  * và chỉ giữ kết nối khi tab đang hiển thị cho vai trò RESIDENT hợp lệ.
  */
-export function useResidentNotificationSocket(onRefresh: () => void): boolean {
+export function useResidentNotificationSocket(
+  onRefresh: (reason: 'connect' | 'notification:new') => void
+): boolean {
   const latestRefreshRef = useRef(onRefresh);
   latestRefreshRef.current = onRefresh;
   const [connected, setConnected] = useState(false);
@@ -100,12 +102,12 @@ export function useResidentNotificationSocket(onRefresh: () => void): boolean {
             }
           }, SOCKET_STABILITY_WINDOW_MS);
           setConnected(true);
-          latestRefreshRef.current();
+          latestRefreshRef.current('connect');
         });
 
         client.on('notification:new', () => {
           if (!disposed && socket === client && attempt === generation) {
-            latestRefreshRef.current();
+            latestRefreshRef.current('notification:new');
           }
         });
 

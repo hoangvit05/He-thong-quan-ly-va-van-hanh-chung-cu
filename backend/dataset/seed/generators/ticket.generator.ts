@@ -233,8 +233,8 @@ export function evaluateTicketDuplicate(
       continue;
     }
 
-    // So sánh category sau khi trim
-    if (prev.category.trim() !== candidateCategory) {
+    // So sánh category sau khi trim (không phân biệt hoa/thường theo backend)
+    if (prev.category.trim().toLowerCase() !== candidateCategory.toLowerCase()) {
       continue;
     }
 

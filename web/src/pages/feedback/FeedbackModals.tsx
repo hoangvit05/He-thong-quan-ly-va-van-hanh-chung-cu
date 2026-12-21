@@ -41,6 +41,7 @@ export const FeedbackReplyModal: React.FC<FeedbackReplyModalProps> = ({
             type="button"
             className="modal-close-btn"
             onClick={onClose}
+            disabled={submitting}
             aria-label="Đóng cửa sổ"
           >
             ×

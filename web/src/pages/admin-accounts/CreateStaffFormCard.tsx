@@ -101,7 +101,7 @@ export const CreateStaffFormCard: React.FC<CreateStaffFormCardProps> = ({
 
       <div>
         <label htmlFor="staff-role" className="block text-xs font-semibold uppercase text-gray-500 mb-1">
-          Vai trò (Role)
+          Vai trò
         </label>
         <select
           id="staff-role"
@@ -110,7 +110,7 @@ export const CreateStaffFormCard: React.FC<CreateStaffFormCardProps> = ({
           onChange={(e) => setRole(e.target.value as 'BQL' | 'TECHNICIAN')}
         >
           <option value="BQL">Ban Quản Lý (BQL)</option>
-          <option value="TECHNICIAN">Thợ Kỹ Thuật (TECHNICIAN)</option>
+          <option value="TECHNICIAN">Kỹ thuật viên</option>
         </select>
       </div>
 

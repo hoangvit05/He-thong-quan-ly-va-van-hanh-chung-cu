@@ -12,6 +12,7 @@ import {
   StatCard,
 } from '../../components/common';
 import { AdminSystemSummary } from './types';
+import { getRoleDisplayName } from '../../constants/menu';
 
 function getRoleBadgeVariant(role: string) {
   switch (role) {
@@ -59,7 +60,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         eyebrow="Quản trị hệ thống"
         icon="🛡️"
         title={title}
-        description="Mô hình IT Admin tách bạch: giám sát tài khoản toàn hệ thống và phân quyền nhân sự (không can thiệp hóa đơn/vận hành BQL)."
+        description="Mô hình Quản trị hệ thống tách bạch: giám sát tài khoản toàn hệ thống và phân quyền nhân sự (không can thiệp hóa đơn/vận hành Ban quản lý)."
         actions={
           <Button
             variant="outline"
@@ -89,12 +90,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           subtitle={`BQL: ${adminSummary?.byRole.BQL ?? 0} · Thợ: ${adminSummary?.byRole.TECHNICIAN ?? 0}`}
           colorScheme="indigo"
           onClick={() => onNavigate('/admin/accounts')}
-          badge={<Badge variant="primary">ADMIN: {adminSummary?.byRole.ADMIN ?? 0}</Badge>}
+          badge={<Badge variant="primary">Quản trị: {adminSummary?.byRole.ADMIN ?? 0}</Badge>}
         />
         <StatCard
           title="Tài khoản bị khóa"
           value={adminSummary?.inactiveUsers ?? '-'}
-          subtitle="Đã vô hiệu hóa (isActive=false)"
+          subtitle="Đã vô hiệu hóa trên hệ thống"
           colorScheme={(adminSummary?.inactiveUsers ?? 0) > 0 ? 'amber' : 'emerald'}
           onClick={() => onNavigate('/admin/accounts')}
           badge={
@@ -176,7 +177,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Badge variant={getRoleBadgeVariant(u.role)}>{u.role}</Badge>
+                    <Badge variant={getRoleBadgeVariant(u.role)}>{getRoleDisplayName(u.role)}</Badge>
                     <Badge variant={u.isActive ? 'success' : 'danger'}>
                       {u.isActive ? 'Hoạt động' : 'Đã khóa'}
                     </Badge>

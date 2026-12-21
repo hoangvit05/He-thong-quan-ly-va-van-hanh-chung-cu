@@ -43,11 +43,19 @@ export interface NotificationPayload {
 
 const MAX_SOCKETS_PER_USER = 10;
 let ioInstance: SocketIOServer | null = null;
+let expirySweepTimer: NodeJS.Timeout | null = null;
+const userSocketIds = new Map<number, Set<string>>();
 
 /**
  * Khởi tạo Socket.IO Server và gắn middleware xác thực JWT
  */
 export function initSocketServer(httpServer: HttpServer): SocketIOServer {
+  if (expirySweepTimer) {
+    clearInterval(expirySweepTimer);
+    expirySweepTimer = null;
+  }
+  userSocketIds.clear();
+
   ioInstance = new SocketIOServer(httpServer, {
     cors: createSocketCorsOptions(),
     allowRequest: createSocketAllowRequest(),
@@ -139,23 +147,24 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
   });
 
   // 2. Xử lý kết nối và phân bổ Room logic theo dữ liệu Backend đã đồng bộ từ CSDL
-  ioInstance.on('connection', async (socket: Socket) => {
+  ioInstance.on('connection', (socket: Socket) => {
     const user = socket.data.user as AuthenticatedSocketUser;
-    if (!user) {
+    if (!user || !socket.connected) {
       socket.disconnect(true);
       return;
     }
 
-    // Kiểm soát số socket đồng thời trên mỗi user để tránh cạn kiệt kết nối
-    try {
-      const existingSockets = await ioInstance!.in(`user:${user.id}`).fetchSockets();
-      if (existingSockets.length >= MAX_SOCKETS_PER_USER) {
-        socket.disconnect(true);
-        return;
-      }
-    } catch {
-      // Non-fatal fallback
+    // Kiểm soát số socket đồng thời trên mỗi user đồng bộ (tránh race condition khi kết nối song song)
+    let activeSet = userSocketIds.get(user.id);
+    if (!activeSet) {
+      activeSet = new Set<string>();
+      userSocketIds.set(user.id, activeSet);
     }
+    if (activeSet.size >= MAX_SOCKETS_PER_USER) {
+      socket.disconnect(true);
+      return;
+    }
+    activeSet.add(socket.id);
 
     // A. Mọi người dùng đã xác thực đều tham gia Room cá nhân và Room toàn chung cư
     socket.join(`user:${user.id}`);
@@ -176,12 +185,18 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     }
 
     socket.on('disconnect', () => {
-      // Socket tự động rời toàn bộ room khi ngắt kết nối
+      const set = userSocketIds.get(user.id);
+      if (set) {
+        set.delete(socket.id);
+        if (set.size === 0) {
+          userSocketIds.delete(user.id);
+        }
+      }
     });
   });
 
   // 3. Kiểm tra định kỳ các kết nối giữ lâu nhưng JWT đã hết hạn
-  const expirySweepTimer = setInterval(() => {
+  expirySweepTimer = setInterval(() => {
     if (!ioInstance) return;
     const nowSec = Math.floor(Date.now() / 1000);
     for (const [, activeSocket] of ioInstance.sockets.sockets) {
@@ -193,6 +208,14 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     }
   }, 60_000);
   expirySweepTimer.unref();
+
+  httpServer.once('close', () => {
+    if (expirySweepTimer) {
+      clearInterval(expirySweepTimer);
+      expirySweepTimer = null;
+    }
+    userSocketIds.clear();
+  });
 
   return ioInstance;
 }

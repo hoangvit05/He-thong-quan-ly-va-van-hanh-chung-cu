@@ -206,7 +206,7 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
             </span>
             <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
               {ticket.room?.roomNumber
-                ? `Phòng ${ticket.room.roomNumber} (Tầng ${ticket.room.floor || 'N/A'})`
+                ? `Phòng ${ticket.room.roomNumber} (Tầng ${ticket.room.floor || 'Chưa rõ'})`
                 : 'Khu vực chung'}
             </span>
           </div>

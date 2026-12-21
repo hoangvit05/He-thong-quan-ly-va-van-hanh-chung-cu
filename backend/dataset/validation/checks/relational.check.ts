@@ -210,6 +210,19 @@ export function validateRelationalIntegrity(snapshot: DatasetSnapshot): CheckRes
     }
   }
 
+  for (const room of snapshot.rooms) {
+    if (room.status === RoomStatus.OCCUPIED) {
+      const approvedCount = snapshot.users.filter(
+        (u) => u.role === Role.RESIDENT && u.roomId === room.id && u.isApproved
+      ).length;
+      if (approvedCount === 0) {
+        errors.push(
+          `Phòng #${room.id} (${room.roomNumber}) có trạng thái OCCUPIED nhưng không có cư dân đã phê duyệt nào.`
+        );
+      }
+    }
+  }
+
   // 3. Quan hệ Ticket
   for (const t of snapshot.tickets) {
     const creator = userMap.get(t.residentId);

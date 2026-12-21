@@ -10,6 +10,7 @@ import {
   getActiveLockoutStoreSize,
   getFailureCounterStoreSize,
   loginIpRateLimiter,
+  registerIpRateLimiter,
   resetAllRateLimiters,
 } from '../../common/middleware/rate-limit';
 import {
@@ -37,7 +38,7 @@ const router = Router();
 router.use(extractUser);
 
 router.post('/login', loginIpRateLimiter, loginHandler);
-router.post('/register', loginIpRateLimiter, registerResidentHandler);
+router.post('/register', registerIpRateLimiter, registerResidentHandler);
 router.post('/logout', requireAuth, logoutHandler);
 router.post('/change-password', requireAuth, changePasswordRateLimiter, changePasswordHandler);
 router.get('/me', requireAuth, getMeHandler);

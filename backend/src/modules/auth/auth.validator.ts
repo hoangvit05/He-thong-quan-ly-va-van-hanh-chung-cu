@@ -149,6 +149,8 @@ export function validateRegisterInput(data: any): ValidationResult<RegisterParse
       errors.push('Tên đăng nhập phải có độ dài từ 3 đến 50 ký tự.');
     } else if (!/^[a-zA-Z0-9_]+$/.test(username)) {
       errors.push('Tên đăng nhập chỉ được chứa chữ cái không dấu, số và dấu gạch dưới (_).');
+    } else if (/^\d{9,15}$/.test(username)) {
+      errors.push('Tên đăng nhập không được chỉ gồm 9–15 chữ số giống số điện thoại.');
     }
   }
 

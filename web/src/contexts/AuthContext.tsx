@@ -115,7 +115,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (mode === 'test') {
         const slotRole = targetSlot ?? snapshot.activeActor ?? user.role;
         if (!slotRole) {
-          return { ok: false, error: 'Chưa xác định được khe actor để đăng nhập.' };
+          return { ok: false, error: 'Chưa xác định được vai trò để đăng nhập.' };
         }
         const res = setSlotAuthSession(slotRole, token, user, { activate: true, mode: 'test' });
         refreshSnapshot();

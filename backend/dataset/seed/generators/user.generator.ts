@@ -180,8 +180,8 @@ export function generateUsers(
     const username = `cudan_${room.roomNumber}_${unitIndex}`;
     const email = `cudan_${room.roomNumber}_${unitIndex}@example.invalid`;
 
-    // Cư dân hầu hết đã duyệt (~95%), một số ít mới tạo chờ duyệt (~5%)
-    const isApproved = prng.next() < 0.95;
+    // Đảm bảo mỗi phòng OCCUPIED có ít nhất 1 cư dân đã được duyệt (unitIndex === 1)
+    const isApproved = unitIndex === 1 ? true : prng.next() < 0.95;
 
     const createdOffsetMs = prng.nextInt(1, 15) * 86400000;
     const updatedOffsetMs = prng.nextInt(0, 30) * 86400000;

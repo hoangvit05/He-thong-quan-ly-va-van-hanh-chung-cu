@@ -53,20 +53,43 @@ export async function loginHandler(req: Request, res: Response) {
       });
     }
 
-    // 1. Tra cứu tài khoản an toàn qua Prisma Parameterization (username, email hoặc phone chuẩn hóa)
-    const orConditions: any[] = [
-      { username: identifier },
-      { email: identifier.toLowerCase() },
-      { phone: identifier },
-    ];
-    if (normalizedPhone && normalizedPhone !== identifier) {
-      orConditions.push({ phone: normalizedPhone });
-    }
-
-    const user = await prisma.user.findFirst({
-      where: { OR: orConditions },
+    // 1. Tra cứu tài khoản ưu tiên trường duy nhất (username / email), chỉ fallback sang phone khi không khớp
+    let user = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { username: identifier },
+          { email: identifier.toLowerCase() },
+        ],
+      },
       include: { room: true },
     });
+
+    if (!user) {
+      const phoneConditions: any[] = [{ phone: identifier }];
+      if (normalizedPhone && normalizedPhone !== identifier) {
+        phoneConditions.push({ phone: normalizedPhone });
+      }
+      if (typeof (prisma.user as any).findMany === 'function') {
+        const phoneMatches = await prisma.user.findMany({
+          where: { OR: phoneConditions },
+          include: { room: true },
+          take: 2,
+        });
+        if (phoneMatches.length > 1) {
+          return res.status(409).json({
+            success: false,
+            data: null,
+            message: 'Số điện thoại này đang liên kết với nhiều tài khoản. Vui lòng đăng nhập bằng tên đăng nhập hoặc email.',
+          });
+        }
+        user = phoneMatches[0] || null;
+      } else {
+        user = await prisma.user.findFirst({
+          where: { OR: phoneConditions },
+          include: { room: true },
+        });
+      }
+    }
 
     if (user) {
       const accountLockCheck = checkAccountLoginLockout([`user:${user.id}`]);

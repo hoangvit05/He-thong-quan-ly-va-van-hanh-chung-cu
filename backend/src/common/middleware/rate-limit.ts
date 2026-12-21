@@ -240,6 +240,14 @@ export const loginIpRateLimiter = createRateLimiterMiddleware({
   message: 'Quá nhiều yêu cầu đăng nhập từ địa chỉ mạng của bạn.',
 });
 
+export const registerIpRateLimiter = createRateLimiterMiddleware({
+  namespace: 'auth:register:ip',
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 15,
+  keyGenerator: (req) => `ip:${getClientIp(req)}`,
+  message: 'Quá nhiều yêu cầu đăng ký tài khoản từ địa chỉ mạng của bạn.',
+});
+
 export const changePasswordRateLimiter = createRateLimiterMiddleware({
   namespace: 'auth:change_password',
   windowMs: 15 * 60 * 1000,

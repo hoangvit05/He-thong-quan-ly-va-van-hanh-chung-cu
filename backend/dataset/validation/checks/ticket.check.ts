@@ -256,8 +256,8 @@ export function isMatchingPriorTicket(
     return false;
   }
 
-  // So sánh category sau khi trim (khớp chính xác theo controller line 411)
-  if (prior.category.trim() !== candidate.category.trim()) {
+  // So sánh category sau khi trim (không phân biệt hoa/thường theo backend)
+  if (prior.category.trim().toLowerCase() !== candidate.category.trim().toLowerCase()) {
     return false;
   }
 

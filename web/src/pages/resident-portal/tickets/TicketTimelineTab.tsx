@@ -368,7 +368,7 @@ export const TicketTimelineTab: React.FC = () => {
             {detailTicket.mediaUrl && /^https?:\/\//i.test(detailTicket.mediaUrl) && (
               <div>
                 <div className="text-xs font-semibold text-slate-600 mb-1">Ảnh/video hiện trạng bạn gửi</div>
-                <SecureMediaViewer mediaUrl={detailTicket.mediaUrl} alt={`Hiện trạng #${detailTicket.id}`} compact />
+                <SecureMediaViewer mediaUrl={detailTicket.mediaUrl} alt={`Hiện trạng #${detailTicket.id}`} />
               </div>
             )}
 
@@ -378,7 +378,6 @@ export const TicketTimelineTab: React.FC = () => {
                 <SecureMediaViewer
                   mediaUrl={detailTicket.completedMediaUrl}
                   alt={`Nghiệm thu #${detailTicket.id}`}
-                  compact
                 />
               </div>
             )}

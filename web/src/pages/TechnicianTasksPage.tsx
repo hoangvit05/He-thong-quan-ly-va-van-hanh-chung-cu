@@ -237,13 +237,19 @@ export const TechnicianTasksPage: React.FC = () => {
 
         if (seq === fetchSeqRef.current && isMountedRef.current) {
           if (res && res.success && Array.isArray(res.data)) {
+            const nextTotalPages = res.pagination ? Math.max(1, res.pagination.totalPages) : 1;
+            const nextTotal = res.pagination?.total ?? res.data.length;
+            if (res.data.length === 0 && pageToLoad > 1 && nextTotal > 0 && pageToLoad > nextTotalPages) {
+              void fetchTickets(nextTotalPages);
+              return;
+            }
             setTickets(res.data);
             if (res.pagination) {
               setPagination({
                 page: res.pagination.page,
                 limit: res.pagination.limit,
                 total: res.pagination.total,
-                totalPages: Math.max(1, res.pagination.totalPages),
+                totalPages: nextTotalPages,
               });
             }
           } else {
@@ -265,17 +271,20 @@ export const TechnicianTasksPage: React.FC = () => {
     [pagination.limit, statusFilter, categoryFilter, debouncedSearch]
   );
 
-  // Kích hoạt nạp dữ liệu khi bộ lọc hoặc trang thay đổi
+  // Kích hoạt nạp danh sách khi bộ lọc thay đổi; thống kê tổng quan chỉ tải khi mount
   useEffect(() => {
     fetchTickets(1);
+  }, [fetchTickets]);
+
+  useEffect(() => {
     fetchOverviewStats();
-  }, [fetchTickets, fetchOverviewStats]);
+  }, [fetchOverviewStats]);
 
   // -------------------------------------------------------------------------
   // HÀNH ĐỘNG 1: THỢ NHẬN VIỆC (ASSIGNED -> IN_PROGRESS)
   // -------------------------------------------------------------------------
   const confirmAcceptTask = async () => {
-    if (!acceptingTicket) return;
+    if (!acceptingTicket || acceptSubmitting) return;
 
     // Kiểm tra tính hợp lệ trước khi gọi API (Client-side Preflight Guard)
     const check = validateTechnicianTransition(acceptingTicket.status, 'IN_PROGRESS');
@@ -319,7 +328,7 @@ export const TechnicianTasksPage: React.FC = () => {
   };
 
   const confirmSaveMaterials = async () => {
-    if (!materialsTicket) return;
+    if (!materialsTicket || materialsSubmitting) return;
 
     // Thẩm định danh mục vật tư
     const valResult = validateMaterialsInput(materialsInput);
