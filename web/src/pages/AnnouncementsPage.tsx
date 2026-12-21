@@ -411,7 +411,7 @@ export const AnnouncementsPage: React.FC = () => {
               marginBottom: '0.5rem',
             }}
           >
-            📢 Thông báo tòa nhà
+            Thông báo tòa nhà
           </span>
           <h1 className="ann-title">Quản Lý & Phát Thông Báo Tòa Nhà</h1>
           <p className="ann-sub">
@@ -425,7 +425,7 @@ export const AnnouncementsPage: React.FC = () => {
             onClick={openCreateModal}
             title="Soạn thảo thông báo mới"
           >
-            ➕ Soạn thông báo mới
+            Soạn thông báo mới
           </button>
         </div>
       </header>
@@ -439,7 +439,7 @@ export const AnnouncementsPage: React.FC = () => {
         >
           <div className="kpi-label">
             <span>Tổng số thông báo</span>
-            <span>📢</span>
+            <span></span>
           </div>
           <div className="kpi-value" style={{ color: '#0e7490' }}>{statsLoading ? '...' : stats.total}</div>
           <div className="kpi-subtext">Đã phát hành trên hệ thống</div>
@@ -452,7 +452,7 @@ export const AnnouncementsPage: React.FC = () => {
         >
           <div className="kpi-label">
             <span>Thông báo toàn tòa nhà</span>
-            <span style={{ color: '#0284c7' }}>🏢</span>
+            <span style={{ color: '#0284c7' }}></span>
           </div>
           <div className="kpi-value" style={{ color: '#0369a1' }}>
             {statsLoading ? '...' : stats.allBuilding}
@@ -467,7 +467,7 @@ export const AnnouncementsPage: React.FC = () => {
         >
           <div className="kpi-label">
             <span>Thông báo riêng căn hộ</span>
-            <span style={{ color: '#7c3aed' }}>🏠</span>
+            <span style={{ color: '#7c3aed' }}></span>
           </div>
           <div className="kpi-value" style={{ color: '#6b21a8' }}>
             {statsLoading ? '...' : stats.targetedRoom}
@@ -491,14 +491,14 @@ export const AnnouncementsPage: React.FC = () => {
             className={`filter-pill-btn ${scopeFilter === 'GENERAL' ? 'filter-pill-btn-active' : ''}`}
             onClick={() => setScopeFilter('GENERAL')}
           >
-            📢 Toàn tòa nhà ({stats.allBuilding})
+            Toàn tòa nhà ({stats.allBuilding})
           </button>
           <button
             type="button"
             className={`filter-pill-btn ${scopeFilter === 'TARGETED' ? 'filter-pill-btn-active' : ''}`}
             onClick={() => setScopeFilter('TARGETED')}
           >
-            🏠 Riêng căn hộ ({stats.targetedRoom})
+            Riêng căn hộ ({stats.targetedRoom})
           </button>
         </div>
 
@@ -506,7 +506,7 @@ export const AnnouncementsPage: React.FC = () => {
           <input
             type="text"
             className="form-input"
-            placeholder="🔍 Tìm kiếm theo tiêu đề, nội dung hoặc số phòng..."
+            placeholder="Tìm kiếm theo tiêu đề, nội dung hoặc số phòng..."
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
           />
@@ -519,7 +519,7 @@ export const AnnouncementsPage: React.FC = () => {
             }}
             title="Làm mới danh sách thông báo"
           >
-            🔄 Tải lại dữ liệu
+            Tải lại dữ liệu
           </button>
         </div>
       </section>
@@ -541,18 +541,18 @@ export const AnnouncementsPage: React.FC = () => {
               fontWeight: 500,
             }}
           >
-            ⚠️ {[statsTruncationWarning, dataTruncationWarning].filter(Boolean).join(' ')}
+            {[statsTruncationWarning, dataTruncationWarning].filter(Boolean).join(' ')}
           </div>
         )}
         {loading ? (
           <div className="state-empty-box">
-            <div style={{ fontSize: '2rem' }}>⏳</div>
+            <div style={{ fontSize: '2rem' }}></div>
             <h2 className="state-empty-title">Đang tải danh sách thông báo tòa nhà...</h2>
             <p className="state-empty-desc">Vui lòng chờ trong giây lát.</p>
           </div>
         ) : errorMsg ? (
           <div className="state-empty-box" style={{ borderColor: '#fca5a5', background: '#fef2f2' }}>
-            <div style={{ fontSize: '2rem' }}>⚠️</div>
+            <div style={{ fontSize: '2rem' }}></div>
             <h2 className="state-empty-title" style={{ color: '#991b1b' }}>
               Không thể tải dữ liệu thông báo
             </h2>
@@ -570,7 +570,7 @@ export const AnnouncementsPage: React.FC = () => {
           </div>
         ) : announcements.length === 0 ? (
           <div className="state-empty-box">
-            <div style={{ fontSize: '2.5rem' }}>📭</div>
+            <div style={{ fontSize: '2.5rem' }}></div>
             <h2 className="state-empty-title">Không tìm thấy thông báo nào</h2>
             <p className="state-empty-desc">
               {scopeFilter !== 'ALL' || debouncedSearch
@@ -587,11 +587,11 @@ export const AnnouncementsPage: React.FC = () => {
                   <div>
                     {item.targetRoom && item.targetRoom.trim() ? (
                       <span className="scope-badge badge-room" title="Chỉ gửi cho căn hộ này">
-                        🏠 Căn hộ: P.{item.targetRoom}
+                        Căn hộ: P.{item.targetRoom}
                       </span>
                     ) : (
                       <span className="scope-badge badge-general" title="Gửi cho toàn thể cư dân tòa nhà">
-                        📢 Toàn Tòa Nhà
+                        Toàn Tòa Nhà
                       </span>
                     )}
                   </div>
@@ -618,7 +618,7 @@ export const AnnouncementsPage: React.FC = () => {
                     style={{ minHeight: '38px', padding: '0.375rem 0.875rem', fontSize: '0.875rem' }}
                     onClick={() => setViewingItem(item)}
                   >
-                    📄 Đọc toàn bộ nội dung
+                    Đọc toàn bộ nội dung
                   </button>
                 </div>
               </article>
@@ -639,7 +639,7 @@ export const AnnouncementsPage: React.FC = () => {
                 disabled={pagination.page <= 1 || loading}
                 onClick={() => fetchAnnouncements(pagination.page - 1)}
               >
-                ◀ Trang trước
+                Trang trước
               </button>
               <button
                 type="button"
@@ -647,7 +647,7 @@ export const AnnouncementsPage: React.FC = () => {
                 disabled={pagination.page >= pagination.totalPages || loading}
                 onClick={() => fetchAnnouncements(pagination.page + 1)}
               >
-                Trang sau ▶
+                Trang sau
               </button>
             </div>
           </nav>
@@ -687,7 +687,7 @@ export const AnnouncementsPage: React.FC = () => {
           role="status"
           aria-live="polite"
         >
-          <span>{toast.type === 'success' ? '✓' : '⚠️'}</span>
+          <span>{toast.type === 'success' ? '' : ''}</span>
           <span>{toast.message}</span>
           <button
             type="button"

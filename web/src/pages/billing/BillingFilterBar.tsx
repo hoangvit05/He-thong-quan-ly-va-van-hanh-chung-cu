@@ -111,7 +111,7 @@ export const BillingFilterBar: React.FC<BillingFilterBarProps> = ({
         {(monthFilter || roomFilter || statusFilter) && (
           <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '0.5rem' }}>
             <Button variant="ghost" size="sm" onClick={onResetFilters}>
-              ✕ Xóa bộ lọc
+              Xóa bộ lọc
             </Button>
           </div>
         )}

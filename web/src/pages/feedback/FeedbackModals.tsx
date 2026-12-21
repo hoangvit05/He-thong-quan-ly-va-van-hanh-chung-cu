@@ -93,7 +93,7 @@ export const FeedbackReplyModal: React.FC<FeedbackReplyModalProps> = ({
 
             {error && (
               <div style={{ padding: '0.75rem', background: '#fee2e2', color: '#991b1b', borderRadius: '0.375rem', fontSize: '0.875rem' }}>
-                ⚠️ {error}
+                {error}
               </div>
             )}
           </div>
@@ -160,9 +160,9 @@ export const FeedbackDetailModal: React.FC<FeedbackDetailModalProps> = ({
             </span>
             <div>
               {feedback.isResolved ? (
-                <span className="status-badge badge-resolved">✓ Đã giải quyết</span>
+                <span className="status-badge badge-resolved">Đã giải quyết</span>
               ) : (
-                <span className="status-badge badge-pending">⏳ Chưa giải quyết</span>
+                <span className="status-badge badge-pending">Chưa giải quyết</span>
               )}
             </div>
           </div>
@@ -205,7 +205,7 @@ export const FeedbackDetailModal: React.FC<FeedbackDetailModalProps> = ({
           {feedback.reply && (
             <div className="fb-reply-box">
               <div className="fb-reply-title">
-                <span>💬 Phản hồi của Ban Quản Lý:</span>
+                <span>Phản hồi của Ban Quản Lý:</span>
                 {feedback.repliedAt && (
                   <span style={{ fontSize: '0.75rem', color: '#15803d' }}>
                     {formatDateTime(feedback.repliedAt)}

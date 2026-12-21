@@ -171,7 +171,7 @@ export const ResidentInvoicesPage: React.FC = () => {
       <FeatureHeader
         accent="emerald"
         eyebrow="Tài chính căn hộ"
-        icon="🧾"
+        icon=""
         title="Hóa đơn căn hộ"
         description="Theo dõi phí sinh hoạt hàng tháng, lịch sử thanh toán và thông tin chuyển khoản VietQR"
         actions={

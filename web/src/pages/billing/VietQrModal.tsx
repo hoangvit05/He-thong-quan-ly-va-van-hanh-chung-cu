@@ -43,7 +43,7 @@ export const VietQrModal: React.FC<VietQrModalProps> = ({
           <>
             {qrData.isFullyPaid ? (
               <div style={{ padding: '1.5rem', textAlign: 'center' }}>
-                <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>✅</div>
+                <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}></div>
                 <div style={{ fontWeight: 700, color: '#059669', fontSize: '1.125rem' }}>
                   Hóa đơn đã được thanh toán 100%!
                 </div>

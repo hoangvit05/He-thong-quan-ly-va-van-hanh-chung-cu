@@ -23,7 +23,7 @@ export const TechnicianOverviewStats: React.FC<TechnicianOverviewStatsProps> = (
       >
         <div className="kpi-label">
           <span>Tổng số việc được giao</span>
-          <span>📋</span>
+          <span></span>
         </div>
         <div className="kpi-value">{statsLoading ? '...' : stats.total}</div>
         <div className="kpi-subtext">Tất cả sự cố liên kết</div>
@@ -36,7 +36,7 @@ export const TechnicianOverviewStats: React.FC<TechnicianOverviewStatsProps> = (
       >
         <div className="kpi-label">
           <span>Chờ nhận việc</span>
-          <span style={{ color: '#d97706' }}>⏳</span>
+          <span style={{ color: '#d97706' }}></span>
         </div>
         <div className="kpi-value" style={{ color: '#b45309' }}>
           {statsLoading ? '...' : stats.assigned}
@@ -51,7 +51,7 @@ export const TechnicianOverviewStats: React.FC<TechnicianOverviewStatsProps> = (
       >
         <div className="kpi-label">
           <span>Đang sửa chữa</span>
-          <span style={{ color: '#2563eb' }}>🔧</span>
+          <span style={{ color: '#2563eb' }}></span>
         </div>
         <div className="kpi-value" style={{ color: '#1d4ed8' }}>
           {statsLoading ? '...' : stats.inProgress}
@@ -66,7 +66,7 @@ export const TechnicianOverviewStats: React.FC<TechnicianOverviewStatsProps> = (
       >
         <div className="kpi-label">
           <span>Chờ nghiệm thu</span>
-          <span style={{ color: '#059669' }}>✅</span>
+          <span style={{ color: '#059669' }}></span>
         </div>
         <div className="kpi-value" style={{ color: '#047857' }}>
           {statsLoading ? '...' : stats.completed}
@@ -81,7 +81,7 @@ export const TechnicianOverviewStats: React.FC<TechnicianOverviewStatsProps> = (
       >
         <div className="kpi-label">
           <span>Đã hoàn tất đóng</span>
-          <span style={{ color: '#64748b' }}>🔒</span>
+          <span style={{ color: '#64748b' }}></span>
         </div>
         <div className="kpi-value" style={{ color: '#475569' }}>
           {statsLoading ? '...' : stats.closed}

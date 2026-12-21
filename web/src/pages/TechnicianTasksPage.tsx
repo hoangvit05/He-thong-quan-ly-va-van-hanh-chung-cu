@@ -655,7 +655,7 @@ export const TechnicianTasksPage: React.FC = () => {
               marginBottom: '0.5rem',
             }}
           >
-            🛠️ Đội ngũ kỹ thuật
+            Đội ngũ kỹ thuật
           </span>
           <h1 className="tech-greeting-title">Không Gian Làm Việc Kỹ Thuật Viên</h1>
           <p className="tech-greeting-sub">
@@ -663,7 +663,7 @@ export const TechnicianTasksPage: React.FC = () => {
           </p>
         </div>
         <div className="tech-user-pill">
-          <span>🛠️ Thợ phụ trách:</span>
+          <span>Thợ phụ trách:</span>
           <strong>{currentUser?.fullName || currentUser?.username || 'Kỹ thuật viên'}</strong>
         </div>
       </header>
@@ -695,13 +695,13 @@ export const TechnicianTasksPage: React.FC = () => {
       <div className="technician-tasks-list-container">
         {loading ? (
           <div className="state-empty-box">
-            <div style={{ fontSize: '2rem' }}>⏳</div>
+            <div style={{ fontSize: '2rem' }}></div>
             <h2 className="state-empty-title">Đang tải danh sách công việc kỹ thuật...</h2>
             <p className="state-empty-desc">Vui lòng chờ trong giây lát.</p>
           </div>
         ) : tableError ? (
           <div className="state-empty-box" style={{ borderColor: '#fca5a5', background: '#fef2f2' }}>
-            <div style={{ fontSize: '2rem' }}>⚠️</div>
+            <div style={{ fontSize: '2rem' }}></div>
             <h2 className="state-empty-title" style={{ color: '#991b1b' }}>
               Không thể tải dữ liệu
             </h2>
@@ -719,7 +719,7 @@ export const TechnicianTasksPage: React.FC = () => {
           </div>
         ) : tickets.length === 0 ? (
           <div className="state-empty-box">
-            <div style={{ fontSize: '2.5rem' }}>🎉</div>
+            <div style={{ fontSize: '2.5rem' }}></div>
             <h2 className="state-empty-title">Không có sự cố nào cần xử lý</h2>
             <p className="state-empty-desc">
               {statusFilter !== 'ALL' || categoryFilter || debouncedSearch
@@ -759,7 +759,7 @@ export const TechnicianTasksPage: React.FC = () => {
                 disabled={pagination.page <= 1 || loading}
                 onClick={() => fetchTickets(pagination.page - 1)}
               >
-                ◀ Trang trước
+                Trang trước
               </button>
               <button
                 type="button"
@@ -767,7 +767,7 @@ export const TechnicianTasksPage: React.FC = () => {
                 disabled={pagination.page >= pagination.totalPages || loading}
                 onClick={() => fetchTickets(pagination.page + 1)}
               >
-                Trang sau ▶
+                Trang sau
               </button>
             </div>
           </nav>
@@ -834,7 +834,7 @@ export const TechnicianTasksPage: React.FC = () => {
           role="status"
           aria-live="polite"
         >
-          <span>{toast.type === 'success' ? '✓' : '⚠️'}</span>
+          <span>{toast.type === 'success' ? '' : ''}</span>
           <span>{toast.message}</span>
           <button
             type="button"

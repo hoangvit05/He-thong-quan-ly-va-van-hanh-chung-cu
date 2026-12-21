@@ -73,7 +73,7 @@ export const AcceptTaskModal: React.FC<AcceptTaskModalProps> = ({
 
           {error && (
             <div style={{ padding: '0.75rem', background: '#fee2e2', color: '#991b1b', borderRadius: '0.375rem', fontSize: '0.875rem' }}>
-              ⚠️ {error}
+              {error}
             </div>
           )}
         </div>
@@ -166,7 +166,7 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
 
           {error && (
             <div style={{ padding: '0.75rem', background: '#fee2e2', color: '#991b1b', borderRadius: '0.375rem', fontSize: '0.875rem' }}>
-              ⚠️ {error}
+              {error}
             </div>
           )}
         </div>
@@ -357,7 +357,7 @@ export const CompleteTaskModal: React.FC<CompleteTaskModalProps> = ({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#0f172a' }}>
-                    📎 {selectedMediaFile.name} ({(selectedMediaFile.size / (1024 * 1024)).toFixed(2)} MB)
+                    {selectedMediaFile.name} ({(selectedMediaFile.size / (1024 * 1024)).toFixed(2)} MB)
                   </div>
                   <button
                     type="button"
@@ -392,9 +392,9 @@ export const CompleteTaskModal: React.FC<CompleteTaskModalProps> = ({
                 {isUploadInProgress && (
                   <div role="status" aria-live="polite">
                     <div style={{ fontSize: '0.8125rem', color: '#0369a1', fontWeight: 600, marginBottom: '0.25rem' }}>
-                      {uploadStage === 'signing' && '🔐 Đang xin chữ ký tải lên từ máy chủ...'}
-                      {uploadStage === 'uploading' && `☁️ Đang tải trực tiếp lên Cloudinary... ${uploadProgress}%`}
-                      {uploadStage === 'confirming' && '🛡️ Đang kiểm duyệt & xác nhận tài sản với máy chủ...'}
+                      {uploadStage === 'signing' && 'Đang xin chữ ký tải lên từ máy chủ...'}
+                      {uploadStage === 'uploading' && `Đang tải trực tiếp lên Cloudinary... ${uploadProgress}%`}
+                      {uploadStage === 'confirming' && 'Đang kiểm duyệt & xác nhận tài sản với máy chủ...'}
                     </div>
                     <div style={{ width: '100%', height: '8px', background: '#e2e8f0', borderRadius: '9999px', overflow: 'hidden' }}>
                       <div
@@ -411,7 +411,7 @@ export const CompleteTaskModal: React.FC<CompleteTaskModalProps> = ({
 
                 {uploadStage === 'confirmed' && confirmedUploadAsset && (
                   <div style={{ fontSize: '0.8125rem', color: '#047857', fontWeight: 600 }}>
-                    ✅ Đã tải lên và xác nhận thành công ({confirmedUploadAsset.format.toUpperCase()},{' '}
+                    Đã tải lên và xác nhận thành công ({confirmedUploadAsset.format.toUpperCase()},{' '}
                     {(confirmedUploadAsset.bytes / 1024).toFixed(0)} KB). Sẵn sàng gửi nghiệm thu.
                   </div>
                 )}
@@ -419,7 +419,7 @@ export const CompleteTaskModal: React.FC<CompleteTaskModalProps> = ({
                 {uploadStage === 'error' && uploadError && (
                   <div role="alert" style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
                     <div style={{ fontSize: '0.8125rem', color: '#991b1b', fontWeight: 600 }}>
-                      ⚠️ {uploadError}
+                      {uploadError}
                     </div>
                     {validateMediaCandidateFile(selectedMediaFile).isValid && (
                       <div>
@@ -439,7 +439,7 @@ export const CompleteTaskModal: React.FC<CompleteTaskModalProps> = ({
                             cursor: 'pointer',
                           }}
                         >
-                          {pendingUploadConfirm ? '🔄 Thử xác nhận lại' : '🔄 Thử tải lên lại'}
+                          {pendingUploadConfirm ? 'Thử xác nhận lại' : 'Thử tải lên lại'}
                         </button>
                       </div>
                     )}
@@ -451,7 +451,7 @@ export const CompleteTaskModal: React.FC<CompleteTaskModalProps> = ({
 
           {completeError && (
             <div role="alert" style={{ padding: '0.75rem', background: '#fee2e2', color: '#991b1b', borderRadius: '0.375rem', fontSize: '0.875rem' }}>
-              ⚠️ {completeError}
+              {completeError}
             </div>
           )}
         </div>
@@ -535,7 +535,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({ ticket, on
               </div>
               {ticket.resident?.phone && (
                 <a href={`tel:${ticket.resident.phone}`} style={{ fontSize: '0.8125rem', color: '#0284c7' }}>
-                  📞 {ticket.resident.phone}
+                  {ticket.resident.phone}
                 </a>
               )}
             </div>
@@ -556,7 +556,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({ ticket, on
           {ticket.materials && (
             <div className="task-materials-box">
               <div className="task-materials-title">
-                <span>📦</span>
+                <span></span>
                 <span>Danh mục vật tư thay thế:</span>
               </div>
               <p className="task-materials-content">{ticket.materials}</p>
@@ -566,7 +566,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({ ticket, on
           {isSafeMediaUrl(ticket.mediaUrl) && (
             <div>
               <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#475569', marginBottom: '0.375rem' }}>
-                📸 Tệp hiện trạng sự cố do cư dân gửi:
+                Tệp hiện trạng sự cố do cư dân gửi:
               </div>
               <SecureMediaViewer
                 mediaUrl={ticket.mediaUrl!}
@@ -578,7 +578,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({ ticket, on
           {isSafeMediaUrl(ticket.completedMediaUrl) && (
             <div>
               <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#047857', marginBottom: '0.375rem' }}>
-                ✅ Tệp nghiệm thu sau sửa chữa:
+                Tệp nghiệm thu sau sửa chữa:
               </div>
               <SecureMediaViewer
                 mediaUrl={ticket.completedMediaUrl!}
@@ -680,7 +680,7 @@ export const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({ previewMed
             rel="noopener noreferrer"
             className="btn btn-secondary"
           >
-            Mở trong thẻ mới ↗
+            Mở trong thẻ mới
           </a>
           <button
             type="button"

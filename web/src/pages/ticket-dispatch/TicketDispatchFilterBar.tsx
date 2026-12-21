@@ -116,7 +116,7 @@ export const TicketDispatchFilterBar: React.FC<TicketDispatchFilterBarProps> = (
             <label style={labelStyle}>Cảnh báo trùng lặp</label>
             <select value={duplicateFilter} onChange={(e) => setDuplicateFilter(e.target.value)} style={inputBoxStyle}>
               <option value="">Tất cả phiếu</option>
-              <option value="true">⚠️ Chỉ xem phiếu trùng 24h</option>
+              <option value="true">Chỉ xem phiếu trùng 24h</option>
               <option value="false">Phiếu không trùng lặp</option>
             </select>
           </div>
@@ -125,7 +125,7 @@ export const TicketDispatchFilterBar: React.FC<TicketDispatchFilterBarProps> = (
         {hasFilter && (
           <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '0.5rem' }}>
             <Button variant="ghost" size="sm" onClick={onResetFilters}>
-              ✕ Xóa bộ lọc
+              Xóa bộ lọc
             </Button>
           </div>
         )}

@@ -82,7 +82,7 @@ export const AssignTechnicianModal: React.FC<AssignTechnicianModalProps> = ({
           {ticket.isDuplicate && (
             <div style={{ marginTop: '0.5rem' }}>
               <Badge variant="warning">
-                ⚠️ Phiếu được hệ thống ghi nhận trùng lặp trong 24h
+                Phiếu được hệ thống ghi nhận trùng lặp trong 24h
               </Badge>
             </div>
           )}
@@ -274,7 +274,7 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
             >
               <div>
                 <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                  🛠️ {ticket.technician.fullName}
+                  {ticket.technician.fullName}
                 </div>
                 {ticket.technician.phone && (
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>

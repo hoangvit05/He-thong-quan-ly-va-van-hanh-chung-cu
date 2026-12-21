@@ -358,7 +358,7 @@ export const FeedbackManagementPage: React.FC = () => {
               marginBottom: '0.5rem',
             }}
           >
-            💬 Phản ánh & Đóng góp
+            Phản ánh & Đóng góp
           </span>
           <h1 className="fb-title">Hòm Thư Phản Ánh & Góp Ý Cư Dân</h1>
           <p className="fb-sub">
@@ -376,7 +376,7 @@ export const FeedbackManagementPage: React.FC = () => {
         >
           <div className="kpi-label">
             <span>Tổng số ý kiến</span>
-            <span>📬</span>
+            <span></span>
           </div>
           <div className="kpi-value" style={{ color: '#5b21b6' }}>{statsLoading ? '...' : stats.total}</div>
           <div className="kpi-subtext">Tất cả phản ánh đã tiếp nhận</div>
@@ -389,7 +389,7 @@ export const FeedbackManagementPage: React.FC = () => {
         >
           <div className="kpi-label">
             <span>Chưa giải quyết</span>
-            <span style={{ color: '#d97706' }}>⏳</span>
+            <span style={{ color: '#d97706' }}></span>
           </div>
           <div className="kpi-value" style={{ color: '#b45309' }}>
             {statsLoading ? '...' : stats.pending}
@@ -404,7 +404,7 @@ export const FeedbackManagementPage: React.FC = () => {
         >
           <div className="kpi-label">
             <span>Đã giải quyết xong</span>
-            <span style={{ color: '#059669' }}>✅</span>
+            <span style={{ color: '#059669' }}></span>
           </div>
           <div className="kpi-value" style={{ color: '#047857' }}>
             {statsLoading ? '...' : stats.resolved}
@@ -428,14 +428,14 @@ export const FeedbackManagementPage: React.FC = () => {
             className={`filter-pill-btn ${statusFilter === 'PENDING' ? 'filter-pill-btn-active' : ''}`}
             onClick={() => setStatusFilter('PENDING')}
           >
-            ⏳ Chưa giải quyết ({stats.pending})
+            Chưa giải quyết ({stats.pending})
           </button>
           <button
             type="button"
             className={`filter-pill-btn ${statusFilter === 'RESOLVED' ? 'filter-pill-btn-active' : ''}`}
             onClick={() => setStatusFilter('RESOLVED')}
           >
-            ✅ Đã giải quyết ({stats.resolved})
+            Đã giải quyết ({stats.resolved})
           </button>
         </div>
 
@@ -443,7 +443,7 @@ export const FeedbackManagementPage: React.FC = () => {
           <input
             type="text"
             className="form-input"
-            placeholder="🔍 Tìm kiếm theo tiêu đề, nội dung phản ánh..."
+            placeholder="Tìm kiếm theo tiêu đề, nội dung phản ánh..."
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
           />
@@ -456,7 +456,7 @@ export const FeedbackManagementPage: React.FC = () => {
             }}
             title="Làm mới danh sách phản ánh"
           >
-            🔄 Tải lại dữ liệu
+            Tải lại dữ liệu
           </button>
         </div>
       </section>
@@ -465,13 +465,13 @@ export const FeedbackManagementPage: React.FC = () => {
       <div className="feedback-list-container">
         {loading ? (
           <div className="state-empty-box">
-            <div style={{ fontSize: '2rem' }}>⏳</div>
+            <div style={{ fontSize: '2rem' }}></div>
             <h2 className="state-empty-title">Đang tải danh sách hòm thư góp ý...</h2>
             <p className="state-empty-desc">Vui lòng chờ trong giây lát.</p>
           </div>
         ) : errorMsg ? (
           <div className="state-empty-box" style={{ borderColor: '#fca5a5', background: '#fef2f2' }}>
-            <div style={{ fontSize: '2rem' }}>⚠️</div>
+            <div style={{ fontSize: '2rem' }}></div>
             <h2 className="state-empty-title" style={{ color: '#991b1b' }}>
               Không thể tải dữ liệu hòm thư góp ý
             </h2>
@@ -489,7 +489,7 @@ export const FeedbackManagementPage: React.FC = () => {
           </div>
         ) : feedbacks.length === 0 ? (
           <div className="state-empty-box">
-            <div style={{ fontSize: '2.5rem' }}>🎉</div>
+            <div style={{ fontSize: '2.5rem' }}></div>
             <h2 className="state-empty-title">Không có phản ánh nào</h2>
             <p className="state-empty-desc">
               {statusFilter !== 'ALL' || debouncedSearch
@@ -509,11 +509,11 @@ export const FeedbackManagementPage: React.FC = () => {
                   <div>
                     {item.isResolved ? (
                       <span className="status-badge badge-resolved">
-                        ✓ Đã giải quyết
+                        Đã giải quyết
                       </span>
                     ) : (
                       <span className="status-badge badge-pending">
-                        ⏳ Chưa giải quyết
+                        Chưa giải quyết
                       </span>
                     )}
                   </div>
@@ -523,7 +523,7 @@ export const FeedbackManagementPage: React.FC = () => {
                 <div className="fb-card-body">
                   <div className="fb-meta-box">
                     <span>
-                      📍 Vị trí:{' '}
+                      Vị trí:{' '}
                       <strong>
                         {item.room ? `P.${item.room.roomNumber} (Tầng ${item.room.floor || '?'})` : 'Khu vực chung'}
                       </strong>
@@ -544,7 +544,7 @@ export const FeedbackManagementPage: React.FC = () => {
                   {item.reply ? (
                     <div className="fb-reply-box">
                       <div className="fb-reply-title">
-                        <span>💬 Phản hồi từ Ban Quản Lý:</span>
+                        <span>Phản hồi từ Ban Quản Lý:</span>
                         {item.repliedAt && (
                           <span style={{ fontSize: '0.75rem', fontWeight: 400, color: '#15803d' }}>
                             {formatDateTime(item.repliedAt)}
@@ -572,7 +572,7 @@ export const FeedbackManagementPage: React.FC = () => {
                       className="btn btn-primary"
                       onClick={() => openReplyModal(item)}
                     >
-                      {item.reply ? '✏️ Sửa câu trả lời' : '💬 Soạn phản hồi'}
+                      {item.reply ? 'Sửa câu trả lời' : 'Soạn phản hồi'}
                     </button>
 
                     <button
@@ -584,8 +584,8 @@ export const FeedbackManagementPage: React.FC = () => {
                       {statusUpdatingId === item.id
                         ? 'Đang lưu...'
                         : item.isResolved
-                        ? '↩ Mở lại'
-                        : '✓ Đã xong'}
+                        ? 'Mở lại'
+                        : 'Đã xong'}
                     </button>
                   </div>
 
@@ -595,7 +595,7 @@ export const FeedbackManagementPage: React.FC = () => {
                     style={{ flex: 'none', width: '100%', minHeight: '38px', fontSize: '0.875rem' }}
                     onClick={() => setViewingFeedback(item)}
                   >
-                    📄 Xem chi tiết toàn diện
+                    Xem chi tiết toàn diện
                   </button>
                 </div>
               </article>
@@ -616,7 +616,7 @@ export const FeedbackManagementPage: React.FC = () => {
                 disabled={pagination.page <= 1 || loading}
                 onClick={() => fetchFeedbacks(pagination.page - 1)}
               >
-                ◀ Trang trước
+                Trang trước
               </button>
               <button
                 type="button"
@@ -624,7 +624,7 @@ export const FeedbackManagementPage: React.FC = () => {
                 disabled={pagination.page >= pagination.totalPages || loading}
                 onClick={() => fetchFeedbacks(pagination.page + 1)}
               >
-                Trang sau ▶
+                Trang sau
               </button>
             </div>
           </nav>
@@ -658,7 +658,7 @@ export const FeedbackManagementPage: React.FC = () => {
           role="status"
           aria-live="polite"
         >
-          <span>{toast.type === 'success' ? '✓' : '⚠️'}</span>
+          <span>{toast.type === 'success' ? '' : ''}</span>
           <span>{toast.message}</span>
           <button
             type="button"

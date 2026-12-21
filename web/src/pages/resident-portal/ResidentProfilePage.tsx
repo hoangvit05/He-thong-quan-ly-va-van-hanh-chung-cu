@@ -180,7 +180,7 @@ export const ResidentProfilePage: React.FC = () => {
       <FeatureHeader
         accent="sky"
         eyebrow="Cổng cư dân"
-        icon="🏠"
+        icon=""
         title="Căn hộ của tôi"
         description="Thông tin cá nhân, căn hộ đang cư trú và quản lý bảo mật tài khoản"
         actions={

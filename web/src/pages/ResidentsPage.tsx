@@ -910,7 +910,7 @@ export const ResidentsPage: React.FC = () => {
       <FeatureHeader
         accent="blue"
         eyebrow="Vận hành tòa nhà"
-        icon="🏢"
+        icon=""
         title="Quản Lý Căn Hộ & Phê Duyệt Cư Dân"
         description="Theo dõi danh mục căn hộ, chỉ số sử dụng và duyệt thành viên mới vào tòa nhà."
         actions={
@@ -991,7 +991,7 @@ export const ResidentsPage: React.FC = () => {
               : 'border-transparent text-slate-600 hover:text-blue-700 hover:bg-blue-50/40'
           }`}
         >
-          <span>🏢 Danh mục Căn hộ ({roomsPagination.total})</span>
+          <span>Danh mục Căn hộ ({roomsPagination.total})</span>
         </button>
         <button
           type="button"
@@ -1002,7 +1002,7 @@ export const ResidentsPage: React.FC = () => {
               : 'border-transparent text-slate-600 hover:text-cyan-800 hover:bg-cyan-50/40'
           }`}
         >
-          <span>👥 Cư dân Tòa nhà ({residentsPagination.total})</span>
+          <span>Cư dân Tòa nhà ({residentsPagination.total})</span>
           {stats.pendingResidents !== null && stats.pendingResidents > 0 && (
             <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[11px] font-black flex items-center justify-center">
               {stats.pendingResidents}

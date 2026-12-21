@@ -344,7 +344,7 @@ export const AdminAccountsPage: React.FC = () => {
       <FeatureHeader
         accent="rose"
         eyebrow="Quản trị hệ thống"
-        icon="🛡️"
+        icon=""
         title="Quản Lý Tài Khoản Ban Quản Lý & Thợ Kỹ Thuật"
         description="Cấp tài khoản nhân sự mới, chỉnh sửa thông tin, đặt lại mật khẩu và quản lý trạng thái kích hoạt."
         actions={
@@ -354,7 +354,7 @@ export const AdminAccountsPage: React.FC = () => {
             onClick={() => fetchAccounts(1)}
             className="min-h-[44px] text-xs font-semibold bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 px-4 py-2 rounded-lg transition disabled:opacity-50 shadow-sm"
           >
-            🔄 Làm mới danh sách
+            Làm mới danh sách
           </button>
         }
       />

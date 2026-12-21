@@ -54,7 +54,7 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
 
       <div className="task-card-body">
         <div className="task-location-row">
-          <span>📍</span>
+          <span></span>
           <span>
             {ticket.room ? (
               <>
@@ -78,7 +78,7 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
               className="phone-link"
               title="Bấm để gọi điện cho cư dân"
             >
-              📞 {ticket.resident.phone}
+              {ticket.resident.phone}
             </a>
           ) : (
             <span style={{ color: '#94a3b8' }}>Chưa có SĐT</span>
@@ -87,7 +87,7 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
 
         <div>
           <span className="task-category-tag">
-            🏷️ Phân loại: {formatTicketCategoryLabel(ticket.category)}
+            Phân loại: {formatTicketCategoryLabel(ticket.category)}
           </span>
           <h3 className="task-title">
             {ticket.title || `Báo hỏng: ${formatTicketCategoryLabel(ticket.category)}`}
@@ -100,7 +100,7 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
         {hasMedia && (
           <div>
             <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#475569', marginBottom: '0.375rem' }}>
-              📸 Tệp hiện trạng sự cố cư dân gửi:
+              Tệp hiện trạng sự cố cư dân gửi:
             </div>
             <SecureMediaViewer
               mediaUrl={ticket.mediaUrl!}
@@ -120,7 +120,7 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
         {ticket.materials && (
           <div className="task-materials-box">
             <div className="task-materials-title">
-              <span>📦</span>
+              <span></span>
               <span>Vật tư thay thế đã kê khai:</span>
             </div>
             <p className="task-materials-content">{ticket.materials}</p>
@@ -130,7 +130,7 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
         {hasCompletedMedia && (
           <div>
             <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#047857', marginBottom: '0.375rem' }}>
-              ✅ Tệp nghiệm thu sau khi sửa xong:
+              Tệp nghiệm thu sau khi sửa xong:
             </div>
             <SecureMediaViewer
               mediaUrl={ticket.completedMediaUrl!}
@@ -176,7 +176,7 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
               className="btn btn-primary"
               onClick={() => onAccept(ticket)}
             >
-              ▶ Bắt đầu sửa chữa (Nhận việc)
+              Bắt đầu sửa chữa (Nhận việc)
             </button>
           )}
 
@@ -187,7 +187,7 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
                 className="btn btn-secondary"
                 onClick={() => onOpenMaterials(ticket)}
               >
-                📝 Kê khai vật tư
+                Kê khai vật tư
               </button>
 
               <button
@@ -195,7 +195,7 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
                 className="btn btn-success"
                 onClick={() => onOpenComplete(ticket)}
               >
-                ✓ Báo hoàn thành việc
+                Báo hoàn thành việc
               </button>
             </>
           )}
@@ -207,7 +207,7 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
                 className="btn btn-secondary"
                 onClick={() => onOpenMaterials(ticket)}
               >
-                ✏️ Cập nhật bổ sung vật tư
+                Cập nhật bổ sung vật tư
               </button>
               <div
                 style={{
@@ -239,7 +239,7 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
                 borderRadius: '0.375rem',
               }}
             >
-              🔒 Phiếu đã đóng hoàn tất và lưu trữ hồ sơ.
+              Phiếu đã đóng hoàn tất và lưu trữ hồ sơ.
             </div>
           )}
         </div>
@@ -250,7 +250,7 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
           style={{ flex: 'none', width: '100%' }}
           onClick={() => onViewDetail(ticket)}
         >
-          📄 Xem chi tiết phiếu sự cố
+          Xem chi tiết phiếu sự cố
         </button>
       </div>
     </article>

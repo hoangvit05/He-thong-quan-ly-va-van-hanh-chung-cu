@@ -66,7 +66,7 @@ export const TechnicianFilterBar: React.FC<TechnicianFilterBarProps> = ({
         <input
           type="text"
           className="form-input"
-          placeholder="🔍 Tìm theo số phòng, tiêu đề hoặc nội dung sự cố..."
+          placeholder="Tìm theo số phòng, tiêu đề hoặc nội dung sự cố..."
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
         />
@@ -90,7 +90,7 @@ export const TechnicianFilterBar: React.FC<TechnicianFilterBarProps> = ({
           onClick={onRefresh}
           title="Làm mới danh sách công việc"
         >
-          🔄 Tải lại dữ liệu
+          Tải lại dữ liệu
         </button>
       </div>
     </section>

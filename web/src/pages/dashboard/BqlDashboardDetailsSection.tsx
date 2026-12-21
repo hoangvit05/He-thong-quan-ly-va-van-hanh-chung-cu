@@ -52,48 +52,48 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
                 onClick={() => onNavigate('/residents')}
                 className="min-h-[48px] text-left px-3.5 py-2.5 rounded-xl border border-blue-200 border-l-4 border-l-blue-600 bg-blue-50/60 hover:bg-blue-50 text-blue-950 font-semibold text-sm transition flex items-center justify-between gap-2"
               >
-                <span>🏢 Quản lý Căn hộ</span>
-                <span className="text-xs font-bold text-blue-700">Mở →</span>
+                <span>Quản lý Căn hộ</span>
+                <span className="text-xs font-bold text-blue-700">Mở</span>
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('/residents')}
                 className="min-h-[48px] text-left px-3.5 py-2.5 rounded-xl border border-sky-200 border-l-4 border-l-sky-600 bg-sky-50/60 hover:bg-sky-50 text-sky-950 font-semibold text-sm transition flex items-center justify-between gap-2"
               >
-                <span>👤 Duyệt Cư dân mới</span>
-                <span className="text-xs font-bold text-sky-700">Mở →</span>
+                <span>Duyệt Cư dân mới</span>
+                <span className="text-xs font-bold text-sky-700">Mở</span>
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('/tickets/dispatch')}
                 className="min-h-[48px] text-left px-3.5 py-2.5 rounded-xl border border-orange-200 border-l-4 border-l-orange-600 bg-orange-50/60 hover:bg-orange-50 text-orange-950 font-semibold text-sm transition flex items-center justify-between gap-2"
               >
-                <span>🔧 Bảng điều phối sự cố</span>
-                <span className="text-xs font-bold text-orange-700">Mở →</span>
+                <span>Bảng điều phối sự cố</span>
+                <span className="text-xs font-bold text-orange-700">Mở</span>
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('/billing')}
                 className="min-h-[48px] text-left px-3.5 py-2.5 rounded-xl border border-emerald-200 border-l-4 border-l-emerald-600 bg-emerald-50/60 hover:bg-emerald-50 text-emerald-950 font-semibold text-sm transition flex items-center justify-between gap-2"
               >
-                <span>💳 Lập hóa đơn & Biểu phí</span>
-                <span className="text-xs font-bold text-emerald-700">Mở →</span>
+                <span>Lập hóa đơn & Biểu phí</span>
+                <span className="text-xs font-bold text-emerald-700">Mở</span>
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('/announcements')}
                 className="min-h-[48px] text-left px-3.5 py-2.5 rounded-xl border border-cyan-200 border-l-4 border-l-cyan-600 bg-cyan-50/60 hover:bg-cyan-50 text-cyan-950 font-semibold text-sm transition flex items-center justify-between gap-2"
               >
-                <span>📢 Phát thông báo tòa nhà</span>
-                <span className="text-xs font-bold text-cyan-700">Mở →</span>
+                <span>Phát thông báo tòa nhà</span>
+                <span className="text-xs font-bold text-cyan-700">Mở</span>
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('/feedback')}
                 className="min-h-[48px] text-left px-3.5 py-2.5 rounded-xl border border-violet-200 border-l-4 border-l-violet-600 bg-violet-50/60 hover:bg-violet-50 text-violet-950 font-semibold text-sm transition flex items-center justify-between gap-2"
               >
-                <span>📬 Hòm thư góp ý ({stats.feedbackPending} chờ xử lý)</span>
-                <span className="text-xs font-bold text-violet-700">Mở →</span>
+                <span>Hòm thư góp ý ({stats.feedbackPending} chờ xử lý)</span>
+                <span className="text-xs font-bold text-violet-700">Mở</span>
               </button>
             </div>
           ) : (
@@ -102,7 +102,7 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
                 Tài khoản Quản trị viên có thể xem tổng quan số liệu tại đây và thao tác quản trị nhân sự tại phân hệ Tài khoản.
               </p>
               <Button variant="primary" size="md" onClick={() => onNavigate('/admin/accounts')}>
-                👤 Quản lý tài khoản nhân sự
+                Quản lý tài khoản nhân sự
               </Button>
             </div>
           )}
@@ -133,7 +133,7 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
               <LoadingSpinner text="Đang nạp sự cố..." />
             ) : urgentTickets.length === 0 ? (
               <div className="p-6 text-center text-slate-500 text-sm font-medium">
-                ✨ Không có sự cố nào đang chờ gán thợ.
+                Không có sự cố nào đang chờ gán thợ.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -187,7 +187,7 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
               <LoadingSpinner text="Đang nạp góp ý..." />
             ) : urgentFeedback.length === 0 ? (
               <div className="p-6 text-center text-slate-500 text-sm font-medium">
-                ✨ Đã phản hồi và giải quyết hết ý kiến cư dân.
+                Đã phản hồi và giải quyết hết ý kiến cư dân.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">

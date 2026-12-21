@@ -92,7 +92,7 @@ export const ResidentNotificationsPage: React.FC = () => {
       <FeatureHeader
         accent="cyan"
         eyebrow="Bảng tin tòa nhà"
-        icon="🔔"
+        icon=""
         title="Bảng tin tòa nhà"
         description="Thông báo chung và tin gửi riêng cho căn hộ của bạn"
         actions={

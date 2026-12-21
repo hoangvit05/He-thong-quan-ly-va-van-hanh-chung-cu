@@ -118,7 +118,7 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
                         </span>
                         {t.isDuplicate && (
                           <div>
-                            <Badge variant="warning">⚠️ Trùng lặp 24h</Badge>
+                            <Badge variant="warning">Trùng lặp 24h</Badge>
                           </div>
                         )}
                       </div>
@@ -134,7 +134,7 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
                         </span>
                         {t.resident?.phone && (
                           <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                            📞 {t.resident.phone}
+                            {t.resident.phone}
                           </span>
                         )}
                       </div>
@@ -163,12 +163,12 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
                         </p>
                         {isSafeMediaUrl(t.mediaUrl) && (
                           <span style={{ fontSize: '0.75rem', color: 'var(--primary-color, #2563eb)' }}>
-                            📷 Có đính kèm sự cố
+                            Có đính kèm sự cố
                           </span>
                         )}
                         {isSafeMediaUrl(t.completedMediaUrl) && (
                           <span style={{ fontSize: '0.75rem', color: '#047857' }}>
-                            ✅ Có tệp nghiệm thu
+                            Có tệp nghiệm thu
                           </span>
                         )}
                       </div>
@@ -182,7 +182,7 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
                       {t.technician ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.125rem' }}>
                           <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                            🛠️ {t.technician.fullName}
+                            {t.technician.fullName}
                           </span>
                           {t.technician.phone && (
                             <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
@@ -205,7 +205,7 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
                           onClick={() => onOpenDetailModal(t)}
                           title="Xem chi tiết phiếu sự cố"
                         >
-                          👁️ Chi tiết
+                          Chi tiết
                         </Button>
                         {t.status !== 'COMPLETED' && t.status !== 'CLOSED' && (
                           <Button
@@ -214,7 +214,7 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
                             onClick={() => onOpenAssignModal(t)}
                             title={t.technicianId ? 'Điều chuyển thợ kỹ thuật khác' : 'Phân công thợ kỹ thuật'}
                           >
-                            {t.technicianId ? '🔄 Đổi thợ' : '🛠️ Gán việc'}
+                            {t.technicianId ? 'Đổi thợ' : 'Gán việc'}
                           </Button>
                         )}
                       </div>

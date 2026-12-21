@@ -91,7 +91,7 @@ export const CreateAnnouncementModal: React.FC<CreateAnnouncementModalProps> = (
                     checked={scope === 'ALL'}
                     onChange={() => onChangeScope('ALL')}
                   />
-                  📢 Toàn bộ cư dân tòa nhà
+                  Toàn bộ cư dân tòa nhà
                 </label>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', fontSize: '0.9375rem', cursor: 'pointer' }}>
                   <input
@@ -100,7 +100,7 @@ export const CreateAnnouncementModal: React.FC<CreateAnnouncementModalProps> = (
                     checked={scope === 'ROOM'}
                     onChange={() => onChangeScope('ROOM')}
                   />
-                  🏠 Gửi riêng 1 căn hộ cụ thể
+                  Gửi riêng 1 căn hộ cụ thể
                 </label>
               </div>
             </div>
@@ -112,7 +112,7 @@ export const CreateAnnouncementModal: React.FC<CreateAnnouncementModalProps> = (
                 </label>
                 {roomsTruncationWarning && (
                   <p role="status" style={{ fontSize: '0.75rem', color: '#92400e', marginBottom: '0.375rem' }}>
-                    ⚠️ {roomsTruncationWarning}
+                    {roomsTruncationWarning}
                   </p>
                 )}
                 {availableRooms.length > 0 ? (
@@ -162,7 +162,7 @@ export const CreateAnnouncementModal: React.FC<CreateAnnouncementModalProps> = (
 
             {error && (
               <div style={{ padding: '0.75rem', background: '#fee2e2', color: '#991b1b', borderRadius: '0.375rem', fontSize: '0.875rem' }}>
-                ⚠️ {error}
+                {error}
               </div>
             )}
           </div>
@@ -227,11 +227,11 @@ export const AnnouncementDetailModal: React.FC<AnnouncementDetailModalProps> = (
             <div>
               {item.targetRoom ? (
                 <span className="scope-badge badge-room">
-                  🏠 Gửi riêng: Căn hộ P.{item.targetRoom}
+                  Gửi riêng: Căn hộ P.{item.targetRoom}
                 </span>
               ) : (
                 <span className="scope-badge badge-general">
-                  📢 Thông báo chung toàn tòa nhà
+                  Thông báo chung toàn tòa nhà
                 </span>
               )}
             </div>

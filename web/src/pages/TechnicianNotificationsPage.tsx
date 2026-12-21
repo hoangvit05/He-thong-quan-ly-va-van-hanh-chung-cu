@@ -64,7 +64,7 @@ export const TechnicianNotificationsPage: React.FC = () => {
       <FeatureHeader
         accent="cyan"
         eyebrow="Bảng tin tòa nhà"
-        icon="📢"
+        icon=""
         title="Bảng tin tòa nhà"
         description="Thông báo chung toàn tòa nhà dành cho kỹ thuật viên (lịch cắt điện/nước, bảo trì)"
         actions={

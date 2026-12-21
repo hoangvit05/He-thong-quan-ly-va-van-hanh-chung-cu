@@ -96,7 +96,7 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
           fontSize: '0.8125rem',
         }}
       >
-        <span>⏳</span>
+        <span></span>
         <span>Đang tải quyền xem tệp đính kèm...</span>
       </div>
     );
@@ -119,7 +119,7 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
           fontSize: '0.8125rem',
         }}
       >
-        <span>⚠️ {errorMsg || 'Không thể hiển thị tệp đính kèm.'}</span>
+        <span>{errorMsg || 'Không thể hiển thị tệp đính kèm.'}</span>
         <button
           type="button"
           onClick={handleRetry}
@@ -135,7 +135,7 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
             cursor: 'pointer',
           }}
         >
-          🔄 Thử tải lại
+          Thử tải lại
         </button>
       </div>
     );
@@ -175,7 +175,7 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
                 cursor: 'pointer',
               }}
             >
-              🔍 Phóng to video
+              Phóng to video
             </button>
           )}
         </div>

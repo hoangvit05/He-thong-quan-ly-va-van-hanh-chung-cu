@@ -343,7 +343,7 @@ export const TicketRatingTab: React.FC = () => {
                             : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                         }`}
                       >
-                        {'★'.repeat(star)} ({star} sao)
+                        {''.repeat(star)} ({star} sao)
                       </button>
                     ))}
                   </div>

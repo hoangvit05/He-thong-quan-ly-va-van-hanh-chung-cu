@@ -120,14 +120,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen = false, onCloseM
                         {({ isActive }) => (
                           <>
                             <span className="flex items-center gap-2.5 min-w-0">
-                              <span
-                                className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0 transition ${
-                                  isActive ? 'bg-white/20 text-white' : accentStyle.navBadgeBg
-                                }`}
-                                aria-hidden="true"
-                              >
-                                {item.badgeIcon}
-                              </span>
+                              {item.badgeIcon && (
+                                <span
+                                  className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0 transition ${
+                                    isActive ? 'bg-white/20 text-white' : accentStyle.navBadgeBg
+                                  }`}
+                                  aria-hidden="true"
+                                >
+                                  {item.badgeIcon}
+                                </span>
+                              )}
                               <span className="truncate">{item.title}</span>
                             </span>
                             <span

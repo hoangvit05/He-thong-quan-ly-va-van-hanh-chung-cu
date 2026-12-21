@@ -730,7 +730,7 @@ export const BillingManagerPage: React.FC = () => {
       <FeatureHeader
         accent="emerald"
         eyebrow="Tài chính & Kế toán"
-        icon="💳"
+        icon=""
         title="Quản Lý Hóa Đơn & Đối Soát Thanh Toán"
         description="Lập biểu phí định kỳ, kiểm tra thanh toán qua VietQR và đối soát sổ sách kế toán chung cư"
         actions={
@@ -743,10 +743,10 @@ export const BillingManagerPage: React.FC = () => {
               }}
               isLoading={loading}
             >
-              🔄 Tải lại dữ liệu
+              Tải lại dữ liệu
             </Button>
             <Button variant="primary" onClick={handleOpenCreateModal}>
-              ➕ Lập hóa đơn mới
+              Lập hóa đơn mới
             </Button>
           </>
         }

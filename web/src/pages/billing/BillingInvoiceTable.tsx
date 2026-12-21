@@ -184,7 +184,7 @@ export const BillingInvoiceTable: React.FC<BillingInvoiceTableProps> = ({
                             onClick={() => onOpenVietQrModal(inv)}
                             title="Xem mã VietQR ngân hàng"
                           >
-                            📱 VietQR
+                            VietQR
                           </Button>
                           {inv.status !== 'PAID' && (
                             <Button
@@ -193,7 +193,7 @@ export const BillingInvoiceTable: React.FC<BillingInvoiceTableProps> = ({
                               onClick={() => onOpenPayModal(inv)}
                               title="Đối soát và ghi nhận thu tiền"
                             >
-                              💵 Thu tiền
+                              Thu tiền
                             </Button>
                           )}
                           {inv.payments && inv.payments.length > 0 && (
@@ -203,7 +203,7 @@ export const BillingInvoiceTable: React.FC<BillingInvoiceTableProps> = ({
                               onClick={() => onViewPayments(inv)}
                               title="Xem lịch sử các đợt nộp tiền"
                             >
-                              📋 Lịch sử
+                              Lịch sử
                             </Button>
                           )}
                         </div>

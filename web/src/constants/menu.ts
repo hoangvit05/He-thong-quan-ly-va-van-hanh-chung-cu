@@ -32,7 +32,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['BQL', 'ADMIN'],
     accent: 'indigo',
     group: 'Tổng quan',
-    badgeIcon: '📊',
+    badgeIcon: '',
   },
   {
     title: 'Quản lý tài khoản',
@@ -40,7 +40,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['ADMIN'],
     accent: 'rose',
     group: 'Quản trị hệ thống',
-    badgeIcon: '🛡️',
+    badgeIcon: '',
   },
   {
     title: 'Cư dân & Căn hộ',
@@ -48,7 +48,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['BQL'],
     accent: 'blue',
     group: 'Vận hành tòa nhà',
-    badgeIcon: '🏢',
+    badgeIcon: '',
   },
   {
     title: 'Điều phối sự cố',
@@ -56,7 +56,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['BQL'],
     accent: 'orange',
     group: 'Vận hành tòa nhà',
-    badgeIcon: '🔧',
+    badgeIcon: '',
   },
   {
     title: 'Nhiệm vụ kỹ thuật',
@@ -64,7 +64,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['TECHNICIAN'],
     accent: 'emerald',
     group: 'Công việc kỹ thuật',
-    badgeIcon: '🛠️',
+    badgeIcon: '',
   },
   {
     title: 'Bảng tin tòa nhà',
@@ -72,7 +72,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['TECHNICIAN'],
     accent: 'cyan',
     group: 'Công việc kỹ thuật',
-    badgeIcon: '📢',
+    badgeIcon: '',
   },
   {
     title: 'Hóa đơn & Thu phí',
@@ -80,7 +80,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['BQL'],
     accent: 'emerald',
     group: 'Tài chính & Giao tiếp',
-    badgeIcon: '💳',
+    badgeIcon: '',
   },
   {
     title: 'Phản ánh & Đóng góp',
@@ -88,7 +88,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['BQL'],
     accent: 'violet',
     group: 'Tài chính & Giao tiếp',
-    badgeIcon: '💬',
+    badgeIcon: '',
   },
   {
     title: 'Thông báo tòa nhà',
@@ -96,7 +96,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['BQL'],
     accent: 'cyan',
     group: 'Tài chính & Giao tiếp',
-    badgeIcon: '📢',
+    badgeIcon: '',
   },
   {
     title: 'Tài khoản & Bảo mật',
@@ -104,7 +104,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['ADMIN', 'BQL', 'TECHNICIAN'],
     accent: 'violet',
     group: 'Cá nhân',
-    badgeIcon: '🔐',
+    badgeIcon: '',
   },
   // Menu dành riêng cho Cư dân (RESIDENT)
   {
@@ -113,7 +113,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['RESIDENT'],
     accent: 'sky',
     group: 'Cổng cư dân',
-    badgeIcon: '🏠',
+    badgeIcon: '',
   },
   {
     title: 'Hỗ trợ sửa chữa',
@@ -121,7 +121,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['RESIDENT'],
     accent: 'orange',
     group: 'Cổng cư dân',
-    badgeIcon: '🔧',
+    badgeIcon: '',
   },
   {
     title: 'Hóa đơn của tôi',
@@ -129,7 +129,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['RESIDENT'],
     accent: 'emerald',
     group: 'Tài chính & Tương tác',
-    badgeIcon: '🧾',
+    badgeIcon: '',
   },
   {
     title: 'Góp ý của tôi',
@@ -137,7 +137,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['RESIDENT'],
     accent: 'violet',
     group: 'Tài chính & Tương tác',
-    badgeIcon: '✉️',
+    badgeIcon: '',
   },
   {
     title: 'Bảng tin tòa nhà',
@@ -145,7 +145,7 @@ export const MENU_ITEMS: MenuItem[] = [
     roles: ['RESIDENT'],
     accent: 'cyan',
     group: 'Tài chính & Tương tác',
-    badgeIcon: '🔔',
+    badgeIcon: '',
   },
 ];
 

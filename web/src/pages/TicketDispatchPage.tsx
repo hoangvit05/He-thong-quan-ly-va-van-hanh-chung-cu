@@ -545,7 +545,7 @@ export const TicketDispatchPage: React.FC = () => {
       <FeatureHeader
         accent="orange"
         eyebrow="Điều phối khẩn cấp"
-        icon="🔧"
+        icon=""
         title="Bảng Điều Phối Sự Cố Kỹ Thuật"
         description="Tiếp nhận báo hỏng, nhận diện sự cố gửi trùng lặp trong 24h và phân công kỹ thuật viên xử lý"
         actions={
@@ -557,7 +557,7 @@ export const TicketDispatchPage: React.FC = () => {
             }}
             isLoading={loading}
           >
-            🔄 Tải lại dữ liệu
+            Tải lại dữ liệu
           </Button>
         }
       />

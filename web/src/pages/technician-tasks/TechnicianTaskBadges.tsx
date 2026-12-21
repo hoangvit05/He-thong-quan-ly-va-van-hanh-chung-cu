@@ -49,7 +49,7 @@ export function renderRatingStars(rating?: number | null): React.ReactNode {
       <div className="stars-row">
         {[1, 2, 3, 4, 5].map((star) => (
           <span key={star} className={`star-item ${star <= stars ? 'star-filled' : 'star-empty'}`}>
-            ★
+
           </span>
         ))}
       </div>

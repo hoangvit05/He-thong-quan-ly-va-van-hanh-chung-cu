@@ -14,7 +14,7 @@ export const ResidentTicketsPage: React.FC = () => {
       <FeatureHeader
         accent="orange"
         eyebrow="Hỗ trợ kỹ thuật"
-        icon="🔧"
+        icon=""
         title="Hỗ trợ sửa chữa & sự cố"
         description="Gửi yêu cầu báo hỏng, theo dõi tiến độ kỹ thuật viên và nghiệm thu đóng phiếu"
       />
@@ -31,7 +31,7 @@ export const ResidentTicketsPage: React.FC = () => {
               : 'bg-orange-50/60 text-orange-800 border-orange-200 hover:bg-orange-50'
           }`}
         >
-          📝 Báo sự cố mới
+          Báo sự cố mới
         </button>
         <button
           type="button"
@@ -44,7 +44,7 @@ export const ResidentTicketsPage: React.FC = () => {
               : 'bg-blue-50/60 text-blue-800 border-blue-200 hover:bg-blue-50'
           }`}
         >
-          ⏱️ Theo dõi tiến độ
+          Theo dõi tiến độ
         </button>
         <button
           type="button"
@@ -57,7 +57,7 @@ export const ResidentTicketsPage: React.FC = () => {
               : 'bg-emerald-50/60 text-emerald-800 border-emerald-200 hover:bg-emerald-50'
           }`}
         >
-          ⭐ Nghiệm thu & đánh giá
+Nghiệm thu & đánh giá
         </button>
       </div>
 

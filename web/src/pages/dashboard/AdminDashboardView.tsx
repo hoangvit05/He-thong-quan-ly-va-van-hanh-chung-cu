@@ -58,7 +58,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       <FeatureHeader
         accent="rose"
         eyebrow="Quản trị hệ thống"
-        icon="🛡️"
+        icon=""
         title={title}
         description="Mô hình Quản trị hệ thống tách bạch: giám sát tài khoản toàn hệ thống và phân quyền nhân sự (không can thiệp hóa đơn/vận hành Ban quản lý)."
         actions={
@@ -129,10 +129,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               className="text-left p-4 rounded-xl border border-rose-200 border-l-4 border-l-rose-600 bg-rose-50/50 hover:bg-rose-50 transition flex items-center justify-between gap-3"
             >
               <div>
-                <div className="text-sm font-bold text-rose-950">🛡️ Quản lý tài khoản nhân sự</div>
+                <div className="text-sm font-bold text-rose-950">Quản lý tài khoản nhân sự</div>
                 <div className="text-xs text-rose-700 mt-0.5">Tạo BQL / Kỹ thuật, sửa thông tin, khóa & đặt lại mật khẩu</div>
               </div>
-              <span className="text-rose-600 font-bold text-sm shrink-0">Mở →</span>
+              <span className="text-rose-600 font-bold text-sm shrink-0">Mở</span>
             </button>
             <button
               type="button"
@@ -140,10 +140,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               className="text-left p-4 rounded-xl border border-violet-200 border-l-4 border-l-violet-600 bg-violet-50/50 hover:bg-violet-50 transition flex items-center justify-between gap-3"
             >
               <div>
-                <div className="text-sm font-bold text-violet-950">🔐 Tài khoản & Bảo mật cá nhân</div>
+                <div className="text-sm font-bold text-violet-950">Tài khoản & Bảo mật cá nhân</div>
                 <div className="text-xs text-violet-700 mt-0.5">Cập nhật liên hệ quản trị và đổi mật khẩu phiên hiện tại</div>
               </div>
-              <span className="text-violet-600 font-bold text-sm shrink-0">Mở →</span>
+              <span className="text-violet-600 font-bold text-sm shrink-0">Mở</span>
             </button>
           </div>
         </CardContent>
