@@ -79,25 +79,24 @@ export async function listAdminUsersHandler(req: Request, res: Response) {
       });
     }
 
-    const { role, page, limit, search } = validation.parsed;
+    const { role, isActive, page, limit, search } = validation.parsed;
 
     // Phân quyền theo nguyên tắc Least Privilege:
     // BQL chỉ được phép xem danh sách TECHNICIAN để phân phối việc sửa chữa
-    let roleFilter: any;
+    const whereCondition: any = {};
     if (currentUser.role === Role.BQL) {
-      roleFilter = Role.TECHNICIAN;
+      whereCondition.role = Role.TECHNICIAN;
     } else {
-      // ADMIN: Nếu có query role hợp lệ thì lọc theo role đó; nếu không thì mặc định xem các role nội bộ
+      if (isActive !== undefined) {
+        whereCondition.isActive = isActive;
+      }
+      // ADMIN: Nếu có query role hợp lệ thì lọc theo role đó; nếu chỉ lọc isActive=false thì xem mọi role bị vô hiệu hóa
       if (role) {
-        roleFilter = role;
-      } else {
-        roleFilter = { in: [Role.ADMIN, Role.BQL, Role.TECHNICIAN] };
+        whereCondition.role = role;
+      } else if (isActive !== false) {
+        whereCondition.role = { in: [Role.ADMIN, Role.BQL, Role.TECHNICIAN] };
       }
     }
-
-    const whereCondition: any = {
-      role: roleFilter,
-    };
 
     if (search) {
       whereCondition.OR = [

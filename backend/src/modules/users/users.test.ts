@@ -1555,6 +1555,41 @@ async function runAllTests() {
       rootNotFound.statusCode === 404,
       'Root App: Route không tồn tại trả về HTTP 404 Not Found'
     );
+
+    // 8.8 Query filter isActive=false trên GET /api/admin/users
+    const badActiveQuery = await invokeAdminUsersRouter({
+      method: 'GET',
+      url: '/?isActive=maybe',
+      user: { id: 1, role: Role.ADMIN },
+      query: { isActive: 'maybe' },
+    });
+    assert(badActiveQuery.statusCode === 400, 'GET /api/admin/users: Từ chối tham số isActive không hợp lệ (400)');
+
+    let capturedInactiveWhere: any = null;
+    const savedFindManyAct = prisma.user.findMany;
+    const savedCountAct = prisma.user.count;
+    try {
+      (prisma.user as any).findMany = async (args: any) => {
+        capturedInactiveWhere = args?.where;
+        return [];
+      };
+      (prisma.user as any).count = async () => 0;
+      const inactiveRes = await invokeAdminUsersRouter({
+        method: 'GET',
+        url: '/?isActive=false',
+        user: { id: 1, role: Role.ADMIN },
+        query: { isActive: 'false' },
+      });
+      assert(
+        inactiveRes.statusCode === 200 &&
+          capturedInactiveWhere?.isActive === false &&
+          capturedInactiveWhere?.role === undefined,
+        'GET /api/admin/users?isActive=false: Lọc mọi tài khoản bị vô hiệu hóa (kể cả cư dân) cho ADMIN'
+      );
+    } finally {
+      prisma.user.findMany = savedFindManyAct;
+      prisma.user.count = savedCountAct;
+    }
   } finally {
     // Khôi phục các method gốc của Prisma
     prisma.user.findMany = originalFindMany;

@@ -6,6 +6,7 @@ export const API_ENDPOINTS = {
   // 1. Phân hệ Auth & Quản lý User (Phụ trách: Đăng Hoàng)
   AUTH: {
     LOGIN: '/api/auth/login',
+    DEMO_SESSIONS: '/api/auth/demo-sessions',
     REGISTER: '/api/auth/register',
     LOGOUT: '/api/auth/logout',
     ME: '/api/auth/me',

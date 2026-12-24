@@ -1,4 +1,7 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
+import axiosClient from '../../api/axiosClient';
+import { API_ENDPOINTS } from '../../api/endpoints';
+import { validateWebPassword } from '../../utils/auth';
 import {
   AlertBanner,
   Badge,
@@ -11,6 +14,7 @@ import {
   LoadingSpinner,
   StatCard,
 } from '../../components/common';
+import { CreateStaffFormCard } from '../admin-accounts/CreateStaffFormCard';
 import { AdminSystemSummary } from './types';
 import { getRoleDisplayName } from '../../constants/menu';
 
@@ -48,10 +52,72 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   adminSummary,
   onNavigate,
 }) => {
-  const staffTotal =
-    (adminSummary?.byRole.ADMIN ?? 0) +
-    (adminSummary?.byRole.BQL ?? 0) +
-    (adminSummary?.byRole.TECHNICIAN ?? 0);
+  const isMountedRef = useRef(true);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [role, setRole] = useState<'BQL' | 'TECHNICIAN'>('BQL');
+  const [creating, setCreating] = useState(false);
+  const [createMsg, setCreateMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const handleCreateStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (creating) return;
+    setCreateMsg(null);
+
+    const trimmedUsername = username.trim();
+    const trimmedFullName = fullName.trim();
+
+    if (trimmedUsername.length < 3 || trimmedUsername.length > 50) {
+      setCreateMsg({ type: 'error', text: 'Tên đăng nhập phải có độ dài từ 3 đến 50 ký tự.' });
+      return;
+    }
+    if (!/^[a-zA-Z0-9_]+$/.test(trimmedUsername)) {
+      setCreateMsg({
+        type: 'error',
+        text: 'Tên đăng nhập chỉ được chứa chữ cái không dấu, số và dấu gạch dưới (_).',
+      });
+      return;
+    }
+    const pwdError = validateWebPassword(password, 'Mật khẩu');
+    if (pwdError) {
+      setCreateMsg({ type: 'error', text: pwdError });
+      return;
+    }
+    if (trimmedFullName.length < 2 || trimmedFullName.length > 100) {
+      setCreateMsg({ type: 'error', text: 'Họ và tên phải có độ dài từ 2 đến 100 ký tự.' });
+      return;
+    }
+
+    setCreating(true);
+    try {
+      await axiosClient.post(API_ENDPOINTS.AUTH.ADMIN_USERS, {
+        username: trimmedUsername,
+        password,
+        fullName: trimmedFullName,
+        role,
+      });
+
+      if (!isMountedRef.current) return;
+      setCreateMsg({ type: 'success', text: `Tạo tài khoản ${getRoleDisplayName(role)} thành công!` });
+      setUsername('');
+      setPassword('');
+      setFullName('');
+      setRole('BQL');
+      onRefresh();
+    } catch (err: unknown) {
+      if (!isMountedRef.current) return;
+      const errObj = err as { message?: string };
+      setCreateMsg({
+        type: 'error',
+        text: errObj?.message || 'Lỗi khi tạo tài khoản nhân viên.',
+      });
+    } finally {
+      if (isMountedRef.current) {
+        setCreating(false);
+      }
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -75,79 +141,48 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
       {errorMsg && <AlertBanner type="error" message={errorMsg} onClose={onDismissError} />}
 
+      {/* 4 khung thống kê theo đúng thứ tự yêu cầu: Ban Quản Lý -> Ban Kĩ Thuật -> Cư Dân -> Tài Khoản Vô Hiệu Hóa */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          title="Tổng tài khoản hệ thống"
-          value={adminSummary?.totalUsers ?? '-'}
-          subtitle={`Đang hoạt động: ${adminSummary?.activeUsers ?? 0}`}
-          colorScheme="rose"
-          onClick={() => onNavigate('/admin/accounts')}
-          badge={<Badge variant="danger" dot>Hệ thống</Badge>}
-        />
-        <StatCard
-          title="Nhân sự vận hành"
-          value={adminSummary ? staffTotal : '-'}
-          subtitle={`BQL: ${adminSummary?.byRole.BQL ?? 0} · Thợ: ${adminSummary?.byRole.TECHNICIAN ?? 0}`}
+          title="Ban Quản Lý"
+          value={adminSummary?.byRole.BQL ?? '-'}
           colorScheme="indigo"
-          onClick={() => onNavigate('/admin/accounts')}
-          badge={<Badge variant="primary">Quản trị: {adminSummary?.byRole.ADMIN ?? 0}</Badge>}
+          onClick={() => onNavigate('/admin/accounts/bql')}
         />
         <StatCard
-          title="Tài khoản bị khóa"
-          value={adminSummary?.inactiveUsers ?? '-'}
-          subtitle="Đã vô hiệu hóa trên hệ thống"
-          colorScheme={(adminSummary?.inactiveUsers ?? 0) > 0 ? 'amber' : 'emerald'}
-          onClick={() => onNavigate('/admin/accounts')}
-          badge={
-            (adminSummary?.inactiveUsers ?? 0) > 0 ? (
-              <Badge variant="warning" dot>Đang khóa</Badge>
-            ) : (
-              <Badge variant="success">An toàn</Badge>
-            )
-          }
+          title="Ban Kĩ Thuật"
+          value={adminSummary?.byRole.TECHNICIAN ?? '-'}
+          colorScheme="emerald"
+          onClick={() => onNavigate('/admin/accounts/technician')}
         />
         <StatCard
-          title="Tài khoản cư dân"
+          title="Cư Dân"
           value={adminSummary?.byRole.RESIDENT ?? '-'}
-          subtitle={`Chờ BQL duyệt: ${adminSummary?.pendingResidents ?? 0}`}
           colorScheme="sky"
-          badge={<Badge variant="sky">Do BQL duyệt</Badge>}
+          onClick={() => onNavigate('/admin/accounts/resident')}
+        />
+        <StatCard
+          title="Tài Khoản Vô Hiệu Hóa"
+          value={adminSummary?.inactiveUsers ?? '-'}
+          colorScheme="rose"
+          onClick={() => onNavigate('/admin/accounts/inactive')}
         />
       </div>
 
-      <Card className="border-t-4 border-t-rose-500">
-        <CardHeader className="pb-3 bg-rose-50/40">
-          <CardTitle className="text-sm uppercase tracking-wider text-rose-800 font-bold">
-            Lối tắt điều hướng quản trị hệ thống
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="pt-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => onNavigate('/admin/accounts')}
-              className="text-left p-4 rounded-xl border border-rose-200 border-l-4 border-l-rose-600 bg-rose-50/50 hover:bg-rose-50 transition flex items-center justify-between gap-3"
-            >
-              <div>
-                <div className="text-sm font-bold text-rose-950">Quản lý tài khoản nhân sự</div>
-                <div className="text-xs text-rose-700 mt-0.5">Tạo BQL / Kỹ thuật, sửa thông tin, khóa & đặt lại mật khẩu</div>
-              </div>
-              <span className="text-rose-600 font-bold text-sm shrink-0">Mở</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('/account')}
-              className="text-left p-4 rounded-xl border border-violet-200 border-l-4 border-l-violet-600 bg-violet-50/50 hover:bg-violet-50 transition flex items-center justify-between gap-3"
-            >
-              <div>
-                <div className="text-sm font-bold text-violet-950">Tài khoản & Bảo mật cá nhân</div>
-                <div className="text-xs text-violet-700 mt-0.5">Cập nhật liên hệ quản trị và đổi mật khẩu phiên hiện tại</div>
-              </div>
-              <span className="text-violet-600 font-bold text-sm shrink-0">Mở</span>
-            </button>
-          </div>
-        </CardContent>
-      </Card>
+      {/* Form tạo tài khoản nhân viên mới trực tiếp trên Bàn làm việc tổng quan */}
+      <CreateStaffFormCard
+        username={username}
+        setUsername={setUsername}
+        password={password}
+        setPassword={setPassword}
+        fullName={fullName}
+        setFullName={setFullName}
+        role={role}
+        setRole={setRole}
+        loading={creating}
+        createMsg={createMsg}
+        onSubmit={handleCreateStaff}
+      />
 
       <Card className="border-t-4 border-t-indigo-500">
         <CardHeader className="flex flex-row items-center justify-between pb-3 bg-indigo-50/35">

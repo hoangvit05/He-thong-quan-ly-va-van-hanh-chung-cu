@@ -1,8 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { getStoredUser, validateWebPassword } from '../utils/auth';
 import { AppRole, getRoleDisplayName } from '../constants/menu';
+import { type FeatureAccent } from '../constants/theme';
 import {
   StaffAccount,
   PaginationMeta,
@@ -15,7 +17,101 @@ import { FeatureHeader } from '../components/common';
 
 export type { StaffAccount };
 
-export const AdminAccountsPage: React.FC = () => {
+export type AdminAccountCategory = 'ALL_STAFF' | 'BQL' | 'TECHNICIAN' | 'RESIDENT' | 'INACTIVE';
+
+interface AdminAccountsPageProps {
+  category?: AdminAccountCategory;
+}
+
+const CATEGORY_META: Record<
+  AdminAccountCategory,
+  {
+    accent: FeatureAccent;
+    eyebrow: string;
+    icon: string;
+    title: string;
+    description: string;
+    queryString: string;
+    tableTopBorder: string;
+    theadBg: string;
+    emptyText: string;
+  }
+> = {
+  ALL_STAFF: {
+    accent: 'rose',
+    eyebrow: 'Quản trị hệ thống',
+    icon: '',
+    title: 'Quản Lý Tài Khoản Ban Quản Lý & Thợ Kỹ Thuật',
+    description: 'Cấp tài khoản nhân sự mới, chỉnh sửa thông tin, đặt lại mật khẩu và quản lý trạng thái kích hoạt.',
+    queryString: '',
+    tableTopBorder: 'border-t-rose-500',
+    theadBg: 'bg-rose-50/70 text-rose-900 border-rose-100',
+    emptyText: 'Chưa có tài khoản nhân sự nào.',
+  },
+  BQL: {
+    accent: 'indigo',
+    eyebrow: 'Ban Quản Lý',
+    icon: '',
+    title: 'Danh Sách Tài Khoản Ban Quản Lý',
+    description: 'Quản lý toàn bộ tài khoản thuộc vai trò Ban Quản Lý tòa nhà.',
+    queryString: 'role=BQL&',
+    tableTopBorder: 'border-t-indigo-600',
+    theadBg: 'bg-indigo-50/70 text-indigo-900 border-indigo-100',
+    emptyText: 'Chưa có tài khoản Ban Quản Lý nào.',
+  },
+  TECHNICIAN: {
+    accent: 'emerald',
+    eyebrow: 'Ban Kĩ Thuật',
+    icon: '',
+    title: 'Danh Sách Tài Khoản Ban Kĩ Thuật',
+    description: 'Quản lý toàn bộ tài khoản thuộc đội ngũ kỹ thuật viên.',
+    queryString: 'role=TECHNICIAN&',
+    tableTopBorder: 'border-t-emerald-600',
+    theadBg: 'bg-emerald-50/70 text-emerald-900 border-emerald-100',
+    emptyText: 'Chưa có tài khoản Ban Kĩ Thuật nào.',
+  },
+  RESIDENT: {
+    accent: 'sky',
+    eyebrow: 'Cư Dân',
+    icon: '',
+    title: 'Danh Sách Tài Khoản Cư Dân',
+    description: 'Xem và quản lý trạng thái hoạt động, thông tin liên hệ của các tài khoản cư dân.',
+    queryString: 'role=RESIDENT&',
+    tableTopBorder: 'border-t-sky-600',
+    theadBg: 'bg-sky-50/70 text-sky-900 border-sky-100',
+    emptyText: 'Chưa có tài khoản cư dân nào.',
+  },
+  INACTIVE: {
+    accent: 'rose',
+    eyebrow: 'Tài Khoản Vô Hiệu Hóa',
+    icon: '',
+    title: 'Danh Sách Tài Khoản Vô Hiệu Hóa',
+    description: 'Theo dõi và kích hoạt lại các tài khoản đang bị vô hiệu hóa trên toàn hệ thống.',
+    queryString: 'isActive=false&',
+    tableTopBorder: 'border-t-rose-600',
+    theadBg: 'bg-rose-50/70 text-rose-900 border-rose-100',
+    emptyText: 'Hiện không có tài khoản nào đang bị vô hiệu hóa.',
+  },
+};
+
+const CATEGORY_TABS: Array<{
+  key: Exclude<AdminAccountCategory, 'ALL_STAFF'>;
+  label: string;
+  path: string;
+  activeClass: string;
+}> = [
+  { key: 'BQL', label: 'Ban Quản Lý', path: '/admin/accounts/bql', activeClass: 'bg-indigo-600 text-white border-indigo-600 shadow-sm' },
+  { key: 'TECHNICIAN', label: 'Ban Kĩ Thuật', path: '/admin/accounts/technician', activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' },
+  { key: 'RESIDENT', label: 'Cư Dân', path: '/admin/accounts/resident', activeClass: 'bg-sky-600 text-white border-sky-600 shadow-sm' },
+  { key: 'INACTIVE', label: 'Tài Khoản Vô Hiệu Hóa', path: '/admin/accounts/inactive', activeClass: 'bg-rose-600 text-white border-rose-600 shadow-sm' },
+];
+
+export const AdminAccountsPage: React.FC<AdminAccountsPageProps> = ({ category = 'ALL_STAFF' }) => {
+  const navigate = useNavigate();
+  const meta = CATEGORY_META[category];
+  const isDedicatedCategory = category !== 'ALL_STAFF';
+  const showRoomColumn = category === 'RESIDENT' || category === 'INACTIVE';
+
   const [accounts, setAccounts] = useState<StaffAccount[]>([]);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -38,6 +134,7 @@ export const AdminAccountsPage: React.FC = () => {
       isMountedRef.current = false;
     };
   }, []);
+
   const [fetchError, setFetchError] = useState('');
   const [statusToggleId, setStatusToggleId] = useState<number | null>(null);
   const statusToggleLockRef = useRef<boolean>(false);
@@ -58,19 +155,19 @@ export const AdminAccountsPage: React.FC = () => {
   const currentUser = getStoredUser();
   const isAdmin = currentUser?.role === 'ADMIN';
 
-  const fetchAccounts = async (targetPage = 1) => {
+  const fetchAccounts = useCallback(async (targetPage = 1) => {
     const seq = ++fetchAccountsSeqRef.current;
     setFetchError('');
     setTableLoading(true);
     try {
       const result = await executePaginatedRequestFlow(
         targetPage,
-        (page) => axiosClient.get(`${API_ENDPOINTS.AUTH.ADMIN_USERS}?page=${page}&limit=10`),
+        (page) => axiosClient.get(`${API_ENDPOINTS.AUTH.ADMIN_USERS}?${meta.queryString}page=${page}&limit=10`),
         DEFAULT_MAX_RECOVERY_ATTEMPTS
       );
 
       if (seq !== fetchAccountsSeqRef.current || !isMountedRef.current) {
-        return; // Stale request or unmounted component
+        return;
       }
 
       if (!result.success) {
@@ -80,7 +177,6 @@ export const AdminAccountsPage: React.FC = () => {
         return;
       }
 
-      // Đảm bảo dữ liệu và pagination metadata luôn đồng nhất từ cùng 1 phản hồi hợp lệ
       setAccounts(result.users);
       setPaginationMeta(result.pagination);
     } catch (e: unknown) {
@@ -96,11 +192,12 @@ export const AdminAccountsPage: React.FC = () => {
         setTableLoading(false);
       }
     }
-  };
+  }, [meta.queryString]);
 
   useEffect(() => {
+    setCreateMsg(null);
     fetchAccounts(1);
-  }, []);
+  }, [fetchAccounts]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,7 +241,6 @@ export const AdminAccountsPage: React.FC = () => {
 
     setLoading(true);
     try {
-      // Backend POST /api/admin/users payload: { username, password, fullName, role }
       await axiosClient.post(API_ENDPOINTS.AUTH.ADMIN_USERS, {
         username: trimmedUsername,
         password,
@@ -184,9 +280,13 @@ export const AdminAccountsPage: React.FC = () => {
         isActive: nextIsActive,
       })) as unknown as { message?: string };
       if (!isMountedRef.current) return;
-      setAccounts((prev) =>
-        prev.map((item) => (item.id === account.id ? { ...item, isActive: nextIsActive } : item))
-      );
+      if (category === 'INACTIVE' && nextIsActive) {
+        fetchAccounts(paginationMeta.page);
+      } else {
+        setAccounts((prev) =>
+          prev.map((item) => (item.id === account.id ? { ...item, isActive: nextIsActive } : item))
+        );
+      }
       setCreateMsg({
         type: 'success',
         text:
@@ -272,25 +372,22 @@ export const AdminAccountsPage: React.FC = () => {
   const handleSubmitResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetTargetAccount || resetSubmitting) return;
-    const pwdError = validateWebPassword(resetPasswordVal, 'Mật khẩu mới');
-    if (pwdError) {
-      setResetError(pwdError);
+    const pwdErr = validateWebPassword(resetPasswordVal, 'Mật khẩu mới');
+    if (pwdErr) {
+      setResetError(pwdErr);
       return;
     }
 
     setResetSubmitting(true);
     setResetError('');
     try {
-      const res = (await axiosClient.post(
-        API_ENDPOINTS.AUTH.ADMIN_USER_RESET_PASSWORD(resetTargetAccount.id),
-        { newPassword: resetPasswordVal }
-      )) as unknown as { message?: string };
+      const res = (await axiosClient.post(API_ENDPOINTS.AUTH.ADMIN_USER_RESET_PASSWORD(resetTargetAccount.id), {
+        newPassword: resetPasswordVal,
+      })) as unknown as { message?: string };
       if (!isMountedRef.current) return;
       setCreateMsg({
         type: 'success',
-        text:
-          res?.message ||
-          `Đã đặt lại mật khẩu cho ${resetTargetAccount.username} và thu hồi phiên đăng nhập cũ.`,
+        text: res?.message || `Đã đặt lại mật khẩu cho tài khoản ${resetTargetAccount.username}.`,
       });
       setResetTargetAccount(null);
       setResetPasswordVal('');
@@ -339,25 +436,72 @@ export const AdminAccountsPage: React.FC = () => {
     }
   };
 
+  const colSpan = (isAdmin ? 5 : 4) + (showRoomColumn ? 1 : 0);
+
   return (
     <div className="space-y-6">
       <FeatureHeader
-        accent="rose"
-        eyebrow="Quản trị hệ thống"
-        icon=""
-        title="Quản Lý Tài Khoản Ban Quản Lý & Thợ Kỹ Thuật"
-        description="Cấp tài khoản nhân sự mới, chỉnh sửa thông tin, đặt lại mật khẩu và quản lý trạng thái kích hoạt."
+        accent={meta.accent}
+        eyebrow={meta.eyebrow}
+        icon={meta.icon}
+        title={meta.title}
+        description={meta.description}
         actions={
-          <button
-            type="button"
-            disabled={tableLoading}
-            onClick={() => fetchAccounts(1)}
-            className="min-h-[44px] text-xs font-semibold bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 px-4 py-2 rounded-lg transition disabled:opacity-50 shadow-sm"
-          >
-            Làm mới danh sách
-          </button>
+          <>
+            {isDedicatedCategory && (
+              <button
+                type="button"
+                onClick={() => navigate('/dashboard')}
+                className="min-h-[44px] text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-4 py-2 rounded-lg transition shadow-sm"
+              >
+                Về tổng quan
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={tableLoading}
+              onClick={() => fetchAccounts(1)}
+              className="min-h-[44px] text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-4 py-2 rounded-lg transition disabled:opacity-50 shadow-sm"
+            >
+              Làm mới danh sách
+            </button>
+          </>
         }
       />
+
+      {/* Thanh chuyển nhanh giữa 4 giao diện danh mục tài khoản */}
+      <div className="flex flex-wrap gap-2">
+        {CATEGORY_TABS.map((tab) => {
+          const isActive = category === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => navigate(tab.path)}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition ${
+                isActive
+                  ? tab.activeClass
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {createMsg && (
+        <div
+          role={createMsg.type === 'error' ? 'alert' : 'status'}
+          className={`text-sm p-3 rounded-lg border ${
+            createMsg.type === 'success'
+              ? 'text-green-700 bg-green-50 border-green-200'
+              : 'text-red-700 bg-red-50 border-red-200'
+          }`}
+        >
+          {createMsg.text}
+        </div>
+      )}
 
       {fetchError && (
         <div role="alert" className="text-sm text-red-600 bg-red-50 p-3 rounded border border-red-200">
@@ -365,41 +509,50 @@ export const AdminAccountsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Form tạo tài khoản: Chỉ hiển thị và cho phép ADMIN sử dụng */}
-      {isAdmin ? (
-        <CreateStaffFormCard
-          username={username}
-          setUsername={setUsername}
-          password={password}
-          setPassword={setPassword}
-          fullName={fullName}
-          setFullName={setFullName}
-          role={role}
-          setRole={setRole}
-          loading={loading}
-          createMsg={createMsg}
-          onSubmit={handleCreate}
-        />
-      ) : (
-        <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm p-4 rounded-lg">
-          Tài khoản hiện tại không có quyền Quản trị viên. Chỉ Quản trị viên mới có thể tạo thêm tài khoản Ban quản lý hoặc Kỹ thuật viên.
-        </div>
+      {/* Form tạo tài khoản chỉ hiển thị trên /admin/accounts (đã có trên Bàn làm việc tổng quan /dashboard) */}
+      {!isDedicatedCategory && (
+        isAdmin ? (
+          <CreateStaffFormCard
+            username={username}
+            setUsername={setUsername}
+            password={password}
+            setPassword={setPassword}
+            fullName={fullName}
+            setFullName={setFullName}
+            role={role}
+            setRole={setRole}
+            loading={loading}
+            createMsg={null}
+            onSubmit={handleCreate}
+          />
+        ) : (
+          <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm p-4 rounded-lg">
+            Tài khoản hiện tại không có quyền Quản trị viên. Chỉ Quản trị viên mới có thể tạo thêm tài khoản Ban quản lý hoặc Kỹ thuật viên.
+          </div>
+        )
       )}
 
-      {/* Danh sách tài khoản nhân sự */}
-      <div className="bg-white rounded-xl border border-slate-200 border-t-4 border-t-rose-500 shadow-sm overflow-x-auto">
+      {/* Danh sách tài khoản */}
+      <div className={`bg-white rounded-xl border border-slate-200 border-t-4 ${meta.tableTopBorder} shadow-sm overflow-x-auto`}>
         <table className="w-full text-left text-sm text-gray-600">
-          <thead className="bg-rose-50/70 text-xs uppercase font-bold text-rose-900 border-b border-rose-100">
+          <thead className={`text-xs uppercase font-bold border-b ${meta.theadBg}`}>
             <tr>
               <th className="p-3">Họ và tên</th>
               <th className="p-3">Tên đăng nhập</th>
               <th className="p-3">Vai trò</th>
+              {showRoomColumn && <th className="p-3">Căn hộ</th>}
               <th className="p-3">Trạng thái</th>
               {isAdmin && <th className="p-3 text-right">Thao tác</th>}
             </tr>
           </thead>
           <tbody>
-            {accounts.length > 0 ? (
+            {tableLoading ? (
+              <tr>
+                <td colSpan={colSpan} className="p-6 text-center text-slate-500">
+                  Đang tải danh sách tài khoản...
+                </td>
+              </tr>
+            ) : accounts.length > 0 ? (
               accounts.map((acc) => {
                 const isAccountActive = acc.isActive !== false;
                 const isSelf = acc.id === currentUser?.id;
@@ -420,8 +573,13 @@ export const AdminAccountsPage: React.FC = () => {
                 return (
                   <tr key={acc.id} className="border-t hover:bg-gray-50">
                     <td className="p-3 font-medium text-gray-900">{acc.fullName}</td>
-                    <td className="p-3">{acc.username}</td>
+                    <td className="p-3 font-mono text-xs text-slate-700">{acc.username}</td>
                     <td className="p-3">{renderRoleBadge(acc.role)}</td>
+                    {showRoomColumn && (
+                      <td className="p-3 text-xs text-slate-700">
+                        {acc.room?.roomNumber ? `Phòng ${acc.room.roomNumber}` : '—'}
+                      </td>
+                    )}
                     <td className="p-3">{statusBadge}</td>
                     {isAdmin && (
                       <td className="p-3 text-right">
@@ -469,8 +627,8 @@ export const AdminAccountsPage: React.FC = () => {
               })
             ) : (
               <tr>
-                <td colSpan={isAdmin ? 5 : 4} className="p-4 text-center text-gray-400">
-                  Chưa có tài khoản nào được tạo hoặc không có quyền truy vấn.
+                <td colSpan={colSpan} className="p-6 text-center text-gray-400">
+                  {meta.emptyText}
                 </td>
               </tr>
             )}

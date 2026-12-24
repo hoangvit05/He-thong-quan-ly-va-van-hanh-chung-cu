@@ -54,7 +54,7 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRole
           )}
           {isTestMode && (
             <span className="block mt-2 text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg p-2">
-              Đang ở <b>chế độ thử nghiệm</b>: Bạn có thể chọn trực tiếp vai trò phù hợp trên thanh điều hướng phía trên mà không làm mất phiên hiện tại.
+              Đang ở <b>chế độ DEMO</b>: Bạn có thể chọn trực tiếp vai trò phù hợp trên thanh điều hướng phía trên mà không làm mất phiên hiện tại.
             </span>
           )}
         </p>

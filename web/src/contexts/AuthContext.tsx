@@ -3,6 +3,7 @@ import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { MENU_ITEMS } from '../constants/menu';
 import {
+  activateDemoSessions,
   clearAuthSession,
   getAuthSnapshot,
   getRootRedirectPath,
@@ -19,7 +20,12 @@ import {
   type SessionSlotEntry,
   type StoredUser,
 } from '../utils/auth';
-import { getPortalModeConfig, type PortalMode, type PortalModeConfig } from '../utils/portalMode';
+import {
+  getPortalMode,
+  getPortalModeConfig,
+  type PortalMode,
+  type PortalModeConfig,
+} from '../utils/portalMode';
 
 export interface ActorSlotInfo {
   role: AppRole;
@@ -50,6 +56,10 @@ export interface AuthContextValue {
     user: StoredUser,
     targetSlot?: AppRole
   ) => { ok: boolean; error?: string };
+  enterDemoMode: (
+    sessions: Partial<Record<AppRole, { token: string; user: StoredUser }>>,
+    defaultActor?: AppRole
+  ) => { ok: boolean; error?: string };
   switchActor: (
     targetActor: AppRole
   ) => { switched: boolean; hasSession: boolean; activeUser: StoredUser | null };
@@ -72,17 +82,17 @@ function isPathAllowedForRole(role: AppRole, rawPath: string): boolean {
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const modeConfig = useMemo(() => getPortalModeConfig(), []);
-  const mode = modeConfig.mode;
+  const [snapshot, setSnapshot] = useState<AuthSessionSnapshot>(() => getAuthSnapshot(getPortalMode()));
+  const mode = snapshot.mode;
+  const modeConfig = useMemo(() => getPortalModeConfig(mode), [mode]);
 
-  const [snapshot, setSnapshot] = useState<AuthSessionSnapshot>(() => getAuthSnapshot(mode));
   const [isSwitchingActor, setIsSwitchingActor] = useState(false);
   const lastPathsRef = useRef<Partial<Record<AppRole, string>>>({});
   const switchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refreshSnapshot = useCallback(() => {
-    setSnapshot(getAuthSnapshot(mode));
-  }, [mode]);
+    setSnapshot(getAuthSnapshot(getPortalMode()));
+  }, []);
 
   useEffect(() => {
     refreshSnapshot();
@@ -123,12 +133,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const saved = setAuthSession(token, user, 'real');
+      lastPathsRef.current = {};
       refreshSnapshot();
       return saved
         ? { ok: true }
         : { ok: false, error: 'Không thể khởi tạo phiên đăng nhập an toàn.' };
     },
     [mode, refreshSnapshot, snapshot.activeActor]
+  );
+
+  const enterDemoMode = useCallback(
+    (
+      sessions: Partial<Record<AppRole, { token: string; user: StoredUser }>>,
+      defaultActor: AppRole = 'BQL'
+    ): { ok: boolean; error?: string } => {
+      lastPathsRef.current = {};
+      const res = activateDemoSessions(sessions, defaultActor);
+      refreshSnapshot();
+      return res;
+    },
+    [refreshSnapshot]
   );
 
   const switchActor = useCallback(
@@ -279,6 +303,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionEpoch: snapshot.epoch,
       actorSlots,
       loginIntoSession,
+      enterDemoMode,
       switchActor,
       logoutActiveSlot,
       logoutSlot,
@@ -294,6 +319,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isSwitchingActor,
       loggedInCount,
       loginIntoSession,
+      enterDemoMode,
       logoutActiveSlot,
       logoutAllSlots,
       logoutSlot,

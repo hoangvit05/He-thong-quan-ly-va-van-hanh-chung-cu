@@ -133,11 +133,11 @@ export function generateUsers(
     const isPrimaryDemo = i === 0;
     users.push({
       id: currentUserId++,
-      username: isPrimaryDemo ? 'tech111' : `technician_${padIdx}`,
+      username: isPrimaryDemo ? 'bkt111' : `technician_${padIdx}`,
       password: passwordHash,
       fullName: techNames[i] ?? `Kỹ Thuật Viên ${padIdx}`,
       phone: null,
-      email: isPrimaryDemo ? 'tech111@chungcu.internal' : `tech_${padIdx}@chungcu.internal`,
+      email: isPrimaryDemo ? 'bkt111@chungcu.internal' : `tech_${padIdx}@chungcu.internal`,
       role: Role.TECHNICIAN,
       roomId: null,
       isApproved: true,
@@ -180,9 +180,9 @@ export function generateUsers(
     const fullName = `${surname} ${middleName} ${givenName}`;
 
     const isPrimaryDemo = i === 0;
-    const username = isPrimaryDemo ? 'res111' : `cudan_${room.roomNumber}_${unitIndex}`;
+    const username = isPrimaryDemo ? 'cd111' : `cudan_${room.roomNumber}_${unitIndex}`;
     const email = isPrimaryDemo
-      ? 'res111@example.invalid'
+      ? 'cd111@example.invalid'
       : `cudan_${room.roomNumber}_${unitIndex}@example.invalid`;
 
     // Đảm bảo mỗi phòng OCCUPIED có ít nhất 1 cư dân đã được duyệt (unitIndex === 1)

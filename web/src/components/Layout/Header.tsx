@@ -125,7 +125,11 @@ export const Header: React.FC<HeaderProps> = ({
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      await logoutActiveSlot();
+      if (isTestMode) {
+        await logoutAllSlots();
+      } else {
+        await logoutActiveSlot();
+      }
     } finally {
       setLoggingOut(false);
       navigate('/login', { replace: true });
@@ -192,6 +196,14 @@ export const Header: React.FC<HeaderProps> = ({
   const effectiveHighlightedRole =
     variant === 'login' && isTestMode ? selectedLoginSlot ?? activeActor : activeRole ?? activeActor;
   const headerTheme = getActorTheme(effectiveHighlightedRole ?? displayRole);
+  const topLeftActorRole: AppRole | null =
+    activeRole && WEB_PORTAL_ROLES.includes(activeRole) ? activeRole : null;
+  const topLeftIconBg: Record<AppRole, string> = {
+    ADMIN: 'bg-rose-600 shadow-rose-600/25',
+    BQL: 'bg-indigo-600 shadow-indigo-600/25',
+    TECHNICIAN: 'bg-emerald-600 shadow-emerald-600/25',
+    RESIDENT: 'bg-sky-600 shadow-sky-600/25',
+  };
 
   const actorNavContent = (
     <nav
@@ -290,6 +302,16 @@ export const Header: React.FC<HeaderProps> = ({
               </svg>
             </button>
           )}
+          {variant === 'app' && topLeftActorRole && (
+            <div
+              className={`w-9 h-9 rounded-lg text-white flex items-center justify-center shadow-sm shrink-0 ${topLeftIconBg[topLeftActorRole]}`}
+              title={`Vai trò đang đăng nhập: ${ACTOR_META[topLeftActorRole].name}`}
+              aria-label={`Biểu tượng ${ACTOR_META[topLeftActorRole].name}`}
+              data-actor-icon={topLeftActorRole}
+            >
+              {renderActorIcon(topLeftActorRole)}
+            </div>
+          )}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="text-sm md:text-[15px] font-bold text-slate-800 tracking-tight truncate">
@@ -297,7 +319,7 @@ export const Header: React.FC<HeaderProps> = ({
               </h1>
               {isTestMode && (
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
-                  THỬ NGHIỆM
+                  DEMO
                 </span>
               )}
             </div>
@@ -315,8 +337,10 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Khối giữa (Desktop xl+): 4 nút chuyển đổi Actor nằm cùng 1 hàng gọn */}
-        <div className="hidden xl:flex items-center justify-center shrink-0">{actorNavContent}</div>
+        {/* Khối giữa (Desktop xl+): Chỉ hiện 4 nút chuyển đổi Actor khi ở chế độ DEMO */}
+        {isTestMode && (
+          <div className="hidden xl:flex items-center justify-center shrink-0">{actorNavContent}</div>
+        )}
 
         {/* Khối phải: Thông tin phiên hiện tại & Nút Đăng xuất */}
         <div className="flex items-center gap-2 md:gap-3 shrink-0">
@@ -337,7 +361,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={handleLogout}
                 title={
                   isTestMode
-                    ? `Đăng xuất chỉ vai trò ${getRoleDisplayName(activeUser.role)} (giữ nguyên các vai trò khác)`
+                    ? 'Thoát chế độ DEMO và quay về màn hình đăng nhập'
                     : 'Đăng xuất khỏi hệ thống'
                 }
                 className="inline-flex items-center gap-1.5 text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-lg transition min-h-[38px] shadow-sm active:bg-rose-200 disabled:opacity-60 whitespace-nowrap"
@@ -351,7 +375,7 @@ export const Header: React.FC<HeaderProps> = ({
                     d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
                   />
                 </svg>
-                <span>{isTestMode ? `Thoát ${getRoleDisplayName(activeUser.role)}` : 'Đăng xuất'}</span>
+                <span>{isTestMode ? 'Thoát DEMO' : 'Đăng xuất'}</span>
               </button>
 
               {isTestMode && loggedInCount > 1 && (
@@ -360,7 +384,7 @@ export const Header: React.FC<HeaderProps> = ({
                   disabled={loggingOut}
                   onClick={handleLogoutAll}
                   title={`Đăng xuất tất cả ${loggedInCount} phiên đang mở`}
-                  className="hidden md:inline-flex items-center text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 px-2.5 py-1.5 rounded-lg transition min-h-[38px] disabled:opacity-60 whitespace-nowrap"
+                  className="hidden"
                 >
                   Thoát hết ({loggedInCount})
                 </button>
@@ -388,10 +412,12 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Thanh điều hướng 4 Actor cho Tablet/Mobile (< xl), hỗ trợ cuộn ngang mượt */}
-      <div className="xl:hidden px-3 sm:px-4 md:px-6 py-1.5 bg-slate-50/90 border-t border-slate-200">
-        {actorNavContent}
-      </div>
+      {/* Thanh điều hướng 4 Actor cho Tablet/Mobile (< xl), chỉ hiển thị ở chế độ DEMO */}
+      {isTestMode && (
+        <div className="xl:hidden px-3 sm:px-4 md:px-6 py-1.5 bg-slate-50/90 border-t border-slate-200">
+          {actorNavContent}
+        </div>
+      )}
     </header>
   );
 };
