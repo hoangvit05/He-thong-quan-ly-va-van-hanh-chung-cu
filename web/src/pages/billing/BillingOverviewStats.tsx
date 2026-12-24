@@ -42,12 +42,7 @@ export const BillingOverviewStats: React.FC<BillingOverviewStatsProps> = ({
         colorScheme="amber"
       />
       <StatCard
-        title="Đã nộp một phần"
-        value={systemStats.partiallyPaidCount !== null ? systemStats.partiallyPaidCount : (systemStatsLoading ? '...' : '0')}
-        colorScheme="sky"
-      />
-      <StatCard
-        title="Đã thanh toán 100%"
+        title="Đã thanh toán"
         value={systemStats.paidCount !== null ? systemStats.paidCount : (systemStatsLoading ? '...' : '0')}
         colorScheme="emerald"
       />

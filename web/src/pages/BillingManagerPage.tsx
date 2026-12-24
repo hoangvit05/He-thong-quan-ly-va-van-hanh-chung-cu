@@ -260,7 +260,7 @@ export const BillingManagerPage: React.FC = () => {
 
       setSystemStats({
         totalInvoices: total,
-        unpaidCount: unpaid,
+        unpaidCount: unpaid !== null && partial !== null ? unpaid + partial : unpaid,
         partiallyPaidCount: partial,
         incompleteCount: incomplete,
         paidCount: paid,
@@ -442,9 +442,9 @@ export const BillingManagerPage: React.FC = () => {
       setCreateError(waterRes.error || 'Tiền nước không hợp lệ.');
       return;
     }
-    const otherRes = parseDecimalToCents(createFormData.otherFee, 'Phí khác', true, MAX_SAFE_FEE_CENTS);
+    const otherRes = parseDecimalToCents(createFormData.otherFee, 'Tiền điện', true, MAX_SAFE_FEE_CENTS);
     if (!otherRes.isValid) {
-      setCreateError(otherRes.error || 'Phí khác không hợp lệ.');
+      setCreateError(otherRes.error || 'Tiền điện không hợp lệ.');
       return;
     }
 
@@ -545,7 +545,7 @@ export const BillingManagerPage: React.FC = () => {
     if (invoice.status === 'PAID') {
       setActionNotice({
         type: 'error',
-        text: 'Hóa đơn này đã được thanh toán đầy đủ 100%. Không cần đối soát thêm.',
+        text: 'Hóa đơn này đã được thanh toán đầy đủ. Không cần đối soát thêm.',
       });
       return;
     }
@@ -734,21 +734,9 @@ export const BillingManagerPage: React.FC = () => {
         title="Quản Lý Hóa Đơn & Đối Soát Thanh Toán"
         description="Lập biểu phí định kỳ, kiểm tra thanh toán qua VietQR và đối soát sổ sách kế toán chung cư"
         actions={
-          <>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                fetchInvoices(pagination.page);
-                fetchSystemStats();
-              }}
-              isLoading={loading}
-            >
-              Tải lại dữ liệu
-            </Button>
-            <Button variant="primary" onClick={handleOpenCreateModal}>
-              Lập hóa đơn mới
-            </Button>
-          </>
+          <Button variant="primary" onClick={handleOpenCreateModal}>
+            Lập hóa đơn mới
+          </Button>
         }
       />
 

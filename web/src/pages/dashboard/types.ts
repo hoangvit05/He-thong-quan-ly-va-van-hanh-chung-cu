@@ -3,8 +3,7 @@ export interface DashboardStats {
   roomsOccupied: number;
   roomsVacant: number;
   roomsMaintenance: number;
-  residentsApproved: number;
-  residentsPending: number;
+  residentsTotal: number;
   ticketsTotal: number;
   ticketsPending: number;
   ticketsInProgress: number;

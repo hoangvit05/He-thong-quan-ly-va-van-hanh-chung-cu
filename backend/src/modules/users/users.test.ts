@@ -1586,6 +1586,50 @@ async function runAllTests() {
           capturedInactiveWhere?.role === undefined,
         'GET /api/admin/users?isActive=false: Lọc mọi tài khoản bị vô hiệu hóa (kể cả cư dân) cho ADMIN'
       );
+
+      // 8.9 Tìm kiếm theo phòng ("Phòng 101"), tầng ("Tầng 3") và số tầng trực tiếp ("5")
+      capturedInactiveWhere = null;
+      const roomSearchRes = await invokeAdminUsersRouter({
+        method: 'GET',
+        url: '/?role=RESIDENT&search=Ph%C3%B2ng%20101',
+        user: { id: 1, role: Role.ADMIN },
+        query: { role: 'RESIDENT', search: 'Phòng 101' },
+      });
+      assert(
+        roomSearchRes.statusCode === 200 &&
+          Array.isArray(capturedInactiveWhere?.OR) &&
+          capturedInactiveWhere.OR.some((c: any) => c?.room?.is?.roomNumber?.contains === '101'),
+        'GET /api/admin/users?role=RESIDENT&search=Phòng 101: Lọc theo roomNumber "101"'
+      );
+
+      capturedInactiveWhere = null;
+      const floorSearchRes = await invokeAdminUsersRouter({
+        method: 'GET',
+        url: '/?role=RESIDENT&search=T%E1%BA%A7ng%203',
+        user: { id: 1, role: Role.ADMIN },
+        query: { role: 'RESIDENT', search: 'Tầng 3' },
+      });
+      assert(
+        floorSearchRes.statusCode === 200 &&
+          Array.isArray(capturedInactiveWhere?.OR) &&
+          capturedInactiveWhere.OR.some((c: any) => c?.room?.is?.floor === 3),
+        'GET /api/admin/users?role=RESIDENT&search=Tầng 3: Lọc theo floor = 3'
+      );
+
+      capturedInactiveWhere = null;
+      const numFloorSearchRes = await invokeAdminUsersRouter({
+        method: 'GET',
+        url: '/?role=RESIDENT&search=5',
+        user: { id: 1, role: Role.ADMIN },
+        query: { role: 'RESIDENT', search: '5' },
+      });
+      assert(
+        numFloorSearchRes.statusCode === 200 &&
+          Array.isArray(capturedInactiveWhere?.OR) &&
+          capturedInactiveWhere.OR.some((c: any) => c?.room?.is?.roomNumber?.contains === '5') &&
+          capturedInactiveWhere.OR.some((c: any) => c?.room?.is?.floor === 5),
+        'GET /api/admin/users?role=RESIDENT&search=5: Lọc đồng thời roomNumber chứa "5" và floor = 5'
+      );
     } finally {
       prisma.user.findMany = savedFindManyAct;
       prisma.user.count = savedCountAct;

@@ -174,15 +174,6 @@ export const ResidentInvoicesPage: React.FC = () => {
         icon=""
         title="Hóa đơn căn hộ"
         description="Theo dõi phí sinh hoạt hàng tháng, lịch sử thanh toán và thông tin chuyển khoản VietQR"
-        actions={
-          <Button
-            variant="secondary"
-            isLoading={loading}
-            onClick={() => void fetchInvoices(page, filterMonth)}
-          >
-            Tải lại hóa đơn
-          </Button>
-        }
       />
 
       <Card className="border-t-4 border-t-emerald-500">
@@ -347,7 +338,7 @@ export const ResidentInvoicesPage: React.FC = () => {
                 <span className="font-medium">{formatResidentMoney(selectedInvoice.waterFee)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Phí khác</span>
+                <span className="text-slate-500">Tiền điện</span>
                 <span className="font-medium">{formatResidentMoney(selectedInvoice.otherFee)}</span>
               </div>
               <div className="flex justify-between pt-2 border-t border-slate-200 font-bold text-slate-900">

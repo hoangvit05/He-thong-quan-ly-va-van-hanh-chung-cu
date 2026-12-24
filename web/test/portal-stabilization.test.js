@@ -28,7 +28,12 @@ const {
 
 describe('1. Ticket Category Standardization Across Actors & Dataset', () => {
   it('TC-CAT-01: Tất cả giá trị category chuẩn đều khác rỗng và <= 50 ký tự theo API validator', () => {
-    assert.ok(TICKET_CATEGORIES.length >= 13);
+    assert.ok(TICKET_CATEGORIES.length >= 12);
+    assert.strictEqual(
+      TICKET_CATEGORIES.some((c) => c.id === 'fire-safety'),
+      false,
+      'Đã bỏ hạng mục phòng cháy chữa cháy'
+    );
     const seenIds = new Set();
     const seenValues = new Set();
 
@@ -184,10 +189,8 @@ describe('3. Dashboard Role Heading, Favicon & Resident UI Polish', () => {
 
     const residentsSrc = fs.readFileSync(path.join(webRoot, 'src/pages/ResidentsPage.tsx'), 'utf8');
     assert.ok(
-      residentsSrc.includes('CreateResidentModal') &&
-        residentsSrc.includes('roomId: null') &&
-        residentsSrc.includes('API_ENDPOINTS.AUTH.REVOKE_RESIDENT'),
-      'ResidentsPage phải hỗ trợ tạo cư dân, gỡ phòng move-out (roomId: null) và thu hồi duyệt'
+      residentsSrc.includes('CreateResidentModal') && residentsSrc.includes('roomId: null'),
+      'ResidentsPage phải hỗ trợ tạo cư dân và gỡ phòng move-out (roomId: null)'
     );
 
     const timelineSrc = fs.readFileSync(

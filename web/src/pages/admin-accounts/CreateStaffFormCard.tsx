@@ -75,6 +75,7 @@ export const CreateStaffFormCard: React.FC<CreateStaffFormCardProps> = ({
           id="staff-username"
           type="text"
           required
+          autoComplete="off"
           maxLength={50}
           className="w-full min-h-[44px] border rounded px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-indigo-500"
           value={username}
@@ -91,6 +92,7 @@ export const CreateStaffFormCard: React.FC<CreateStaffFormCardProps> = ({
           id="staff-password"
           type="password"
           required
+          autoComplete="new-password"
           maxLength={100}
           className="w-full min-h-[44px] border rounded px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-indigo-500"
           value={password}

@@ -67,11 +67,6 @@ export const TechnicianNotificationsPage: React.FC = () => {
         icon=""
         title="Bảng tin tòa nhà"
         description="Thông báo chung toàn tòa nhà dành cho kỹ thuật viên (lịch cắt điện/nước, bảo trì)"
-        actions={
-          <Button variant="secondary" size="sm" isLoading={loading} onClick={() => void fetchNotices(page)}>
-            Tải lại
-          </Button>
-        }
       />
 
       {error && <AlertBanner type="error" message={error} onClose={() => setError('')} />}

@@ -1,18 +1,32 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { getStoredUser, ApiEnvelope } from '../utils/auth';
-import { StatCard, Button, Badge, AlertBanner, FeatureHeader } from '../components/common';
+import {
+  StatCard,
+  Button,
+  Badge,
+  AlertBanner,
+  FeatureHeader,
+  LoadingSpinner,
+  Modal,
+} from '../components/common';
 import {
   AdminSystemSummary,
   DashboardStats,
-  RecentAnnouncement,
   RecentFeedback,
   RecentTicket,
 } from './dashboard/types';
 import { AdminDashboardView } from './dashboard/AdminDashboardView';
 import { BqlDashboardDetailsSection } from './dashboard/BqlDashboardDetailsSection';
+
+const TicketDispatchPage = React.lazy(() =>
+  import('./TicketDispatchPage').then((m) => ({ default: m.TicketDispatchPage }))
+);
+const FeedbackManagementPage = React.lazy(() =>
+  import('./FeedbackManagementPage').then((m) => ({ default: m.FeedbackManagementPage }))
+);
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -29,8 +43,7 @@ export const DashboardPage: React.FC = () => {
     roomsOccupied: 0,
     roomsVacant: 0,
     roomsMaintenance: 0,
-    residentsApproved: 0,
-    residentsPending: 0,
+    residentsTotal: 0,
     ticketsTotal: 0,
     ticketsPending: 0,
     ticketsInProgress: 0,
@@ -41,8 +54,8 @@ export const DashboardPage: React.FC = () => {
 
   const [urgentTickets, setUrgentTickets] = useState<RecentTicket[]>([]);
   const [urgentFeedback, setUrgentFeedback] = useState<RecentFeedback[]>([]);
-  const [recentNotices, setRecentNotices] = useState<RecentAnnouncement[]>([]);
   const [adminSummary, setAdminSummary] = useState<AdminSystemSummary | null>(null);
+  const [activeModal, setActiveModal] = useState<'tickets' | 'feedback' | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -75,8 +88,7 @@ export const DashboardPage: React.FC = () => {
         roomsOccupiedRes,
         roomsVacantRes,
         roomsMaintenanceRes,
-        residentsApprovedRes,
-        residentsPendingRes,
+        residentsTotalRes,
         ticketsTotalRes,
         ticketsInProgressRes,
         invoicesTotalRes,
@@ -84,14 +96,12 @@ export const DashboardPage: React.FC = () => {
         invoicesPartialRes,
         urgentTicketsRes,
         urgentFeedbackRes,
-        recentNoticesRes,
       ] = await Promise.allSettled([
         axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?page=1&limit=1`),
         axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?status=OCCUPIED&page=1&limit=1`),
         axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?status=VACANT&page=1&limit=1`),
         axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?status=MAINTENANCE&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.AUTH.RESIDENTS}?isApproved=true&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.AUTH.RESIDENTS}?isApproved=false&page=1&limit=1`),
+        axiosClient.get(`${API_ENDPOINTS.AUTH.RESIDENTS}?page=1&limit=1`),
         axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?page=1&limit=1`),
         axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=IN_PROGRESS&page=1&limit=1`),
         axiosClient.get(`${API_ENDPOINTS.INVOICES.LIST}?page=1&limit=1`),
@@ -99,7 +109,6 @@ export const DashboardPage: React.FC = () => {
         axiosClient.get(`${API_ENDPOINTS.INVOICES.LIST}?status=PARTIALLY_PAID&page=1&limit=1`),
         axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=PENDING&page=1&limit=5`),
         axiosClient.get(`${API_ENDPOINTS.FEEDBACK.LIST}?isResolved=false&page=1&limit=5`),
-        axiosClient.get(`${API_ENDPOINTS.NOTIFICATIONS.LIST}?page=1&limit=3`),
       ]);
 
       if (seq !== fetchSeqRef.current || !isMountedRef.current) return;
@@ -125,8 +134,7 @@ export const DashboardPage: React.FC = () => {
         roomsOccupiedRes,
         roomsVacantRes,
         roomsMaintenanceRes,
-        residentsApprovedRes,
-        residentsPendingRes,
+        residentsTotalRes,
         ticketsTotalRes,
         ticketsInProgressRes,
         invoicesTotalRes,
@@ -134,7 +142,6 @@ export const DashboardPage: React.FC = () => {
         invoicesPartialRes,
         urgentTicketsRes,
         urgentFeedbackRes,
-        recentNoticesRes,
       ];
       const rejectedResults = allSettledResults.filter((r) => r.status === 'rejected');
       if (rejectedResults.length === allSettledResults.length) {
@@ -153,8 +160,7 @@ export const DashboardPage: React.FC = () => {
         roomsOccupied: occupiedRooms,
         roomsVacant: getTotal(roomsVacantRes),
         roomsMaintenance: getTotal(roomsMaintenanceRes),
-        residentsApproved: getTotal(residentsApprovedRes),
-        residentsPending: getTotal(residentsPendingRes),
+        residentsTotal: getTotal(residentsTotalRes),
         ticketsTotal: getTotal(ticketsTotalRes),
         ticketsPending: getTotal(urgentTicketsRes),
         ticketsInProgress: getTotal(ticketsInProgressRes),
@@ -165,7 +171,6 @@ export const DashboardPage: React.FC = () => {
 
       setUrgentTickets(getData<RecentTicket>(urgentTicketsRes));
       setUrgentFeedback(getData<RecentFeedback>(urgentFeedbackRes));
-      setRecentNotices(getData<RecentAnnouncement>(recentNoticesRes));
     } catch (err: unknown) {
       if (seq === fetchSeqRef.current && isMountedRef.current) {
         const errObj = err as { message?: string };
@@ -182,8 +187,10 @@ export const DashboardPage: React.FC = () => {
     loadDashboardData();
   }, []);
 
-  const occupancyRate =
-    stats.roomsTotal > 0 ? Math.round((stats.roomsOccupied / stats.roomsTotal) * 100) : 0;
+  const handleCloseModal = () => {
+    setActiveModal(null);
+    loadDashboardData();
+  };
 
   if (isAdmin) {
     return (
@@ -194,7 +201,6 @@ export const DashboardPage: React.FC = () => {
         onDismissError={() => setErrorMsg('')}
         onRefresh={loadDashboardData}
         adminSummary={adminSummary}
-        onNavigate={navigate}
       />
     );
   }
@@ -212,26 +218,6 @@ export const DashboardPage: React.FC = () => {
             ? 'Tổng quan chỉ số vận hành toàn tòa nhà (chế độ theo dõi cho Quản trị viên). Quản trị nhân sự tại phân hệ Tài khoản.'
             : 'Tổng quan chỉ số vận hành, tình trạng tòa nhà và các nhiệm vụ cần giải quyết ngay.'
         }
-        actions={
-          <Button
-            variant="outline"
-            size="md"
-            onClick={loadDashboardData}
-            isLoading={loading}
-            icon={
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                />
-              </svg>
-            }
-          >
-            Làm mới số liệu
-          </Button>
-        }
       />
 
       {errorMsg && <AlertBanner type="error" message={errorMsg} onClose={() => setErrorMsg('')} />}
@@ -239,16 +225,12 @@ export const DashboardPage: React.FC = () => {
       {/* 2. Thẻ KPI Tổng Quan 4 Khối Trọng Tâm */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          title="Tỷ lệ lấp đầy căn hộ"
-          value={`${occupancyRate}%`}
+          title="Số lượng căn hộ còn trống"
+          value={stats.roomsVacant}
           subtitle={`${stats.roomsOccupied} / ${stats.roomsTotal} căn đang ở`}
           colorScheme="blue"
           onClick={isBql ? () => navigate('/residents') : undefined}
-          badge={
-            <Badge variant="info" dot>
-              {stats.roomsVacant} phòng trống
-            </Badge>
-          }
+          badge={<Badge variant="info">Tổng {stats.roomsTotal} căn</Badge>}
           icon={
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path
@@ -262,20 +244,12 @@ export const DashboardPage: React.FC = () => {
         />
 
         <StatCard
-          title="Cư dân cần duyệt mới"
-          value={stats.residentsPending}
-          subtitle={`Đã duyệt: ${stats.residentsApproved} cư dân`}
-          colorScheme={stats.residentsPending > 0 ? 'amber' : 'cyan'}
+          title="Tổng số cư dân"
+          value={stats.residentsTotal}
+          subtitle="Cư dân trong tòa nhà"
+          colorScheme="cyan"
           onClick={isBql ? () => navigate('/residents') : undefined}
-          badge={
-            stats.residentsPending > 0 ? (
-              <Badge variant="warning" dot>
-                Cần duyệt
-              </Badge>
-            ) : (
-              <Badge variant="cyan">Hoàn tất</Badge>
-            )
-          }
+          badge={<Badge variant="cyan">Cư dân</Badge>}
           icon={
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path
@@ -293,7 +267,7 @@ export const DashboardPage: React.FC = () => {
           value={stats.ticketsPending}
           subtitle={`Đang xử lý: ${stats.ticketsInProgress} phiếu`}
           colorScheme={stats.ticketsPending > 0 ? 'orange' : 'emerald'}
-          onClick={isBql ? () => navigate('/tickets/dispatch') : undefined}
+          onClick={isBql ? () => setActiveModal('tickets') : undefined}
           badge={
             stats.ticketsPending > 0 ? (
               <Badge variant="orange" dot>
@@ -341,16 +315,51 @@ export const DashboardPage: React.FC = () => {
         />
       </div>
 
-      {/* 3-5. Lối Tắt, Nhiệm Vụ Cần Xử Lý & Bảng Tin Tòa Nhà */}
+      {/* 3. Nhiệm Vụ Cần Xử Lý Ngay (mở cửa sổ Modal ngay trên Bàn làm việc tổng quan) */}
       <BqlDashboardDetailsSection
         isBql={isBql}
         loading={loading}
-        stats={stats}
         urgentTickets={urgentTickets}
         urgentFeedback={urgentFeedback}
-        recentNotices={recentNotices}
-        onNavigate={navigate}
+        onOpenTicketsModal={() => setActiveModal('tickets')}
+        onOpenFeedbackModal={() => setActiveModal('feedback')}
       />
+
+      {/* Cửa sổ Điều phối sự cố */}
+      <Modal
+        isOpen={activeModal === 'tickets'}
+        onClose={handleCloseModal}
+        title="Bảng điều phối sự cố"
+        description="Theo dõi, lọc và phân công kỹ thuật viên ngay trên Bàn làm việc tổng quan."
+        maxWidth="6xl"
+        footer={
+          <Button variant="secondary" size="sm" onClick={handleCloseModal}>
+            Đóng
+          </Button>
+        }
+      >
+        <Suspense fallback={<LoadingSpinner text="Đang tải bảng điều phối sự cố..." />}>
+          <TicketDispatchPage />
+        </Suspense>
+      </Modal>
+
+      {/* Cửa sổ Phản ánh & Đóng góp */}
+      <Modal
+        isOpen={activeModal === 'feedback'}
+        onClose={handleCloseModal}
+        title="Phản ánh & Đóng góp cư dân"
+        description="Xem, phản hồi và cập nhật trạng thái góp ý của cư dân."
+        maxWidth="6xl"
+        footer={
+          <Button variant="secondary" size="sm" onClick={handleCloseModal}>
+            Đóng
+          </Button>
+        }
+      >
+        <Suspense fallback={<LoadingSpinner text="Đang tải hòm thư góp ý..." />}>
+          <FeedbackManagementPage />
+        </Suspense>
+      </Modal>
     </div>
   );
 };

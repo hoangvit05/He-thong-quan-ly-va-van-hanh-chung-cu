@@ -183,15 +183,6 @@ export const ResidentProfilePage: React.FC = () => {
         icon=""
         title="Căn hộ của tôi"
         description="Thông tin cá nhân, căn hộ đang cư trú và quản lý bảo mật tài khoản"
-        actions={
-          <Button
-            variant="secondary"
-            onClick={() => void loadProfile()}
-            isLoading={loading}
-          >
-            Tải lại hồ sơ
-          </Button>
-        }
       />
 
       {error && (
@@ -225,8 +216,8 @@ export const ResidentProfilePage: React.FC = () => {
               <CardHeader className="bg-sky-50/45">
                 <div className="flex items-center justify-between gap-2">
                   <CardTitle>{profile.fullName}</CardTitle>
-                  <Badge variant={profile.isApproved ? 'success' : 'warning'} dot>
-                    {profile.isApproved ? 'Đã phê duyệt' : 'Chờ phê duyệt'}
+                  <Badge variant="sky" dot>
+                    Cư dân
                   </Badge>
                 </div>
               </CardHeader>

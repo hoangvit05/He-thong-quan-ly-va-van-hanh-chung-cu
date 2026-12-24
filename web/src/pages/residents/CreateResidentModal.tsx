@@ -37,14 +37,12 @@ export const CreateResidentModal: React.FC<CreateResidentModalProps> = ({
   onClose,
   onSubmit,
 }) => {
-  const hasSelectedRoom = Boolean(formData.roomId);
-
   return (
     <Modal
       isOpen={isOpen}
       onClose={() => !submitting && onClose()}
       title="Thêm Tài Khoản Cư Dân Mới"
-      description="Ban Quản Lý tạo tài khoản cư dân mới, gắn căn hộ và tùy chọn phê duyệt ngay."
+      description="Ban Quản Lý tạo tài khoản cư dân mới và gắn căn hộ."
       maxWidth="md"
       footer={
         <>
@@ -167,24 +165,6 @@ export const CreateResidentModal: React.FC<CreateResidentModalProps> = ({
             </select>
           )}
         </div>
-
-        <label className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={formData.isApproved}
-            disabled={!hasSelectedRoom}
-            onChange={(e) => setFormData((prev) => ({ ...prev, isApproved: e.target.checked }))}
-            className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
-          />
-          <span>
-            Phê duyệt tài khoản ngay để cư dân đăng nhập được luôn
-            {!hasSelectedRoom && (
-              <span className="block text-xs text-slate-400">
-                (Cần chọn căn hộ trước khi phê duyệt ngay)
-              </span>
-            )}
-          </span>
-        </label>
       </form>
     </Modal>
   );

@@ -52,14 +52,6 @@ export const TICKET_CATEGORIES: readonly TicketCategoryItem[] = [
     aliases: ['Thang máy'],
   },
   {
-    id: 'fire-safety',
-    value: 'Phòng cháy chữa cháy & cứu nạn',
-    shortLabel: 'PCCC & cứu nạn',
-    label: 'Phòng cháy chữa cháy & cứu nạn (PCCC)',
-    filterValue: 'cháy',
-    aliases: ['PCCC', 'Phòng cháy chữa cháy'],
-  },
-  {
     id: 'doors-locks',
     value: 'Cửa, khóa & nhôm kính',
     shortLabel: 'Cửa & khóa',

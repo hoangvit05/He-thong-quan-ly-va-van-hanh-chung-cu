@@ -45,7 +45,7 @@ export const VietQrModal: React.FC<VietQrModalProps> = ({
               <div style={{ padding: '1.5rem', textAlign: 'center' }}>
                 <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}></div>
                 <div style={{ fontWeight: 700, color: '#059669', fontSize: '1.125rem' }}>
-                  Hóa đơn đã được thanh toán 100%!
+                  Hóa đơn đã được thanh toán đầy đủ!
                 </div>
                 <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: '0.25rem 0 0 0' }}>
                   Không cần quét mã chuyển khoản thêm.

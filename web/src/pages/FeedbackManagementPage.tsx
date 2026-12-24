@@ -447,17 +447,6 @@ export const FeedbackManagementPage: React.FC = () => {
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
           />
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => {
-              fetchFeedbacks(pagination.page);
-              fetchOverviewStats();
-            }}
-            title="Làm mới danh sách phản ánh"
-          >
-            Tải lại dữ liệu
-          </button>
         </div>
       </section>
 

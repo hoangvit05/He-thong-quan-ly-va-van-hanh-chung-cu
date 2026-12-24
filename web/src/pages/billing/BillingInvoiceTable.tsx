@@ -30,9 +30,8 @@ interface BillingInvoiceTableProps {
 const renderStatusBadge = (status: InvoiceStatusType) => {
   switch (status) {
     case 'UNPAID':
-      return <Badge variant="warning">Chưa nộp</Badge>;
     case 'PARTIALLY_PAID':
-      return <Badge variant="info">Nộp một phần</Badge>;
+      return <Badge variant="warning">Chưa nộp</Badge>;
     case 'PAID':
       return <Badge variant="success">Đã hoàn tất</Badge>;
     default:
@@ -151,7 +150,7 @@ export const BillingInvoiceTable: React.FC<BillingInvoiceTableProps> = ({
                           <span>Quản lý: {formatCurrency(inv.managementFee)}</span>
                           <span>Gửi xe: {formatCurrency(inv.parkingFee)}</span>
                           <span>Nước: {formatCurrency(inv.waterFee)}</span>
-                          {Number(inv.otherFee) > 0 && <span>Khác: {formatCurrency(inv.otherFee)}</span>}
+                          <span>Điện: {formatCurrency(inv.otherFee)}</span>
                         </div>
                       </td>
 

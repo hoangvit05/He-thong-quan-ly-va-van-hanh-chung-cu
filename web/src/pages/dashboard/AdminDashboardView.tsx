@@ -1,11 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import axiosClient from '../../api/axiosClient';
 import { API_ENDPOINTS } from '../../api/endpoints';
 import { validateWebPassword } from '../../utils/auth';
 import {
   AlertBanner,
   Badge,
-  Button,
   Card,
   CardContent,
   CardHeader,
@@ -15,6 +14,10 @@ import {
   StatCard,
 } from '../../components/common';
 import { CreateStaffFormCard } from '../admin-accounts/CreateStaffFormCard';
+import {
+  AdminAccountDirectorySection,
+  type AdminDashboardCategory,
+} from './AdminAccountDirectorySection';
 import { AdminSystemSummary } from './types';
 import { getRoleDisplayName } from '../../constants/menu';
 
@@ -40,7 +43,6 @@ interface AdminDashboardViewProps {
   onDismissError: () => void;
   onRefresh: () => void;
   adminSummary: AdminSystemSummary | null;
-  onNavigate: (path: string) => void;
 }
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
@@ -50,15 +52,24 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onDismissError,
   onRefresh,
   adminSummary,
-  onNavigate,
 }) => {
   const isMountedRef = useRef(true);
+  const [selectedCategory, setSelectedCategory] = useState<AdminDashboardCategory>('BQL');
+  const [listRefreshTrigger, setListRefreshTrigger] = useState(0);
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [role, setRole] = useState<'BQL' | 'TECHNICIAN'>('BQL');
   const [creating, setCreating] = useState(false);
   const [createMsg, setCreateMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,11 +110,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       });
 
       if (!isMountedRef.current) return;
-      setCreateMsg({ type: 'success', text: `Tạo tài khoản ${getRoleDisplayName(role)} thành công!` });
+      const createdRole = role;
+      setCreateMsg({ type: 'success', text: `Tạo tài khoản ${getRoleDisplayName(createdRole)} thành công!` });
       setUsername('');
       setPassword('');
       setFullName('');
       setRole('BQL');
+      setSelectedCategory(createdRole);
+      setListRefreshTrigger((prev) => prev + 1);
       onRefresh();
     } catch (err: unknown) {
       if (!isMountedRef.current) return;
@@ -127,47 +141,48 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         icon=""
         title={title}
         description="Mô hình Quản trị hệ thống tách bạch: giám sát tài khoản toàn hệ thống và phân quyền nhân sự (không can thiệp hóa đơn/vận hành Ban quản lý)."
-        actions={
-          <Button
-            variant="outline"
-            size="md"
-            onClick={onRefresh}
-            isLoading={loading}
-          >
-            Làm mới số liệu
-          </Button>
-        }
       />
 
       {errorMsg && <AlertBanner type="error" message={errorMsg} onClose={onDismissError} />}
 
-      {/* 4 khung thống kê theo đúng thứ tự yêu cầu: Ban Quản Lý -> Ban Kĩ Thuật -> Cư Dân -> Tài Khoản Vô Hiệu Hóa */}
+      {/* 4 khung thống kê: nhấn vào để hiển thị danh sách tài khoản ngay bên dưới */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Ban Quản Lý"
           value={adminSummary?.byRole.BQL ?? '-'}
           colorScheme="indigo"
-          onClick={() => onNavigate('/admin/accounts/bql')}
+          selected={selectedCategory === 'BQL'}
+          onClick={() => setSelectedCategory('BQL')}
         />
         <StatCard
           title="Ban Kĩ Thuật"
           value={adminSummary?.byRole.TECHNICIAN ?? '-'}
           colorScheme="emerald"
-          onClick={() => onNavigate('/admin/accounts/technician')}
+          selected={selectedCategory === 'TECHNICIAN'}
+          onClick={() => setSelectedCategory('TECHNICIAN')}
         />
         <StatCard
           title="Cư Dân"
           value={adminSummary?.byRole.RESIDENT ?? '-'}
           colorScheme="sky"
-          onClick={() => onNavigate('/admin/accounts/resident')}
+          selected={selectedCategory === 'RESIDENT'}
+          onClick={() => setSelectedCategory('RESIDENT')}
         />
         <StatCard
           title="Tài Khoản Vô Hiệu Hóa"
           value={adminSummary?.inactiveUsers ?? '-'}
           colorScheme="rose"
-          onClick={() => onNavigate('/admin/accounts/inactive')}
+          selected={selectedCategory === 'INACTIVE'}
+          onClick={() => setSelectedCategory('INACTIVE')}
         />
       </div>
+
+      {/* Danh sách tài khoản + thanh tìm kiếm hiển thị trực tiếp ngay dưới 4 ô thống kê */}
+      <AdminAccountDirectorySection
+        category={selectedCategory}
+        refreshTrigger={listRefreshTrigger}
+        onSummaryRefresh={onRefresh}
+      />
 
       {/* Form tạo tài khoản nhân viên mới trực tiếp trên Bàn làm việc tổng quan */}
       <CreateStaffFormCard
@@ -190,9 +205,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <CardTitle>Tài khoản tạo gần đây</CardTitle>
             <p className="text-xs text-slate-500">5 tài khoản mới nhất trên toàn hệ thống</p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => onNavigate('/admin/accounts')}>
-            Xem quản lý nhân sự
-          </Button>
         </CardHeader>
         <CardContent className="p-0">
           {loading ? (

@@ -96,19 +96,9 @@ export const ResidentNotificationsPage: React.FC = () => {
         title="Bảng tin tòa nhà"
         description="Thông báo chung và tin gửi riêng cho căn hộ của bạn"
         actions={
-          <>
-            <Badge variant={socketConnected ? 'success' : 'neutral'} dot>
-              {socketConnected ? 'Đang nhận cập nhật trực tiếp' : 'Cập nhật thủ công'}
-            </Badge>
-            <Button
-              variant="secondary"
-              size="sm"
-              isLoading={loading}
-              onClick={() => void fetchNotices(page)}
-            >
-              Tải lại bảng tin
-            </Button>
-          </>
+          <Badge variant={socketConnected ? 'success' : 'neutral'} dot>
+            {socketConnected ? 'Đang nhận cập nhật trực tiếp' : 'Cập nhật thủ công'}
+          </Badge>
         }
       />
 

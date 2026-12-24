@@ -297,18 +297,18 @@ describe('2. Role-Based Access Control (RBAC) & Route Guards', () => {
   });
 
   it('TC19: getRootRedirectPath điều hướng chuẩn xác theo từng vai trò', () => {
-    assert.strictEqual(getRootRedirectPath('ADMIN'), '/admin/accounts');
+    assert.strictEqual(getRootRedirectPath('ADMIN'), '/dashboard');
     assert.strictEqual(getRootRedirectPath('BQL'), '/dashboard');
     assert.strictEqual(getRootRedirectPath('TECHNICIAN'), '/technician/tasks');
     assert.strictEqual(getRootRedirectPath('RESIDENT'), '/resident/profile');
     assert.strictEqual(getRootRedirectPath(undefined), '/login');
   });
 
-  it('TC20: Kiểm tra MENU_ITEMS production - Có 10 mục nhân sự và 5 mục cư dân, tách biệt vai trò chặt chẽ', () => {
-    assert.strictEqual(MENU_ITEMS.length, 15);
+  it('TC20: Kiểm tra MENU_ITEMS production - Có 7 mục nhân sự và 5 mục cư dân, tách biệt vai trò chặt chẽ', () => {
+    assert.strictEqual(MENU_ITEMS.length, 12);
     const staffItems = MENU_ITEMS.filter((item) => !item.roles.includes('RESIDENT'));
     const residentItems = MENU_ITEMS.filter((item) => item.roles.includes('RESIDENT'));
-    assert.strictEqual(staffItems.length, 10);
+    assert.strictEqual(staffItems.length, 7);
     assert.strictEqual(residentItems.length, 5);
     MENU_ITEMS.forEach((item) => {
       assert.strictEqual(
@@ -478,9 +478,12 @@ describe('4. Direct Production Source Assertions & Integrity Checks', () => {
 
     assert(menuSource.includes('export const MENU_ITEMS: MenuItem[]'), 'menu.ts phải export MENU_ITEMS');
     assert(menuSource.includes("'/dashboard'"), 'Chứa route /dashboard');
-    assert(menuSource.includes("'/admin/accounts'"), 'Chứa route /admin/accounts');
+    assert(!menuSource.includes("'/admin/accounts'"), 'Không còn mục riêng /admin/accounts trong menu');
     assert(menuSource.includes("'/residents'"), 'Chứa route /residents');
-    assert(menuSource.includes("'/tickets/dispatch'"), 'Chứa route /tickets/dispatch');
+    assert(!menuSource.includes("'/tickets/dispatch'"), 'Đã bỏ mục riêng /tickets/dispatch khỏi menu');
+    assert(!menuSource.includes("'/feedback'"), 'Đã bỏ mục riêng /feedback khỏi menu');
+    assert(!menuSource.includes("'/recent-announcements'"), 'Đã gộp /recent-announcements vào /announcements');
+    assert(menuSource.includes("'/announcements'"), 'Chứa mục /announcements trong menu');
     assert(menuSource.includes("'/technician/tasks'"), 'Chứa route /technician/tasks');
     assert(!menuSource.includes("'MANAGER'"), 'Tuyệt đối không chứa role legacy MANAGER');
   });
@@ -645,8 +648,9 @@ describe('4. Direct Production Source Assertions & Integrity Checks', () => {
     // TECHNICIAN chỉ được truy cập nhiệm vụ kỹ thuật
     const menuPath = path.join(__dirname, '../src/constants/menu.ts');
     const menuSource = fs.readFileSync(menuPath, 'utf8');
-    assert(menuSource.includes("path: '/admin/accounts'"), 'menu có /admin/accounts');
+    assert(!menuSource.includes("path: '/admin/accounts'"), 'menu không còn mục riêng /admin/accounts');
     assert(menuSource.includes("path: '/technician/tasks'"), 'menu có /technician/tasks');
+    assert(routesSource.includes('path="/admin/accounts"'), 'AppRoutes vẫn giữ redirect /admin/accounts về /dashboard');
 
     // Đảm bảo các lazy import không sử dụng fallback () => null âm thầm
     assert(!routesSource.includes('() => null'), 'Không sử dụng fallback () => null âm thầm trong lazy import');

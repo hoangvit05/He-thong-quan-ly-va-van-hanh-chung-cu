@@ -685,10 +685,6 @@ export const TechnicianTasksPage: React.FC = () => {
         setSearchInput={setSearchInput}
         categoryFilter={categoryFilter}
         setCategoryFilter={setCategoryFilter}
-        onRefresh={() => {
-          fetchTickets(pagination.page);
-          fetchOverviewStats();
-        }}
       />
 
       {/* 4. MAIN TASK CARDS LIST */}

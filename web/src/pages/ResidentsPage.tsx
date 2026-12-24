@@ -10,7 +10,7 @@ import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { ApiEnvelope, getStoredUser, validateWebPassword } from '../utils/auth';
 import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
-import { validateResidentForApproval, validateRoomForAssignment } from '../utils/roomValidation';
+import { validateRoomForAssignment } from '../utils/roomValidation';
 import {
   Button,
   Card,
@@ -83,14 +83,12 @@ export const ResidentsPage: React.FC = () => {
     totalRooms: number | null;
     occupiedRooms: number | null;
     vacantRooms: number | null;
-    pendingResidents: number | null;
-    approvedResidents: number | null;
+    totalResidents: number | null;
   }>({
     totalRooms: null,
     occupiedRooms: null,
     vacantRooms: null,
-    pendingResidents: null,
-    approvedResidents: null,
+    totalResidents: null,
   });
   const [statsLoading, setStatsLoading] = useState<boolean>(false);
   const [statsError, setStatsError] = useState<string>('');
@@ -152,7 +150,6 @@ export const ResidentsPage: React.FC = () => {
   // Bộ lọc cư dân kèm Debounce tìm kiếm
   const [residentSearchInput, setResidentSearchInput] = useState<string>('');
   const [residentSearchDebounced, setResidentSearchDebounced] = useState<string>('');
-  const [residentApprovalFilter, setResidentApprovalFilter] = useState<string>('ALL'); // 'ALL' | 'PENDING' | 'APPROVED'
   const [residentRoomFilter, setResidentRoomFilter] = useState<string>('');
 
   // Debounce search input cho cư dân (400ms)
@@ -163,10 +160,6 @@ export const ResidentsPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [residentSearchInput]);
 
-  // Thao tác duyệt cư dân
-  const [approvingResident, setApprovingResident] = useState<ResidentItem | null>(null);
-  const [isConfirmApproveOpen, setIsConfirmApproveOpen] = useState<boolean>(false);
-  const [approvingLoading, setApprovingLoading] = useState<boolean>(false);
   const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Modal gán / đổi căn hộ cho cư dân (BUG-05 Room Assignment)
@@ -195,12 +188,9 @@ export const ResidentsPage: React.FC = () => {
   const [createResidentError, setCreateResidentError] = useState<string>('');
   const [createResidentSuccess, setCreateResidentSuccess] = useState<string>('');
 
-  // Xác nhận gỡ phòng (Move-out) và thu hồi duyệt (Revoke)
-  const [residentLifeCycleAction, setResidentLifeCycleAction] = useState<{
-    type: 'MOVE_OUT' | 'REVOKE';
-    resident: ResidentItem;
-  } | null>(null);
-  const [residentLifeCycleLoading, setResidentLifeCycleLoading] = useState<boolean>(false);
+  // Xác nhận gỡ phòng (Move-out)
+  const [residentMoveOutTarget, setResidentMoveOutTarget] = useState<ResidentItem | null>(null);
+  const [residentMoveOutLoading, setResidentMoveOutLoading] = useState<boolean>(false);
 
   // -----------------------------------------------------------------------
   // TIỆN ÍCH TRÍCH XUẤT LỖI TỪ API RESPONSE
@@ -253,20 +243,17 @@ export const ResidentsPage: React.FC = () => {
       const vacantR = parseSafeTotal(vacantRes);
       const occupiedR = parseSafeTotal(occupiedRes);
 
-      let pendingR: number | null = null;
-      let approvedR: number | null = null;
+      let totalResCount: number | null = null;
       try {
-        const [pendingRes, approvedRes] = await Promise.allSettled([
-          axiosClient.get(`${API_ENDPOINTS.AUTH.RESIDENTS}?isApproved=false&page=1&limit=1`),
-          axiosClient.get(`${API_ENDPOINTS.AUTH.RESIDENTS}?isApproved=true&page=1&limit=1`),
+        const [residentsRes] = await Promise.allSettled([
+          axiosClient.get(`${API_ENDPOINTS.AUTH.RESIDENTS}?page=1&limit=1`),
         ]);
 
         if (seq !== residentsStatsReqSeqRef.current || !isMountedRef.current) {
           return;
         }
 
-        pendingR = parseSafeTotal(pendingRes);
-        approvedR = parseSafeTotal(approvedRes);
+        totalResCount = parseSafeTotal(residentsRes);
       } catch {
         hasStatsFailure = true;
       }
@@ -276,8 +263,7 @@ export const ResidentsPage: React.FC = () => {
           totalRooms: totalR,
           vacantRooms: vacantR,
           occupiedRooms: occupiedR,
-          pendingResidents: pendingR,
-          approvedResidents: approvedR,
+          totalResidents: totalResCount,
         });
         if (hasStatsFailure) {
           setStatsError('Không thể nạp đầy đủ số liệu thống kê cư dân từ máy chủ. Vui lòng thử lại.');
@@ -389,11 +375,6 @@ export const ResidentsPage: React.FC = () => {
         if (residentRoomFilter !== '') {
           queryParams.set('roomId', residentRoomFilter);
         }
-        if (residentApprovalFilter === 'PENDING') {
-          queryParams.set('isApproved', 'false');
-        } else if (residentApprovalFilter === 'APPROVED') {
-          queryParams.set('isApproved', 'true');
-        }
 
         let res: unknown;
         let usedFallback = false;
@@ -455,11 +436,6 @@ export const ResidentsPage: React.FC = () => {
 
         if (usedFallback) {
           list = list.filter((item) => item.role === 'RESIDENT');
-          if (residentApprovalFilter === 'PENDING') {
-            list = list.filter((item) => item.isApproved === false);
-          } else if (residentApprovalFilter === 'APPROVED') {
-            list = list.filter((item) => item.isApproved === true);
-          }
           if (residentRoomFilter !== '') {
             const rId = Number(residentRoomFilter);
             list = list.filter((item) => item.roomId === rId);
@@ -485,7 +461,7 @@ export const ResidentsPage: React.FC = () => {
         }
       }
     },
-    [residentSearchDebounced, residentApprovalFilter, residentRoomFilter, residentsPagination.limit]
+    [residentSearchDebounced, residentRoomFilter, residentsPagination.limit]
   );
 
   useEffect(() => {
@@ -499,82 +475,6 @@ export const ResidentsPage: React.FC = () => {
   useEffect(() => {
     fetchOverviewStats();
   }, [fetchOverviewStats]);
-
-  // -----------------------------------------------------------------------
-  // XỬ LÝ PHÊ DUYỆT CƯ DÂN (BUG-05 PREFLIGHT)
-  // -----------------------------------------------------------------------
-  const handleOpenApproveConfirm = (resident: ResidentItem) => {
-    if (!resident.id || resident.isApproved) return;
-    const preflight = validateResidentForApproval(resident);
-    if (!preflight.canApprove) {
-      setActionNotice({
-        type: 'error',
-        text: preflight.reason || 'Điều kiện căn hộ không hợp lệ để phê duyệt.',
-      });
-      return;
-    }
-    setApprovingResident(resident);
-    setIsConfirmApproveOpen(true);
-  };
-
-  const handleExecuteApprove = async () => {
-    if (!approvingResident || approvingLoading) return;
-
-    setApprovingLoading(true);
-    setActionNotice(null);
-
-    try {
-      try {
-        await axiosClient.put(API_ENDPOINTS.AUTH.APPROVE_RESIDENT(approvingResident.id));
-      } catch (primaryErr: unknown) {
-        const apiErr = primaryErr as ApiErrorShape;
-        if (apiErr?.status === 404 || apiErr?.status === 501) {
-          await axiosClient.put(`/api/admin/users/${approvingResident.id}/approve`);
-        } else {
-          throw primaryErr;
-        }
-      }
-
-      if (isMountedRef.current) {
-        setResidents((prev) =>
-          prev.map((r) =>
-            r.id === approvingResident.id
-              ? {
-                  ...r,
-                  isApproved: true,
-                  room: r.room ? { ...r.room, status: 'OCCUPIED' } : r.room,
-                }
-              : r
-          )
-        );
-
-        setActionNotice({
-          type: 'success',
-          text: `Đã phê duyệt thành công cư dân: ${approvingResident.fullName}`,
-        });
-
-        setIsConfirmApproveOpen(false);
-        setApprovingResident(null);
-        fetchResidents(residentsPagination.page);
-        fetchRooms(roomsPagination.page);
-        fetchOverviewStats();
-      }
-    } catch (err: unknown) {
-      if (isMountedRef.current) {
-        const msg = parseErrorMessage(err, 'Lỗi khi phê duyệt tài khoản cư dân.');
-        setIsConfirmApproveOpen(false);
-        setApprovingResident(null);
-        setActionNotice({
-          type: 'error',
-          text: msg,
-        });
-      }
-    } finally {
-      if (isMountedRef.current) {
-        setApprovingLoading(false);
-      }
-    }
-  };
 
   // -----------------------------------------------------------------------
   // XỬ LÝ GÁN CĂN HỘ CHO CƯ DÂN
@@ -728,7 +628,7 @@ export const ResidentsPage: React.FC = () => {
         phone: createResidentData.phone.trim() || undefined,
         email: createResidentData.email.trim() || undefined,
         roomId: selectedRoomId,
-        isApproved: selectedRoomId ? createResidentData.isApproved : false,
+        isApproved: selectedRoomId !== null,
       });
 
       if (!isMountedRef.current) return;
@@ -757,33 +657,19 @@ export const ResidentsPage: React.FC = () => {
     }
   };
 
-  const handleExecuteResidentLifeCycleAction = async () => {
-    if (!residentLifeCycleAction || residentLifeCycleLoading) return;
-    const { type, resident } = residentLifeCycleAction;
-    setResidentLifeCycleLoading(true);
+  const handleExecuteMoveOut = async () => {
+    if (!residentMoveOutTarget || residentMoveOutLoading) return;
+    setResidentMoveOutLoading(true);
     setActionNotice(null);
 
     try {
-      if (type === 'MOVE_OUT') {
-        await axiosClient.put(API_ENDPOINTS.AUTH.ASSIGN_ROOM(resident.id), { roomId: null });
-        if (isMountedRef.current) {
-          setActionNotice({
-            type: 'success',
-            text: `Đã gỡ cư dân ${resident.fullName} khỏi căn hộ.`,
-          });
-        }
-      } else {
-        await axiosClient.put(API_ENDPOINTS.AUTH.REVOKE_RESIDENT(resident.id));
-        if (isMountedRef.current) {
-          setActionNotice({
-            type: 'success',
-            text: `Đã thu hồi phê duyệt tài khoản cư dân: ${resident.fullName}`,
-          });
-        }
-      }
-
+      await axiosClient.put(API_ENDPOINTS.AUTH.ASSIGN_ROOM(residentMoveOutTarget.id), { roomId: null });
       if (isMountedRef.current) {
-        setResidentLifeCycleAction(null);
+        setActionNotice({
+          type: 'success',
+          text: `Đã gỡ cư dân ${residentMoveOutTarget.fullName} khỏi căn hộ.`,
+        });
+        setResidentMoveOutTarget(null);
         await Promise.all([
           fetchResidents(residentsPagination.page),
           fetchRooms(roomsPagination.page),
@@ -792,18 +678,15 @@ export const ResidentsPage: React.FC = () => {
       }
     } catch (err: unknown) {
       if (isMountedRef.current) {
-        setResidentLifeCycleAction(null);
+        setResidentMoveOutTarget(null);
         setActionNotice({
           type: 'error',
-          text: parseErrorMessage(
-            err,
-            type === 'MOVE_OUT' ? 'Không thể gỡ cư dân khỏi căn hộ.' : 'Không thể thu hồi phê duyệt cư dân.'
-          ),
+          text: parseErrorMessage(err, 'Không thể gỡ cư dân khỏi căn hộ.'),
         });
       }
     } finally {
       if (isMountedRef.current) {
-        setResidentLifeCycleLoading(false);
+        setResidentMoveOutLoading(false);
       }
     }
   };
@@ -911,8 +794,8 @@ export const ResidentsPage: React.FC = () => {
         accent="blue"
         eyebrow="Vận hành tòa nhà"
         icon=""
-        title="Quản Lý Căn Hộ & Phê Duyệt Cư Dân"
-        description="Theo dõi danh mục căn hộ, chỉ số sử dụng và duyệt thành viên mới vào tòa nhà."
+        title="Quản Lý Căn Hộ & Cư Dân"
+        description="Theo dõi danh mục căn hộ, tình trạng sử dụng và danh sách cư dân tòa nhà."
         actions={
           <>
             {activeTab === 'ROOMS' && (
@@ -943,23 +826,6 @@ export const ResidentsPage: React.FC = () => {
                 Thêm cư dân mới
               </Button>
             )}
-            <Button
-              variant="outline"
-              size="md"
-              onClick={() => {
-                fetchOverviewStats();
-                if (activeTab === 'ROOMS') fetchRooms(roomsPagination.page);
-                else fetchResidents(residentsPagination.page);
-              }}
-              isLoading={roomsLoading || residentsLoading || statsLoading}
-              icon={
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                </svg>
-              }
-            >
-              Làm mới
-            </Button>
           </>
         }
       />
@@ -1003,11 +869,6 @@ export const ResidentsPage: React.FC = () => {
           }`}
         >
           <span>Cư dân Tòa nhà ({residentsPagination.total})</span>
-          {stats.pendingResidents !== null && stats.pendingResidents > 0 && (
-            <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[11px] font-black flex items-center justify-center">
-              {stats.pendingResidents}
-            </span>
-          )}
         </button>
       </div>
 
@@ -1044,18 +905,13 @@ export const ResidentsPage: React.FC = () => {
           residentsPagination={residentsPagination}
           residentSearchInput={residentSearchInput}
           setResidentSearchInput={setResidentSearchInput}
-          residentApprovalFilter={residentApprovalFilter}
-          setResidentApprovalFilter={setResidentApprovalFilter}
           residentRoomFilter={residentRoomFilter}
           onResetFilters={() => {
             setResidentSearchInput('');
-            setResidentApprovalFilter('ALL');
             setResidentRoomFilter('');
           }}
-          onOpenApproveConfirm={handleOpenApproveConfirm}
           onOpenAssignModal={handleOpenAssignModal}
-          onRequestRevoke={(resident) => setResidentLifeCycleAction({ type: 'REVOKE', resident })}
-          onRequestMoveOut={(resident) => setResidentLifeCycleAction({ type: 'MOVE_OUT', resident })}
+          onRequestMoveOut={(resident) => setResidentMoveOutTarget(resident)}
           onPageChange={(page) => fetchResidents(page)}
         />
       )}
@@ -1093,24 +949,6 @@ export const ResidentsPage: React.FC = () => {
         onSubmit={handleSubmitAssignRoom}
       />
 
-      {/* 8. MODAL XÁC NHẬN PHÊ DUYỆT CƯ DÂN */}
-      {approvingResident && (
-        <ConfirmDialog
-          isOpen={isConfirmApproveOpen}
-          onClose={() => !approvingLoading && setIsConfirmApproveOpen(false)}
-          onConfirm={handleExecuteApprove}
-          title="Xác Nhận Phê Duyệt Cư Dân"
-          message={`Bạn có chắc chắn muốn phê duyệt tài khoản cư dân [${approvingResident.fullName}] vào căn hộ [${
-            approvingResident.room?.roomNumber
-              ? `Căn ${approvingResident.room.roomNumber}`
-              : `Phòng #${approvingResident.roomId}`
-          }]?`}
-          confirmLabel="Phê duyệt ngay"
-          confirmVariant="success"
-          isLoading={approvingLoading}
-        />
-      )}
-
       <CreateResidentModal
         isOpen={isCreateResidentModalOpen}
         formData={createResidentData}
@@ -1129,26 +967,16 @@ export const ResidentsPage: React.FC = () => {
         onSubmit={handleSubmitCreateResident}
       />
 
-      {residentLifeCycleAction && (
+      {residentMoveOutTarget && (
         <ConfirmDialog
           isOpen={true}
-          onClose={() => !residentLifeCycleLoading && setResidentLifeCycleAction(null)}
-          onConfirm={handleExecuteResidentLifeCycleAction}
-          title={
-            residentLifeCycleAction.type === 'MOVE_OUT'
-              ? 'Xác Nhận Gỡ Cư Dân Khỏi Căn Hộ'
-              : 'Xác Nhận Thu Hồi Phê Duyệt Cư Dân'
-          }
-          message={
-            residentLifeCycleAction.type === 'MOVE_OUT'
-              ? `Cư dân [${residentLifeCycleAction.resident.fullName}] sẽ được gỡ khỏi căn hộ hiện tại. Nếu căn hộ không còn cư dân đã duyệt nào khác, trạng thái phòng sẽ chuyển về Phòng trống.`
-              : `Thu hồi phê duyệt của [${residentLifeCycleAction.resident.fullName}] sẽ đăng xuất ngay các phiên đang hoạt động và chặn đăng nhập cho đến khi được BQL duyệt lại.`
-          }
-          confirmLabel={
-            residentLifeCycleAction.type === 'MOVE_OUT' ? 'Xác nhận gỡ phòng' : 'Thu hồi phê duyệt'
-          }
+          onClose={() => !residentMoveOutLoading && setResidentMoveOutTarget(null)}
+          onConfirm={handleExecuteMoveOut}
+          title="Xác Nhận Gỡ Cư Dân Khỏi Căn Hộ"
+          message={`Cư dân [${residentMoveOutTarget.fullName}] sẽ được gỡ khỏi căn hộ hiện tại. Nếu căn hộ không còn cư dân nào khác, trạng thái phòng sẽ chuyển về Phòng trống.`}
+          confirmLabel="Xác nhận gỡ phòng"
           confirmVariant="danger"
-          isLoading={residentLifeCycleLoading}
+          isLoading={residentMoveOutLoading}
         />
       )}
     </div>

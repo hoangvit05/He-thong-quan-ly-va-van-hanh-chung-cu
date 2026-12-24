@@ -132,11 +132,6 @@ export const ResidentFeedbackPage: React.FC = () => {
         icon=""
         title="Góp ý của tôi"
         description="Gửi ý kiến đóng góp, phản ánh dịch vụ tới Ban Quản Lý và theo dõi phản hồi"
-        actions={
-          <Button variant="secondary" isLoading={loading} onClick={() => void fetchMyFeedback(page)}>
-            Tải lại góp ý
-          </Button>
-        }
       />
 
       <Card className="border-t-4 border-t-violet-500">

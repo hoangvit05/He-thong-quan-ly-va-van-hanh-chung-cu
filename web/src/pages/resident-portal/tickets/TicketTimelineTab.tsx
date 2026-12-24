@@ -184,9 +184,6 @@ export const TicketTimelineTab: React.FC = () => {
         <p className="text-sm text-slate-500">
           Danh sách các phiếu sự cố bạn đã gửi (tự cập nhật mỗi 15 giây).
         </p>
-        <Button variant="secondary" size="sm" isLoading={loading} onClick={() => void fetchList(page)}>
-          Tải lại danh sách
-        </Button>
       </div>
 
       {error && <AlertBanner type="error" message={error} onClose={() => setError('')} />}
