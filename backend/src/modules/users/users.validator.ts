@@ -10,6 +10,7 @@ export interface ValidationResult<T> {
 
 export interface AdminUsersQuery {
   role?: Role;
+  isActive?: boolean;
   page: number;
   limit: number;
   search?: string;
@@ -95,6 +96,18 @@ export function validateAdminUsersQuery(query: any): ValidationResult<AdminUsers
     errors.push("Tham số 'page' vượt quá giới hạn phân trang cho phép.");
   }
 
+  let isActive: boolean | undefined;
+  if (q.isActive !== undefined && q.isActive !== '') {
+    const rawActive = String(q.isActive).trim().toLowerCase();
+    if (rawActive === 'true') {
+      isActive = true;
+    } else if (rawActive === 'false') {
+      isActive = false;
+    } else {
+      errors.push("Tham số 'isActive' phải là 'true' hoặc 'false'.");
+    }
+  }
+
   const search = typeof q.search === 'string' && q.search.trim() ? q.search.trim().slice(0, 100) : undefined;
 
   if (errors.length > 0) {
@@ -104,7 +117,7 @@ export function validateAdminUsersQuery(query: any): ValidationResult<AdminUsers
   return {
     isValid: true,
     errors: [],
-    parsed: { role, page, limit, search },
+    parsed: { role, isActive, page, limit, search },
   };
 }
 

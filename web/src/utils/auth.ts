@@ -4,7 +4,7 @@
 // ===================================================
 
 import { clearAllWebIdempotencyKeys } from './idempotency.ts';
-import { getPortalMode, type PortalMode } from './portalMode.ts';
+import { getPortalMode, setDemoSessionActive, type PortalMode } from './portalMode.ts';
 import {
   ALL_ROLES,
   WEB_PORTAL_ROLES,
@@ -181,6 +181,7 @@ function writeTestSessionVault(vault: TestSessionVaultState): boolean {
 
 export function resetMemoryTestVaultForTests(): void {
   memoryTestVault = null;
+  setDemoSessionActive(false);
   authSessionEpoch = 1;
   activeAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
 }
@@ -378,6 +379,11 @@ export function setAuthSession(
   }
 
   try {
+    setDemoSessionActive(false);
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(TEST_SESSION_VAULT_STORAGE_KEY);
+    }
+    memoryTestVault = null;
     localStorage.setItem('token', token.trim());
     localStorage.setItem('user', JSON.stringify(user));
     advanceAuthSessionEpoch(true);
@@ -386,6 +392,59 @@ export function setAuthSession(
   } catch {
     return false;
   }
+}
+
+/**
+ * Kích hoạt chế độ DEMO runtime với đủ 4 phiên JWT thật từ Backend.
+ * Xóa phiên REAL MODE cũ để tránh lẫn lộn trạng thái giữa 2 chế độ.
+ */
+export function activateDemoSessions(
+  sessions: Partial<Record<AppRole, { token: string; user: StoredUser }>>,
+  defaultActor: AppRole = 'BQL'
+): { ok: boolean; error?: string } {
+  const nextSlots: Partial<Record<AppRole, SessionSlotEntry>> = {};
+  const seenIds = new Set<number>();
+  const nowIso = new Date().toISOString();
+
+  for (const role of WEB_PORTAL_ROLES) {
+    const entry = sessions?.[role];
+    if (!entry || !isValidAuthToken(entry.token) || !isEligiblePortalUser(entry.user)) {
+      return { ok: false, error: `Thiếu hoặc không hợp lệ phiên DEMO cho vai trò ${role}.` };
+    }
+    if (entry.user.role !== role) {
+      return { ok: false, error: `Tài khoản DEMO của vai trò ${role} không khớp role.` };
+    }
+    if (typeof entry.user.id === 'number') {
+      if (seenIds.has(entry.user.id)) {
+        return { ok: false, error: `Tài khoản DEMO bị trùng lặp cho vai trò ${role}.` };
+      }
+      seenIds.add(entry.user.id);
+    }
+    nextSlots[role] = {
+      token: entry.token.trim(),
+      user: entry.user,
+      loggedInAt: nowIso,
+    };
+  }
+
+  const targetActor = WEB_PORTAL_ROLES.includes(defaultActor) ? defaultActor : 'BQL';
+
+  try {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+  } catch {
+    // Ignore localStorage cleanup errors
+  }
+
+  setDemoSessionActive(true);
+  if (!writeTestSessionVault({ activeActor: targetActor, slots: nextSlots })) {
+    setDemoSessionActive(false);
+    return { ok: false, error: 'Không thể lưu phiên DEMO vào sessionStorage của trình duyệt.' };
+  }
+
+  advanceAuthSessionEpoch(true);
+  notifyAuthSessionListeners();
+  return { ok: true };
 }
 
 /**
@@ -486,6 +545,7 @@ export function clearAuthSlot(
 export function clearAllTestSessions(): void {
   advanceAuthSessionEpoch(true);
   memoryTestVault = null;
+  setDemoSessionActive(false);
   try {
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.removeItem(TEST_SESSION_VAULT_STORAGE_KEY);

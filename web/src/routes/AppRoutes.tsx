@@ -74,7 +74,11 @@ export const AppRoutes: React.FC = () => {
 
           {/* Tuyến đường chỉ dành cho Quản trị viên (ADMIN) */}
           <Route element={<RequireRole allowedRoles={['ADMIN']} />}>
-            <Route path="/admin/accounts" element={<AdminAccountsPage />} />
+            <Route path="/admin/accounts" element={<AdminAccountsPage category="ALL_STAFF" />} />
+            <Route path="/admin/accounts/bql" element={<AdminAccountsPage category="BQL" />} />
+            <Route path="/admin/accounts/technician" element={<AdminAccountsPage category="TECHNICIAN" />} />
+            <Route path="/admin/accounts/resident" element={<AdminAccountsPage category="RESIDENT" />} />
+            <Route path="/admin/accounts/inactive" element={<AdminAccountsPage category="INACTIVE" />} />
           </Route>
 
           {/* Tuyến đường dành cho Ban Quản Lý (BQL) */}

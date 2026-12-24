@@ -799,6 +799,62 @@ async function runAllTests() {
   });
   assert(!numericUserReg.isValid, 'Chặn đăng ký username chỉ gồm 9-15 chữ số giống số điện thoại');
 
+  // Test: POST /api/auth/demo-sessions
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevEnableDemo = process.env.ENABLE_DEMO_MODE;
+  const origDemoFindFirst = (prisma.user as any).findFirst;
+  try {
+    process.env.NODE_ENV = 'production';
+    delete process.env.ENABLE_DEMO_MODE;
+    const prodBlockedRes = await invokeAuthRouter({
+      method: 'POST',
+      url: '/demo-sessions',
+    });
+    assert(
+      prodBlockedRes.statusCode === 403,
+      'POST /demo-sessions: Chặn 403 khi NODE_ENV=production và chưa bật ENABLE_DEMO_MODE'
+    );
+
+    process.env.NODE_ENV = 'test';
+    (prisma.user as any).findFirst = async (args: any) => {
+      const role = args?.where?.role as Role;
+      const username = args?.where?.username;
+      const map: Record<Role, any> = {
+        [Role.ADMIN]: { id: 901, username: 'ad111', fullName: 'Admin Demo', role: Role.ADMIN, roomId: null, isApproved: true, isActive: true, tokenVersion: 0, room: null },
+        [Role.BQL]: { id: 902, username: 'bql111', fullName: 'BQL Demo', role: Role.BQL, roomId: null, isApproved: true, isActive: true, tokenVersion: 0, room: null },
+        [Role.TECHNICIAN]: { id: 903, username: 'bkt111', fullName: 'Tech Demo', role: Role.TECHNICIAN, roomId: null, isApproved: true, isActive: true, tokenVersion: 0, room: null },
+        [Role.RESIDENT]: { id: 904, username: 'cd111', fullName: 'Resident Demo', role: Role.RESIDENT, roomId: 1, isApproved: true, isActive: true, tokenVersion: 0, room: { roomNumber: '101' } },
+      };
+      if (username && map[role]?.username !== username) return null;
+      return map[role] || null;
+    };
+
+    const demoOkRes = await invokeAuthRouter({
+      method: 'POST',
+      url: '/demo-sessions',
+    });
+    const sessions = demoOkRes.body?.data?.sessions;
+    assert(
+      demoOkRes.statusCode === 200 &&
+        demoOkRes.body?.data?.defaultActor === Role.BQL &&
+        Boolean(sessions?.ADMIN?.token && sessions?.BQL?.token && sessions?.TECHNICIAN?.token && sessions?.RESIDENT?.token),
+      'POST /demo-sessions: Cấp đủ 4 JWT thật cho ADMIN, BQL, TECHNICIAN, RESIDENT'
+    );
+    const verifiedAdmin = jwt.verify(sessions.ADMIN.token, getJwtSecret()) as any;
+    assert(
+      verifiedAdmin.role === Role.ADMIN && verifiedAdmin.username === 'ad111',
+      'POST /demo-sessions: JWT ADMIN ký hợp lệ và đúng payload'
+    );
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevEnableDemo === undefined) {
+      delete process.env.ENABLE_DEMO_MODE;
+    } else {
+      process.env.ENABLE_DEMO_MODE = prevEnableDemo;
+    }
+    (prisma.user as any).findFirst = origDemoFindFirst;
+  }
+
   // Khôi phục Prisma stubs
   (prisma.user as any).findFirst = originalFindFirst;
   (prisma.user as any).findMany = originalFindMany;

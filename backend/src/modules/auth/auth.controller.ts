@@ -17,6 +17,7 @@ import {
   loginHandler,
   registerResidentHandler,
   logoutHandler,
+  demoSessionsHandler,
 } from './handlers/auth-session.handlers';
 import {
   changePasswordHandler,
@@ -38,6 +39,7 @@ const router = Router();
 router.use(extractUser);
 
 router.post('/login', loginIpRateLimiter, loginHandler);
+router.post('/demo-sessions', loginIpRateLimiter, demoSessionsHandler);
 router.post('/register', registerIpRateLimiter, registerResidentHandler);
 router.post('/logout', requireAuth, logoutHandler);
 router.post('/change-password', requireAuth, changePasswordRateLimiter, changePasswordHandler);

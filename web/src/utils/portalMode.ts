@@ -1,10 +1,15 @@
 // =========================================================================
-// PORTAL MODE CONFIGURATION (TEST MODE VS REAL MODE)
-// Chế độ hoạt động được quyết định tĩnh từ môi trường build/deploy (Fail-Closed).
-// Tuyệt đối không cung cấp công tắc UI để chuyển đổi Backend/Database Production.
+// PORTAL MODE CONFIGURATION (REAL MODE VS RUNTIME DEMO MODE)
+// Mặc định luôn là REAL MODE (1 phiên duy nhất trong localStorage).
+// Chỉ chuyển sang DEMO MODE ('test' vault 4 actor) khi người dùng bấm nút
+// DEMO trên giao diện đăng nhập (hoặc trong unit test truyền mode='test').
 // =========================================================================
 
 export type PortalMode = 'test' | 'real';
+
+export const DEMO_MODE_STORAGE_KEY = 'unified_portal_demo_mode_v1';
+
+let memoryDemoModeActive = false;
 
 export interface PortalModeResolutionInput {
   portalModeEnv?: unknown;
@@ -40,16 +45,34 @@ function normalizeModeValue(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
 }
 
+export function isDemoSessionActive(): boolean {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      return sessionStorage.getItem(DEMO_MODE_STORAGE_KEY) === 'true';
+    }
+  } catch {
+    // Fallback to memory flag when sessionStorage is unavailable
+  }
+  return memoryDemoModeActive;
+}
+
+export function setDemoSessionActive(active: boolean): void {
+  memoryDemoModeActive = active;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      if (active) {
+        sessionStorage.setItem(DEMO_MODE_STORAGE_KEY, 'true');
+      } else {
+        sessionStorage.removeItem(DEMO_MODE_STORAGE_KEY);
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 /**
- * Xác định chế độ Portal theo nguyên tắc Fail-Closed tuyệt đối:
- * 1. Nếu `import.meta.env.PROD === true` -> LUÔN LUÔN trả về `'real'`, không có ngoại lệ
- *    (kể cả khi `VITE_PORTAL_MODE=test`, `VITE_MODE=test`, hoặc build với `--mode test`).
- * 2. Chỉ cho phép `'test'` khi ĐỒNG THỜI thỏa cả 4 điều kiện:
- *    - `DEV === true`
- *    - `PROD === false`
- *    - `MODE === 'test'`
- *    - `VITE_PORTAL_MODE === 'test'`
- * 3. Mọi trường hợp thiếu biến, giá trị không hợp lệ hoặc không xác định -> `'real'`.
+ * Xác định chế độ Portal theo biến môi trường (giữ Fail-Closed cho static build).
  */
 export function resolvePortalMode(input?: PortalModeResolutionInput): PortalMode {
   const metaEnv = readMetaEnv();
@@ -81,6 +104,9 @@ export function resolvePortalMode(input?: PortalModeResolutionInput): PortalMode
 }
 
 export function getPortalMode(): PortalMode {
+  if (isDemoSessionActive()) {
+    return 'test';
+  }
   return resolvePortalMode();
 }
 
@@ -97,9 +123,9 @@ export function getPortalModeConfig(mode: PortalMode = getPortalMode()): PortalM
       allowMultiSessionVault: true,
       allowActorSwitching: true,
       storageType: 'sessionStorage',
-      label: 'CHẾ ĐỘ THỬ NGHIỆM',
-      shortLabel: 'THỬ NGHIỆM',
-      description: 'Môi trường kiểm thử đa phiên độc lập (xác thực và phân quyền thật từ máy chủ)',
+      label: 'DEMO MODE',
+      shortLabel: 'DEMO',
+      description: 'Chế độ DEMO 4 actor (chuyển đổi trực tiếp giữa 4 vai trò bằng JWT thật)',
     };
   }
 

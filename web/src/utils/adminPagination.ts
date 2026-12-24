@@ -30,7 +30,7 @@ export interface PaginationMeta {
   totalPages: number;
 }
 
-const VALID_STAFF_ROLES: AppRole[] = ['ADMIN', 'BQL', 'TECHNICIAN'];
+const VALID_STAFF_ROLES: AppRole[] = ['ADMIN', 'BQL', 'TECHNICIAN', 'RESIDENT'];
 
 /**
  * Trích xuất an toàn dữ liệu response envelope của Backend (hỗ trợ dual-layer unwrapping:

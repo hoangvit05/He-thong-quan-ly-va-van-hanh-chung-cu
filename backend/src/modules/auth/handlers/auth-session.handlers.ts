@@ -322,3 +322,116 @@ export async function logoutHandler(req: Request, res: Response) {
     });
   }
 }
+
+const DEMO_PREFERRED_USERNAMES: Record<Role, string> = {
+  [Role.ADMIN]: 'ad111',
+  [Role.BQL]: 'bql111',
+  [Role.TECHNICIAN]: 'bkt111',
+  [Role.RESIDENT]: 'cd111',
+};
+
+const DEMO_ROLES: Role[] = [Role.ADMIN, Role.BQL, Role.TECHNICIAN, Role.RESIDENT];
+
+// =========================================================================
+// 3. KHỞI TẠO 4 PHIÊN DEMO (JWT THẬT) CHO 4 ACTOR KHÔNG CẦN NHẬP MẬT KHẨU
+// POST /api/auth/demo-sessions
+// =========================================================================
+export async function demoSessionsHandler(_req: Request, res: Response) {
+  try {
+    if (process.env.NODE_ENV === 'production' && process.env.ENABLE_DEMO_MODE !== 'true') {
+      return res.status(403).json({
+        success: false,
+        data: null,
+        message: 'Chế độ DEMO không được bật trên môi trường Production.',
+      });
+    }
+
+    const secret = getJwtSecret();
+    const sessions: Record<string, { token: string; user: Record<string, unknown> }> = {};
+    const missingRoles: Role[] = [];
+
+    for (const role of DEMO_ROLES) {
+      const preferredUsername = DEMO_PREFERRED_USERNAMES[role];
+      let user = await prisma.user.findFirst({
+        where: {
+          username: preferredUsername,
+          role,
+          isActive: true,
+          ...(role === Role.RESIDENT ? { isApproved: true } : {}),
+        },
+        include: { room: true },
+      });
+
+      if (!user) {
+        user = await prisma.user.findFirst({
+          where: {
+            role,
+            isActive: true,
+            ...(role === Role.RESIDENT ? { isApproved: true } : {}),
+          },
+          orderBy: { id: 'asc' },
+          include: { room: true },
+        });
+      }
+
+      if (!user) {
+        missingRoles.push(role);
+        continue;
+      }
+
+      const tokenVersion = typeof user.tokenVersion === 'number' ? user.tokenVersion : 0;
+      const token = jwt.sign(
+        {
+          id: user.id,
+          role: user.role,
+          username: user.username,
+          fullName: user.fullName,
+          roomId: user.roomId,
+          tv: tokenVersion,
+        },
+        secret,
+        { expiresIn: '1d', algorithm: 'HS256' }
+      );
+
+      sessions[role] = {
+        token,
+        user: {
+          id: user.id,
+          username: user.username,
+          fullName: user.fullName,
+          email: user.email,
+          phone: user.phone,
+          role: user.role,
+          roomId: user.roomId,
+          roomNumber: user.room?.roomNumber || null,
+          isApproved: user.isApproved,
+          isActive: user.isActive ?? true,
+        },
+      };
+    }
+
+    if (missingRoles.length > 0) {
+      return res.status(503).json({
+        success: false,
+        data: null,
+        message: `Chưa đủ tài khoản hoạt động để vào chế độ DEMO. Thiếu vai trò: ${missingRoles.join(', ')}.`,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        defaultActor: Role.BQL,
+        sessions,
+      },
+      message: 'Đã khởi tạo phiên DEMO cho cả 4 vai trò.',
+    });
+  } catch (error: any) {
+    console.error('[Auth Controller Error - POST /demo-sessions]:', sanitizeForLog(String(error?.message || error)));
+    return res.status(500).json({
+      success: false,
+      data: null,
+      message: 'Lỗi máy chủ khi khởi tạo chế độ DEMO.',
+    });
+  }
+}

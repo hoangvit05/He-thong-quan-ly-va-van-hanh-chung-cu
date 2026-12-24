@@ -34,6 +34,7 @@ globalThis.localStorage = mockStorage;
 
 // 2. Import trực tiếp production source code (TypeScript type-stripped by Node ESM)
 import {
+  activateDemoSessions,
   getStoredToken,
   getStoredUser,
   setAuthSession,
@@ -58,6 +59,7 @@ import {
 
 import {
   resolvePortalMode,
+  getPortalMode,
   getPortalModeConfig,
 } from '../src/utils/portalMode.ts';
 
@@ -1161,5 +1163,31 @@ describe('6. Unified Web Portal - PortalMode & Multi-Actor Session Vault (Prompt
 
     const guardSrc = readSrc('routes/RouteGuard.tsx');
     assert(guardSrc.includes('useAuth'), 'RouteGuard phải đọc phiên từ AuthContext');
+  });
+
+  it('TC52: Runtime DEMO mode kích hoạt 4 actor không cần mật khẩu và đăng nhập thường quay về REAL MODE sạch sẽ', () => {
+    const res = activateDemoSessions(
+      {
+        ADMIN: { token: 'demo-jwt-admin', user: { id: 101, role: 'ADMIN', username: 'ad111', isApproved: true, isActive: true } },
+        BQL: { token: 'demo-jwt-bql', user: { id: 102, role: 'BQL', username: 'bql111', isApproved: true, isActive: true } },
+        TECHNICIAN: { token: 'demo-jwt-tech', user: { id: 103, role: 'TECHNICIAN', username: 'bkt111', isApproved: true, isActive: true } },
+        RESIDENT: { token: 'demo-jwt-res', user: { id: 104, role: 'RESIDENT', username: 'cd111', isApproved: true, isActive: true } },
+      },
+      'BQL'
+    );
+    assert.strictEqual(res.ok, true);
+    assert.strictEqual(getPortalMode(), 'test');
+    assert.strictEqual(getStoredToken(), 'demo-jwt-bql');
+    assert.strictEqual(readTestSessionVault().slots.ADMIN?.user?.username, 'ad111');
+    assert.strictEqual(mockStorage.getItem('token'), null);
+
+    // Đăng nhập thường vào REAL MODE -> thoát DEMO và xóa vault
+    assert.strictEqual(
+      setAuthSession('real-jwt-admin', { id: 101, role: 'ADMIN', username: 'ad111', isApproved: true, isActive: true }, 'real'),
+      true
+    );
+    assert.strictEqual(getPortalMode(), 'real');
+    assert.strictEqual(getStoredToken(), 'real-jwt-admin');
+    assert.strictEqual(readTestSessionVault().slots.BQL, undefined);
   });
 });
