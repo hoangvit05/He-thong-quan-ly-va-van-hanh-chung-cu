@@ -15,4 +15,3 @@ technicianTicketsRouter.get('/', listTicketsHandler);
 technicianTicketsRouter.get('/:id', getTicketDetailHandler);
 technicianTicketsRouter.put('/:id/status', updateTicketStatusHandler);
 technicianTicketsRouter.post('/:id/materials', addTicketMaterialsHandler);
-

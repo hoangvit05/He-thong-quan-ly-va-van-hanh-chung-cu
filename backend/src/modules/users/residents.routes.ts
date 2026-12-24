@@ -155,4 +155,3 @@ residentsRouter.put('/:id/revoke', requireRoles(Role.BQL), revokeResidentApprova
  * Endpoint riêng gán và chuyển căn hộ cho cư dân
  */
 residentsRouter.put('/:id/room', requireRoles(Role.BQL), assignResidentRoomHandler);
-
