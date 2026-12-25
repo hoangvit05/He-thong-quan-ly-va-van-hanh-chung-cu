@@ -286,7 +286,6 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
           fontSize: '0.8125rem',
         }}
       >
-        <span></span>
         <span>Đang tải quyền xem tệp đính kèm...</span>
       </div>
     );

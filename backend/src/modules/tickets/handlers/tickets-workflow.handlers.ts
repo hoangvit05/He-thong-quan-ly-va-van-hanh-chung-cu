@@ -66,6 +66,7 @@ export async function assignTicketHandler(req: Request, res: Response) {
 
     try {
       const roomLabel = updated.room?.roomNumber ? `Phòng ${updated.room.roomNumber}` : 'Khu vực chung';
+      const updatedIso = updated.updatedAt ? new Date(updated.updatedAt).toISOString() : new Date().toISOString();
       emitActivityEvent(
         {
           userIds: [
@@ -74,11 +75,11 @@ export async function assignTicketHandler(req: Request, res: Response) {
           ],
         },
         {
-          id: `ticket-assigned-${updated.id}-${updated.updatedAt ? new Date(updated.updatedAt).toISOString() : Date.now()}`,
+          id: `ticket-${updated.id}-${updatedIso}`,
           type: 'TICKET_ASSIGNED',
           title: `Phân công phiếu #${updated.id}: ${String(updated.title || updated.category || '').slice(0, 55)}`,
           description: `${roomLabel} · Kỹ thuật: ${updated.technician?.fullName || 'Chưa rõ'}`,
-          createdAt: updated.updatedAt ? new Date(updated.updatedAt).toISOString() : new Date().toISOString(),
+          createdAt: updatedIso,
           actorUserId: req.user?.id ?? null,
           targetPathByRole: {
             TECHNICIAN: '/technician/tasks',
@@ -171,17 +172,18 @@ export async function rateTicketHandler(req: Request, res: Response) {
     });
 
     try {
+      const ratedIso = updated.updatedAt ? new Date(updated.updatedAt).toISOString() : new Date().toISOString();
       emitActivityEvent(
         {
           staffAll: true,
           userIds: updated.technicianId ? [updated.technicianId] : [],
         },
         {
-          id: `ticket-rated-${updated.id}`,
+          id: `ticket-${updated.id}-${ratedIso}`,
           type: 'TICKET_RATED',
           title: `Đánh giá nghiệm thu phiếu #${updated.id}: ${Number(rating)}/5 sao`,
           description: ratingComment ? String(ratingComment).trim().slice(0, 80) : 'Cư dân đã nghiệm thu hoàn tất.',
-          createdAt: updated.updatedAt ? new Date(updated.updatedAt).toISOString() : new Date().toISOString(),
+          createdAt: ratedIso,
           actorUserId: currentUser.id,
           targetPathByRole: {
             ADMIN: '/dashboard',

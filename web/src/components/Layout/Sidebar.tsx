@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { MENU_ITEMS, AppRole, getRoleDisplayName, type MenuItem } from '../../constants/menu';
 import { FEATURE_ACCENT_STYLES, getActorTheme, type FeatureAccent } from '../../constants/theme';
 import { useAuth } from '../../contexts/AuthContext';
@@ -21,7 +21,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const { activeUser, activeRole } = useAuth();
+  const location = useLocation();
   const userRole = (activeRole || '') as AppRole;
+  const isDashboardSubRoute =
+    userRole === 'BQL' &&
+    (location.pathname.startsWith('/tickets/dispatch') || location.pathname.startsWith('/feedback'));
 
   const accessibleMenu = useMemo(
     () => MENU_ITEMS.filter((item) => item.roles.includes(userRole)),
@@ -127,37 +131,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         key={item.path}
                         to={item.path}
                         onClick={onCloseMobile}
-                        className={({ isActive }) =>
-                          `flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all min-h-[44px] select-none ${
-                            isActive
+                        className={({ isActive }) => {
+                          const effectiveActive = isActive || (item.path === '/dashboard' && isDashboardSubRoute);
+                          return `flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all min-h-[44px] select-none ${
+                            effectiveActive
                               ? accentStyle.navActive
                               : 'text-slate-300 hover:bg-slate-800/90 hover:text-white'
-                          }`
-                        }
+                          }`;
+                        }}
                       >
-                        {({ isActive }) => (
-                          <>
-                            <span className="flex items-center gap-2.5 min-w-0">
-                              {item.badgeIcon && (
-                                <span
-                                  className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0 transition ${
-                                    isActive ? 'bg-white/20 text-white' : accentStyle.navBadgeBg
-                                  }`}
-                                  aria-hidden="true"
-                                >
-                                  {item.badgeIcon}
-                                </span>
-                              )}
-                              <span className="truncate">{item.title}</span>
-                            </span>
-                            <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${
-                                isActive ? 'bg-white' : accentStyle.navDot
-                              }`}
-                              aria-hidden="true"
-                            />
-                          </>
-                        )}
+                        {({ isActive }) => {
+                          const effectiveActive = isActive || (item.path === '/dashboard' && isDashboardSubRoute);
+                          return (
+                            <>
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                {item.badgeIcon && (
+                                  <span
+                                    className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0 transition ${
+                                      effectiveActive ? 'bg-white/20 text-white' : accentStyle.navBadgeBg
+                                    }`}
+                                    aria-hidden="true"
+                                  >
+                                    {item.badgeIcon}
+                                  </span>
+                                )}
+                                <span className="truncate">{item.title}</span>
+                              </span>
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  effectiveActive ? 'bg-white' : accentStyle.navDot
+                                }`}
+                                aria-hidden="true"
+                              />
+                            </>
+                          );
+                        }}
                       </NavLink>
                     );
                   })}

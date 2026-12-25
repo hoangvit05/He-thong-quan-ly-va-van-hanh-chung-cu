@@ -326,14 +326,16 @@ export async function createTicketHandler(req: Request, res: Response) {
         const created = (idempotentOutcome.body as any)?.data;
         if (created?.id) {
           const roomLabel = created.room?.roomNumber ? `Phòng ${created.room.roomNumber}` : 'Khu vực chung';
+          const createdIso = created.createdAt ? new Date(created.createdAt).toISOString() : new Date().toISOString();
           emitActivityEvent(
             { staffAll: true },
             {
-              id: `ticket-${created.id}-${created.createdAt || Date.now()}`,
+              id: `ticket-${created.id}-${createdIso}`,
               type: 'TICKET_CREATED',
-              title: `Phiếu sự cố mới #${created.id}: ${String(created.title || created.category || '').slice(0, 60)}`,
+              title: `Phiếu sự cố #${created.id}: ${String(created.title || created.category || '').slice(0, 60)}`,
               description: `${roomLabel} · ${created.resident?.fullName || 'Cư dân'}`,
-              createdAt: created.createdAt ? new Date(created.createdAt).toISOString() : new Date().toISOString(),
+              detail: String(created.description || '').trim() || `${roomLabel} · Chờ tiếp nhận`,
+              createdAt: createdIso,
               actorUserId: actingUserId,
               targetPathByRole: {
                 ADMIN: '/dashboard',

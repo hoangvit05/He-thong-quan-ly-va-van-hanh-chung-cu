@@ -45,14 +45,14 @@ const CATEGORY_META: Record<
     showRoomColumn: false,
   },
   TECHNICIAN: {
-    title: 'Danh Sách Tài Khoản Ban Kĩ Thuật',
+    title: 'Danh Sách Tài Khoản Ban Kỹ Thuật',
     description: 'Quản lý toàn bộ tài khoản thuộc đội ngũ kỹ thuật viên.',
     queryBase: 'role=TECHNICIAN',
     topBorder: 'border-t-emerald-600',
     headerBg: 'bg-emerald-50/40',
     theadBg: 'bg-emerald-50/70 text-emerald-900 border-emerald-100',
     accentText: 'text-emerald-950',
-    emptyText: 'Chưa có tài khoản Ban Kĩ Thuật nào.',
+    emptyText: 'Chưa có tài khoản Ban Kỹ Thuật nào.',
     showRoomColumn: false,
   },
   RESIDENT: {
@@ -409,7 +409,11 @@ export const AdminAccountDirectorySection: React.FC<AdminAccountDirectorySection
               aria-label="Tìm kiếm tài khoản"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Tìm theo tên tài khoản, họ tên, số phòng (VD: 101) hoặc tầng (VD: tầng 3)..."
+              placeholder={
+                meta.showRoomColumn
+                  ? 'Tìm theo tên tài khoản, họ tên, số phòng (VD: 101) hoặc tầng (VD: tầng 3)...'
+                  : 'Tìm theo tên tài khoản hoặc họ và tên...'
+              }
               className="w-full min-h-[42px] bg-white border border-slate-300 rounded-lg px-3.5 py-2 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
             />
           </div>

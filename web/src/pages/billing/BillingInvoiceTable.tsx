@@ -32,7 +32,7 @@ const renderStatusBadge = (status: InvoiceStatusType) => {
     case 'PARTIALLY_PAID':
       return <Badge variant="warning">Chưa nộp</Badge>;
     case 'PAID':
-      return <Badge variant="success">Đã hoàn tất</Badge>;
+      return <Badge variant="success">Đã hoàn thành thanh toán</Badge>;
     default:
       return <Badge variant="neutral">{status}</Badge>;
   }

@@ -315,14 +315,31 @@ export async function updateInvoicePaymentHandler(req: Request, res: Response) {
         const inv = (idempotentOutcome.body as any)?.data;
         if (inv?.id && inv?.roomId) {
           const roomLabel = inv.room?.roomNumber ? `Phòng ${inv.room.roomNumber}` : 'Căn hộ';
+          const monthLabel = inv.month ? ` kỳ ${inv.month}` : '';
+          const latestPayment = Array.isArray(inv.payments) ? inv.payments[0] : null;
+          const statusLabel =
+            inv.status === InvoiceStatus.PAID
+              ? 'Đã hoàn thành thanh toán'
+              : inv.status === InvoiceStatus.PARTIALLY_PAID
+              ? 'Thanh toán một phần'
+              : 'Chưa thanh toán';
+          const paymentIso = latestPayment?.paidAt
+            ? new Date(latestPayment.paidAt).toISOString()
+            : new Date().toISOString();
+          const formattedAmount = latestPayment?.amount
+            ? Number(latestPayment.amount).toLocaleString('vi-VN')
+            : null;
           emitActivityEvent(
             { roomId: inv.roomId, staffAll: true },
             {
-              id: `payment-inv-${inv.id}-${Date.now()}`,
+              id: latestPayment?.id ? `payment-${latestPayment.id}` : `payment-inv-${inv.id}-${paymentIso}`,
               type: 'PAYMENT_RECORDED',
-              title: `Cập nhật thanh toán ${roomLabel} kỳ ${inv.month || ''}`,
-              description: `Trạng thái: ${inv.status || ''}`,
-              createdAt: new Date().toISOString(),
+              title: `Ghi nhận thanh toán ${roomLabel}${monthLabel}`,
+              description: formattedAmount ? `Số tiền: ${formattedAmount} ₫` : `Trạng thái: ${statusLabel}`,
+              detail: formattedAmount
+                ? `Đã ghi nhận thanh toán ${formattedAmount} ₫ cho ${roomLabel}${monthLabel}. Trạng thái: ${statusLabel}.`
+                : `Đã cập nhật hóa đơn ${roomLabel}${monthLabel}. Trạng thái: ${statusLabel}.`,
+              createdAt: paymentIso,
               actorUserId: actingUserId,
               targetPathByRole: {
                 ADMIN: '/dashboard',

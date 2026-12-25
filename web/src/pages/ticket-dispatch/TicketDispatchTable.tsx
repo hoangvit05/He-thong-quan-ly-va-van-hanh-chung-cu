@@ -174,7 +174,7 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
                       </div>
                     </td>
 
-                    <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle' }}>
+                    <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
                       {renderStatusBadge(t.status)}
                     </td>
 
@@ -197,13 +197,14 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
                       )}
                     </td>
 
-                    <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle', textAlign: 'right' }}>
-                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', flexWrap: 'nowrap' }}>
+                    <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'inline-flex', justifyContent: 'flex-end', gap: '0.5rem', flexWrap: 'nowrap' }}>
                         <Button
                           variant="secondary"
                           size="sm"
                           onClick={() => onOpenDetailModal(t)}
                           title="Xem chi tiết phiếu sự cố"
+                          className="whitespace-nowrap"
                         >
                           Chi tiết
                         </Button>
@@ -213,6 +214,7 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
                             size="sm"
                             onClick={() => onOpenAssignModal(t)}
                             title={t.technicianId ? 'Điều chuyển thợ kỹ thuật khác' : 'Phân công thợ kỹ thuật'}
+                            className="whitespace-nowrap"
                           >
                             {t.technicianId ? 'Đổi thợ' : 'Gán việc'}
                           </Button>
