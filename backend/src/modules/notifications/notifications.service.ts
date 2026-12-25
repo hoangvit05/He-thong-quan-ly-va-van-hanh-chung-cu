@@ -11,6 +11,8 @@ import { AuthUser } from '../../common/types/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { emitNewNotification, NotificationPayload } from './notifications.socket';
 
+export const TECHNICIAN_NOTIFICATION_TARGET = 'TECHNICIAN';
+
 export interface CreateNotificationParams {
   title: string;
   content: string;
@@ -35,9 +37,10 @@ export class NotificationService {
   ) {
     const { title, content, targetRoom, authorId } = params;
 
-    // 1. Nếu có chỉ định targetRoom, kiểm tra tính tồn tại của căn hộ trong CSDL để lấy targetRoomId bất biến
+    // 1. Nếu có chỉ định targetRoom (khác mã đặc biệt TECHNICIAN), kiểm tra tính tồn tại của căn hộ trong CSDL để lấy targetRoomId bất biến
+    const isTechnicianTarget = targetRoom === TECHNICIAN_NOTIFICATION_TARGET;
     let resolvedRoomId: number | null = null;
-    if (targetRoom) {
+    if (targetRoom && !isTechnicianTarget) {
       const roomExists = await prisma.room.findUnique({
         where: { roomNumber: targetRoom },
         select: { id: true, roomNumber: true },
@@ -150,8 +153,8 @@ export class NotificationService {
         where.targetRoomId = null;
       }
     } else if (user.role === Role.TECHNICIAN) {
-      // Thợ kỹ thuật: Chỉ xem thông báo chung toàn tòa nhà
-      where.targetRoom = null;
+      // Thợ kỹ thuật: Chỉ xem thông báo do BQL/Admin gửi riêng cho Ban Kỹ Thuật
+      where.targetRoom = TECHNICIAN_NOTIFICATION_TARGET;
       where.targetRoomId = null;
     } else {
       const error: any = new Error('Vai trò người dùng không được phép xem thông báo.');

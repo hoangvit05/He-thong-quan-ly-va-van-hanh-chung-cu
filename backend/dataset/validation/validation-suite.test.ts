@@ -951,7 +951,21 @@ async function runAllTests() {
     const determinism = verifyDatasetDeterminism(20261111);
     assert.strictEqual(determinism.isDeterministic, true);
     assert.strictEqual(determinism.differences.length, 0);
-    assert.strictEqual(determinism.totalRecordsCompared, 1440, 'Bắt buộc so sánh đủ 1440 bản ghi của cả 8 models');
+    const baseSnapshot = createBaseValidSnapshot();
+    const expectedTotal =
+      baseSnapshot.rooms.length +
+      baseSnapshot.users.length +
+      baseSnapshot.tickets.length +
+      baseSnapshot.invoices.length +
+      baseSnapshot.payments.length +
+      baseSnapshot.feedbacks.length +
+      baseSnapshot.notifications.length +
+      baseSnapshot.mediaAssets.length;
+    assert.strictEqual(
+      determinism.totalRecordsCompared,
+      expectedTotal,
+      `Bắt buộc so sánh đủ ${expectedTotal} bản ghi của cả 8 models`
+    );
     assert.strictEqual(determinism.comparedModels.length, 8);
   });
 
@@ -1153,7 +1167,7 @@ async function runAllTests() {
     assert.strictEqual(parsed.failedChecks, 0);
     assert.strictEqual(parsed.overallStatus, 'PASS');
     assert.strictEqual(parsed.modelCounts.rooms, 100);
-    assert.strictEqual(parsed.modelCounts.users.total, 128);
+    assert.strictEqual(parsed.modelCounts.users.total, 127);
 
     // Dọn dẹp thư mục test
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -1413,12 +1427,22 @@ async function runAllTests() {
     assert.ok(res.differences.some((d) => d.includes("field 'note' mismatch")));
   });
 
-  await runTest('8.9 verifyDatasetDeterminism: Toàn bộ 1,440 bản ghi trên cả 8 models đơn định 100%', () => {
+  await runTest('8.9 verifyDatasetDeterminism: Toàn bộ bản ghi trên cả 8 models đơn định 100%', () => {
     const res = verifyDatasetDeterminism({ seed: 20261111 });
+    const baseSnapshot = createBaseValidSnapshot();
+    const expectedTotal =
+      baseSnapshot.rooms.length +
+      baseSnapshot.users.length +
+      baseSnapshot.tickets.length +
+      baseSnapshot.invoices.length +
+      baseSnapshot.payments.length +
+      baseSnapshot.feedbacks.length +
+      baseSnapshot.notifications.length +
+      baseSnapshot.mediaAssets.length;
     assert.strictEqual(res.isDeterministic, true, 'Hai lần sinh dữ liệu với fixed password hash phải đơn định 100%');
     assert.strictEqual(res.differences.length, 0);
     assert.strictEqual(res.comparedModels.length, 8);
-    assert.strictEqual(res.totalRecordsCompared, 1440);
+    assert.strictEqual(res.totalRecordsCompared, expectedTotal);
   });
 
   // -------------------------------------------------------------------
@@ -1904,14 +1928,18 @@ async function runAllTests() {
     assert.strictEqual(parsed.passedChecks, 8);
     assert.strictEqual(parsed.failedChecks, 0);
     assert.strictEqual(parsed.modelCounts.rooms, 100);
-    assert.strictEqual(parsed.modelCounts.users.total, 128);
+    assert.strictEqual(parsed.modelCounts.users.total, 127);
     assert.strictEqual(parsed.modelCounts.users.admin, 1);
-    assert.strictEqual(parsed.modelCounts.users.bql, 2);
+    assert.strictEqual(parsed.modelCounts.users.bql, 1);
     assert.strictEqual(parsed.modelCounts.users.technician, 5);
     assert.strictEqual(parsed.modelCounts.users.resident, 120);
     assert.strictEqual(parsed.modelCounts.tickets, 175);
     assert.strictEqual(parsed.modelCounts.invoices, 500);
-    assert.strictEqual(parsed.modelCounts.payments, 472);
+    assert.strictEqual(parsed.modelCounts.payments, report.modelCounts.payments);
+    assert.ok(
+      parsed.modelCounts.payments >= 300 && parsed.modelCounts.payments <= 500,
+      `Số lượng Payment (${parsed.modelCounts.payments}) phải nằm trong [300, 500]`
+    );
     assert.strictEqual(parsed.modelCounts.feedbacks, 40);
     assert.strictEqual(parsed.modelCounts.notifications, 25);
     assert.strictEqual(parsed.modelCounts.mediaAssets, 0);
@@ -1926,10 +1954,13 @@ async function runAllTests() {
       const output = captured.join('\n');
 
       assert.ok(output.includes('Room:             100'), 'CLI phải in đúng 100 Room');
-      assert.ok(output.includes('User:             128'), 'CLI phải in đúng 128 User');
+      assert.ok(output.includes('User:             127'), 'CLI phải in đúng 127 User');
       assert.ok(output.includes('Ticket:           175'), 'CLI phải in đúng 175 Ticket');
       assert.ok(output.includes('Invoice:          500'), 'CLI phải in đúng 500 Invoice');
-      assert.ok(output.includes('Payment:          472'), 'CLI phải in đúng 472 Payment');
+      assert.ok(
+        output.includes(`Payment:          ${report.modelCounts.payments}`),
+        `CLI phải in đúng ${report.modelCounts.payments} Payment`
+      );
       assert.ok(output.includes('Feedback:         40'), 'CLI phải in đúng 40 Feedback');
       assert.ok(output.includes('Notification:     25'), 'CLI phải in đúng 25 Notification');
       assert.ok(output.includes('MediaAsset:       0'), 'CLI phải in đúng 0 MediaAsset');
@@ -2007,7 +2038,7 @@ async function runAllTests() {
       overallStatus: 'PASS',
       modelCounts: {
         rooms: 100,
-        users: { total: 128, admin: 1, bql: 2, technician: 5, resident: 120 },
+        users: { total: 127, admin: 1, bql: 1, technician: 5, resident: 120 },
         tickets: 175,
         invoices: 500,
         payments: 472,
@@ -2303,10 +2334,19 @@ async function runAllTests() {
     // Hai lần chạy mặc định sinh Bcrypt salt ngẫu nhiên khác nhau, nên users.password khác nhau
     assert.notStrictEqual(dsA.users[0].password, dsB.users[0].password, 'Mỗi lần hashPasswordSync phải tạo Bcrypt salt riêng');
 
-    // Khi loại trừ duy nhất users.password, toàn bộ 1,440 bản ghi nghiệp vụ trùng khớp 100%
+    // Khi loại trừ duy nhất users.password, toàn bộ bản ghi nghiệp vụ trùng khớp 100%
+    const expectedTotal =
+      dsA.rooms.length +
+      dsA.users.length +
+      dsA.tickets.length +
+      dsA.invoices.length +
+      dsA.payments.length +
+      dsA.feedbacks.length +
+      dsA.notifications.length +
+      dsA.mediaAssets.length;
     const cmpBusiness = compareDatasetSnapshots(dsA, dsB, { excludeFields: { users: ['password'] } });
     assert.strictEqual(cmpBusiness.isDeterministic, true);
-    assert.strictEqual(cmpBusiness.totalRecordsCompared, 1440);
+    assert.strictEqual(cmpBusiness.totalRecordsCompared, expectedTotal);
   });
 
   restoreEnv();

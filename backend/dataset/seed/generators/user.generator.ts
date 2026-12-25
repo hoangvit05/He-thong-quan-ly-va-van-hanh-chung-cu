@@ -96,8 +96,8 @@ export function generateUsers(
     updatedAt: new Date('2026-05-01T00:00:00.000Z'),
   });
 
-  // 2. Sinh tài khoản Ban quản lý (BQL: 2)
-  const bqlNames = ['Nguyễn Thị Thanh Mai', 'Trần Văn Hưng'];
+  // 2. Sinh tài khoản Ban quản lý (BQL: 1)
+  const bqlNames = ['Nguyễn Thị Thanh Mai'];
   for (let i = 0; i < DATASET_CONFIG.TARGET_COUNTS.USERS.BQL; i++) {
     const idx = i + 1;
     const padIdx = idx < 10 ? `0${idx}` : `${idx}`;
@@ -185,8 +185,8 @@ export function generateUsers(
       ? 'cd111@example.invalid'
       : `cudan_${room.roomNumber}_${unitIndex}@example.invalid`;
 
-    // Đảm bảo mỗi phòng OCCUPIED có ít nhất 1 cư dân đã được duyệt (unitIndex === 1)
-    const isApproved = unitIndex === 1 ? true : prng.next() < 0.95;
+    // Đảm bảo 100% cư dân được phê duyệt sẵn (đồng bộ với giao diện đã bỏ chức năng phê duyệt cư dân)
+    const isApproved = true;
 
     const createdOffsetMs = prng.nextInt(1, 15) * 86400000;
     const updatedOffsetMs = prng.nextInt(0, 30) * 86400000;

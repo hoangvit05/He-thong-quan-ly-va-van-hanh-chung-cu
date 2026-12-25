@@ -18,12 +18,6 @@
     "examples": ["Thang máy dừng lệch sàn", "Bảng nút bấm tầng bị kẹt cứng", "Thang phát tiếng kêu rung lắc khi di chuyển", "Cửa thang đóng mở chập chờn"]
   },
   {
-    "id": "pccc-bao-chay",
-    "name": "Phòng cháy chữa cháy & cứu nạn",
-    "description": "Các thiết bị cảnh báo cháy, bình cứu hỏa, họng nước, chuông báo và cửa chống cháy.",
-    "examples": ["Đầu báo khói phát tín hiệu tít liên tục", "Tủ chữa cháy vách tường thiếu lăng vòi", "Cửa chống cháy thoát hiểm bị chèn gạch", "Đèn thoát hiểm exit không sáng"]
-  },
-  {
     "id": "cua-khoa-nhom-kinh",
     "name": "Cửa, khóa & nhôm kính",
     "description": "Sự cố liên quan đến khóa từ, cửa ra vào, cửa sổ, ray trượt nhôm kính và bản lề.",

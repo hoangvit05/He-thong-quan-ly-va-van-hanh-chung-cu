@@ -485,17 +485,51 @@ export const CompleteTaskModal: React.FC<CompleteTaskModalProps> = ({
 interface TicketDetailModalProps {
   ticket: TechnicianTicketItem | null;
   onClose: () => void;
+  onAccept: (ticket: TechnicianTicketItem) => void;
+  onOpenMaterials: (ticket: TechnicianTicketItem) => void;
+  onOpenComplete: (ticket: TechnicianTicketItem) => void;
+  onPreviewMedia: (media: PreviewMediaState) => void;
 }
 
-export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({ ticket, onClose }) => {
+export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
+  ticket,
+  onClose,
+  onAccept,
+  onOpenMaterials,
+  onOpenComplete,
+  onPreviewMedia,
+}) => {
   if (!ticket) return null;
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="detail-modal-title">
+    <div
+      className="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="detail-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="modal-card" style={{ maxWidth: '640px' }}>
         <div className="modal-header">
-          <h2 id="detail-modal-title" className="modal-title">
-            Hồ Sơ Sự Cố Kỹ Thuật #{ticket.id}
+          <h2 id="detail-modal-title" className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <span>Hồ Sơ Sự Cố Kỹ Thuật #{ticket.id}</span>
+            {ticket.isDuplicate && (
+              <span
+                style={{
+                  fontSize: '0.75rem',
+                  padding: '0.125rem 0.5rem',
+                  background: '#fee2e2',
+                  color: '#991b1b',
+                  borderRadius: '0.25rem',
+                  fontWeight: 600,
+                }}
+                title="Hệ thống phát hiện có phiếu tương tự trong 24h"
+              >
+                Trùng 24h
+              </span>
+            )}
           </h2>
           <button
             type="button"
@@ -571,6 +605,13 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({ ticket, on
               <SecureMediaViewer
                 mediaUrl={ticket.mediaUrl!}
                 alt={`Hiện trạng sự cố #${ticket.id}`}
+                onOpenPreview={(resolvedUrl, resourceType) =>
+                  onPreviewMedia({
+                    url: resolvedUrl,
+                    resourceType,
+                    title: `Tệp hiện trạng sự cố #${ticket.id}`,
+                  })
+                }
               />
             </div>
           )}
@@ -583,6 +624,13 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({ ticket, on
               <SecureMediaViewer
                 mediaUrl={ticket.completedMediaUrl!}
                 alt={`Nghiệm thu sửa chữa #${ticket.id}`}
+                onOpenPreview={(resolvedUrl, resourceType) =>
+                  onPreviewMedia({
+                    url: resolvedUrl,
+                    resourceType,
+                    title: `Tệp nghiệm thu sửa chữa #${ticket.id}`,
+                  })
+                }
               />
             </div>
           )}
@@ -602,8 +650,81 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({ ticket, on
               )}
             </div>
           )}
+
+          {ticket.status === 'COMPLETED' && (
+            <div
+              style={{
+                width: '100%',
+                fontSize: '0.8125rem',
+                color: '#047857',
+                fontWeight: 600,
+                textAlign: 'center',
+                padding: '0.5rem 0.75rem',
+                backgroundColor: '#ecfdf5',
+                borderRadius: '0.375rem',
+              }}
+            >
+              Đã báo xong việc. Đang chờ cư dân nghiệm thu chất lượng.
+            </div>
+          )}
+
+          {ticket.status === 'CLOSED' && (
+            <div
+              style={{
+                width: '100%',
+                fontSize: '0.875rem',
+                color: '#475569',
+                fontWeight: 600,
+                textAlign: 'center',
+                padding: '0.5rem 0.75rem',
+                backgroundColor: '#f1f5f9',
+                borderRadius: '0.375rem',
+              }}
+            >
+              Phiếu đã đóng hoàn tất và lưu trữ hồ sơ.
+            </div>
+          )}
         </div>
-        <div className="modal-footer">
+        <div className="modal-footer" style={{ flexWrap: 'wrap' }}>
+          {ticket.status === 'ASSIGNED' && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => onAccept(ticket)}
+            >
+              Bắt đầu sửa chữa (Nhận việc)
+            </button>
+          )}
+
+          {ticket.status === 'IN_PROGRESS' && (
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => onOpenMaterials(ticket)}
+              >
+                Kê khai vật tư
+              </button>
+              <button
+                type="button"
+                className="btn btn-success"
+                onClick={() => onOpenComplete(ticket)}
+              >
+                Báo hoàn thành việc
+              </button>
+            </>
+          )}
+
+          {ticket.status === 'COMPLETED' && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => onOpenMaterials(ticket)}
+            >
+              Cập nhật bổ sung vật tư
+            </button>
+          )}
+
           <button
             type="button"
             className="btn btn-secondary"

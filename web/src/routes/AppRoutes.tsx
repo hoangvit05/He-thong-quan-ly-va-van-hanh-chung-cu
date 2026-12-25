@@ -2,7 +2,6 @@ import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AppLayout } from '../components/Layout/AppLayout';
 import { LoginPage } from '../pages/LoginPage';
-import { AdminAccountsPage } from '../pages/AdminAccountsPage';
 import { UnauthorizedPage } from '../pages/UnauthorizedPage';
 import { RequireAuth, RequireRole, RootRedirect } from './RouteGuard';
 
@@ -33,9 +32,6 @@ const TechnicianNotificationsPage = React.lazy(() =>
 );
 const AccountSecurityPage = React.lazy(() =>
   import('../pages/AccountSecurityPage').then((m) => ({ default: m.AccountSecurityPage }))
-);
-const ResidentProfilePage = React.lazy(() =>
-  import('../pages/resident-portal/ResidentProfilePage').then((m) => ({ default: m.ResidentProfilePage }))
 );
 const ResidentTicketsPage = React.lazy(() =>
   import('../pages/resident-portal/ResidentTicketsPage').then((m) => ({ default: m.ResidentTicketsPage }))
@@ -72,13 +68,10 @@ export const AppRoutes: React.FC = () => {
             <Route path="/dashboard" element={<DashboardPage />} />
           </Route>
 
-          {/* Tuyến đường chỉ dành cho Quản trị viên (ADMIN) */}
+          {/* Tuyến đường cũ /admin/accounts chuyển hướng về Bàn làm việc tổng quan (chỉ ADMIN) */}
           <Route element={<RequireRole allowedRoles={['ADMIN']} />}>
-            <Route path="/admin/accounts" element={<AdminAccountsPage category="ALL_STAFF" />} />
-            <Route path="/admin/accounts/bql" element={<AdminAccountsPage category="BQL" />} />
-            <Route path="/admin/accounts/technician" element={<AdminAccountsPage category="TECHNICIAN" />} />
-            <Route path="/admin/accounts/resident" element={<AdminAccountsPage category="RESIDENT" />} />
-            <Route path="/admin/accounts/inactive" element={<AdminAccountsPage category="INACTIVE" />} />
+            <Route path="/admin/accounts" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/admin/accounts/*" element={<Navigate to="/dashboard" replace />} />
           </Route>
 
           {/* Tuyến đường dành cho Ban Quản Lý (BQL) */}
@@ -88,6 +81,7 @@ export const AppRoutes: React.FC = () => {
             <Route path="/billing" element={<BillingManagerPage />} />
             <Route path="/feedback" element={<FeedbackManagementPage />} />
             <Route path="/announcements" element={<AnnouncementsPage />} />
+            <Route path="/recent-announcements" element={<Navigate to="/announcements" replace />} />
           </Route>
 
           {/* Tuyến đường dành riêng cho Thợ kỹ thuật (TECHNICIAN) */}
@@ -103,7 +97,7 @@ export const AppRoutes: React.FC = () => {
 
           {/* Tuyến đường dành riêng cho Cư dân (RESIDENT) */}
           <Route element={<RequireRole allowedRoles={['RESIDENT']} />}>
-            <Route path="/resident/profile" element={<ResidentProfilePage />} />
+            <Route path="/resident/profile" element={<Navigate to="/resident/notifications" replace />} />
             <Route path="/resident/tickets" element={<ResidentTicketsPage />} />
             <Route path="/resident/invoices" element={<ResidentInvoicesPage />} />
             <Route path="/resident/feedback" element={<ResidentFeedbackPage />} />

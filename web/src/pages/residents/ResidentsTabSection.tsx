@@ -17,13 +17,9 @@ interface ResidentsTabSectionProps {
   residentsPagination: PaginationMeta;
   residentSearchInput: string;
   setResidentSearchInput: (v: string) => void;
-  residentApprovalFilter: string;
-  setResidentApprovalFilter: (v: string) => void;
   residentRoomFilter: string;
   onResetFilters: () => void;
-  onOpenApproveConfirm: (resident: ResidentItem) => void;
   onOpenAssignModal: (resident: ResidentItem) => void;
-  onRequestRevoke: (resident: ResidentItem) => void;
   onRequestMoveOut: (resident: ResidentItem) => void;
   onPageChange: (page: number) => void;
 }
@@ -35,13 +31,9 @@ export const ResidentsTabSection: React.FC<ResidentsTabSectionProps> = ({
   residentsPagination,
   residentSearchInput,
   setResidentSearchInput,
-  residentApprovalFilter,
-  setResidentApprovalFilter,
   residentRoomFilter,
   onResetFilters,
-  onOpenApproveConfirm,
   onOpenAssignModal,
-  onRequestRevoke,
   onRequestMoveOut,
   onPageChange,
 }) => {
@@ -61,17 +53,7 @@ export const ResidentsTabSection: React.FC<ResidentsTabSectionProps> = ({
           </svg>
         </div>
 
-        <select
-          value={residentApprovalFilter}
-          onChange={(e) => setResidentApprovalFilter(e.target.value)}
-          className="px-3 py-2 h-11 text-sm font-medium bg-slate-50 border border-slate-300 rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500 text-slate-700"
-        >
-          <option value="ALL">-- Tất cả duyệt --</option>
-          <option value="PENDING">Chờ phê duyệt</option>
-          <option value="APPROVED">Đã phê duyệt</option>
-        </select>
-
-        {(residentSearchInput || residentApprovalFilter !== 'ALL' || residentRoomFilter) && (
+        {(residentSearchInput || residentRoomFilter) && (
           <Button variant="ghost" size="md" onClick={onResetFilters}>
             Đặt lại
           </Button>
@@ -97,7 +79,6 @@ export const ResidentsTabSection: React.FC<ResidentsTabSectionProps> = ({
                   <th className="px-5 py-4">Tên Đăng Nhập</th>
                   <th className="px-5 py-4">Căn Hộ</th>
                   <th className="px-5 py-4">Số Điện Thoại</th>
-                  <th className="px-5 py-4">Trạng Thái</th>
                   <th className="px-5 py-4">Ngày Đăng Ký</th>
                   <th className="px-5 py-4 text-right">Hành Động</th>
                 </tr>
@@ -120,36 +101,11 @@ export const ResidentsTabSection: React.FC<ResidentsTabSectionProps> = ({
                         </Badge>
                       </td>
                       <td className="px-5 py-4">{resident.phone || '-'}</td>
-                      <td className="px-5 py-4">
-                        {resident.isApproved ? (
-                          <Badge variant="success" dot>Đã duyệt</Badge>
-                        ) : (
-                          <Badge variant="danger" dot>Chờ duyệt</Badge>
-                        )}
-                      </td>
                       <td className="px-5 py-4 text-xs text-slate-500">
                         {resident.createdAt ? new Date(resident.createdAt).toLocaleDateString('vi-VN') : '-'}
                       </td>
                       <td className="px-5 py-4 text-right">
                         <div className="flex flex-wrap items-center justify-end gap-2">
-                          {!resident.isApproved && (
-                            <Button
-                              variant="success"
-                              size="sm"
-                              onClick={() => onOpenApproveConfirm(resident)}
-                            >
-                              Phê duyệt
-                            </Button>
-                          )}
-                          {resident.isApproved && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => onRequestRevoke(resident)}
-                            >
-                              Thu hồi duyệt
-                            </Button>
-                          )}
                           <Button
                             variant="secondary"
                             size="sm"

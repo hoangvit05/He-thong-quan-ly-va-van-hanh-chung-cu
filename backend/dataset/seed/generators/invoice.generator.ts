@@ -169,11 +169,11 @@ export function generateInvoicesAndPayments(
   const prng = options.prng ?? new PRNG(options.seed ?? DATASET_CONFIG.RANDOM_SEED);
   const billingMonths = validateAndGetBillingMonths(targetCount, rooms.length, options.months);
 
-  // Tạo phân bổ trạng thái theo tỷ lệ tham khảo (PAID ~65%, PARTIALLY_PAID ~15%, UNPAID ~20%)
+  // Tạo phân bổ trạng thái theo mô hình 2 trạng thái (PAID ~75%, UNPAID ~25%)
   const statuses: InvoiceStatus[] = [];
-  if (targetCount >= 3) {
-    statuses.push(InvoiceStatus.PAID, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.UNPAID);
-    for (let i = 3; i < targetCount; i++) {
+  if (targetCount >= 2) {
+    statuses.push(InvoiceStatus.PAID, InvoiceStatus.UNPAID);
+    for (let i = 2; i < targetCount; i++) {
       statuses.push(prng.pickWeighted(DATASET_CONFIG.INVOICE_STATUS_DISTRIBUTION));
     }
   } else {
@@ -231,7 +231,7 @@ export function generateInvoicesAndPayments(
       ) * 1000;
       const waterFee = new Prisma.Decimal(waterVal).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
-      // 4. Phí phát sinh khác
+      // 4. Tiền điện (lưu cột otherFee)
       const otherVal = prng.nextInt(
         DATASET_CONFIG.FINANCIAL.OTHER_FEE_MIN / 1000,
         DATASET_CONFIG.FINANCIAL.OTHER_FEE_MAX / 1000

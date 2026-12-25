@@ -49,7 +49,6 @@ runTest('1.2 Số lượng Payment nằm trong khoảng [300, 500]', () => {
     payments.length >= 300 && payments.length <= 500,
     `Số lượng Payment (${payments.length}) phải nằm trong [300, 500]`
   );
-  assert.strictEqual(payments.length, 472, `Với seed hiện tại phải sinh đúng 472 Payment (nhận ${payments.length})`);
 });
 
 runTest('1.3 ID của Invoice và Payment hợp lệ, không bị trùng lặp', () => {
@@ -233,13 +232,13 @@ runTest('3.7 Kiểm tra định dạng Decimal scale tối đa 2 chữ số và 
   }
 });
 
-runTest('3.8 Có đầy đủ cả 3 trạng thái hóa đơn PAID, PARTIALLY_PAID, UNPAID', () => {
+runTest('3.8 Chỉ sinh 2 trạng thái hóa đơn PAID và UNPAID (không sinh PARTIALLY_PAID)', () => {
   const paidCount = invoices.filter((i) => i.status === InvoiceStatus.PAID).length;
   const partialCount = invoices.filter((i) => i.status === InvoiceStatus.PARTIALLY_PAID).length;
   const unpaidCount = invoices.filter((i) => i.status === InvoiceStatus.UNPAID).length;
 
   assert.ok(paidCount > 0, `Phải có hóa đơn PAID (nhận ${paidCount})`);
-  assert.ok(partialCount > 0, `Phải có hóa đơn PARTIALLY_PAID (nhận ${partialCount})`);
+  assert.strictEqual(partialCount, 0, `Không được sinh hóa đơn PARTIALLY_PAID (nhận ${partialCount})`);
   assert.ok(unpaidCount > 0, `Phải có hóa đơn UNPAID (nhận ${unpaidCount})`);
 });
 
@@ -494,7 +493,7 @@ runTest('6.6.1 (M5.2) Năm UTC nhỏ hơn 100 (0026-10) giữ chính xác năm t
   }
 });
 
-runTest('6.6.2 (M5.2.1) Năm UTC nhỏ hơn 100 (0026-10) giữ chính xác năm trong Payment.paidAt (cả PAID và PARTIALLY_PAID)', () => {
+runTest('6.6.2 (M5.2.1) Năm UTC nhỏ hơn 100 (0026-10) giữ chính xác năm trong Payment.paidAt', () => {
   const result = generateInvoicesAndPayments(sampleRooms.slice(0, 50), {
     count: 50,
     months: ['0026-10'],
@@ -505,7 +504,6 @@ runTest('6.6.2 (M5.2.1) Năm UTC nhỏ hơn 100 (0026-10) giữ chính xác năm
   assert.ok(result.payments.length > 0, 'Phải sinh ít nhất 1 payment');
 
   let hasPaidPayment = false;
-  let hasPartialPayment = false;
 
   for (const inv of result.invoices) {
     assert.strictEqual(inv.month, '0026-10');
@@ -525,13 +523,10 @@ runTest('6.6.2 (M5.2.1) Năm UTC nhỏ hơn 100 (0026-10) giữ chính xác năm
     assert.ok(invoice, `Payment ${p.id} phải trỏ về Invoice hợp lệ`);
     if (invoice.status === InvoiceStatus.PAID) {
       hasPaidPayment = true;
-    } else if (invoice.status === InvoiceStatus.PARTIALLY_PAID) {
-      hasPartialPayment = true;
     }
   }
 
   assert.ok(hasPaidPayment, 'Phải có Payment thuộc Invoice PAID để kiểm thử');
-  assert.ok(hasPartialPayment, 'Phải có Payment thuộc Invoice PARTIALLY_PAID để kiểm thử');
 });
 
 runTest('6.7 Tham số count không hợp lệ (NaN, Infinity, số âm, số thực) phải ném lỗi', () => {

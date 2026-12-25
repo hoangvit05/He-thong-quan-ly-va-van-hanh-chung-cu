@@ -96,19 +96,9 @@ export const ResidentNotificationsPage: React.FC = () => {
         title="Bảng tin tòa nhà"
         description="Thông báo chung và tin gửi riêng cho căn hộ của bạn"
         actions={
-          <>
-            <Badge variant={socketConnected ? 'success' : 'neutral'} dot>
-              {socketConnected ? 'Đang nhận cập nhật trực tiếp' : 'Cập nhật thủ công'}
-            </Badge>
-            <Button
-              variant="secondary"
-              size="sm"
-              isLoading={loading}
-              onClick={() => void fetchNotices(page)}
-            >
-              Tải lại bảng tin
-            </Button>
-          </>
+          <Badge variant={socketConnected ? 'success' : 'neutral'} dot>
+            {socketConnected ? 'Đang nhận cập nhật trực tiếp' : 'Cập nhật thủ công'}
+          </Badge>
         }
       />
 
@@ -132,36 +122,20 @@ export const ResidentNotificationsPage: React.FC = () => {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-2.5">
           {notices.map((notice) => (
-            <Card
+            <button
               key={notice.id}
-              className={
-                notice.targetRoom
-                  ? 'border-l-4 border-l-violet-500'
-                  : 'border-l-4 border-l-cyan-500'
-              }
+              type="button"
+              onClick={() => setSelectedNotice(notice)}
+              className={`w-full text-left bg-white rounded-xl border border-slate-200 border-l-4 ${
+                notice.targetRoom ? 'border-l-violet-500' : 'border-l-cyan-500'
+              } px-4 py-3 shadow-sm hover:bg-slate-50 hover:border-slate-300 transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-cyan-500`}
             >
-              <CardContent className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Badge variant={notice.targetRoom ? 'violet' : 'cyan'}>
-                    {notice.targetRoom ? `Căn hộ ${notice.targetRoom}` : 'Toàn tòa nhà'}
-                  </Badge>
-                  <span className="text-xs text-slate-500">{formatResidentDate(notice.createdAt)}</span>
-                </div>
-                <h3 className="text-base font-bold text-slate-900">{notice.title}</h3>
-                <p className="text-sm text-slate-600 line-clamp-3 whitespace-pre-wrap">{notice.content}</p>
-                <div className="pt-1">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setSelectedNotice(notice)}
-                  >
-                    Đọc thông báo
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+              <h3 className="text-sm font-semibold text-slate-900 leading-snug">
+                {notice.title}
+              </h3>
+            </button>
           ))}
         </div>
       )}
@@ -192,10 +166,7 @@ export const ResidentNotificationsPage: React.FC = () => {
               <Badge variant={selectedNotice.targetRoom ? 'violet' : 'cyan'}>
                 {selectedNotice.targetRoom ? `Căn hộ ${selectedNotice.targetRoom}` : 'Toàn tòa nhà'}
               </Badge>
-              <span>
-                {formatResidentDate(selectedNotice.createdAt)} ·{' '}
-                {selectedNotice.author?.fullName || selectedNotice.author?.username || 'Ban quản lý'}
-              </span>
+              <span>{formatResidentDate(selectedNotice.createdAt)}</span>
             </div>
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
               {selectedNotice.content}

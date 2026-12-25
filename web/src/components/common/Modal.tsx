@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 const openModalStack: symbol[] = [];
 
@@ -9,7 +10,7 @@ export interface ModalProps {
   description?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl';
+  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl' | '5xl' | '6xl' | 'full';
 }
 
 export const Modal: React.FC<ModalProps> = ({
@@ -34,6 +35,9 @@ export const Modal: React.FC<ModalProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && openModalStack[openModalStack.length - 1] === token) {
+        if (typeof document !== 'undefined' && document.querySelector('.feedback-page .modal-overlay')) {
+          return;
+        }
         onCloseRef.current();
       }
     };
@@ -59,9 +63,12 @@ export const Modal: React.FC<ModalProps> = ({
     xl: 'max-w-xl',
     '2xl': 'max-w-2xl',
     '3xl': 'max-w-3xl',
+    '5xl': 'max-w-5xl',
+    '6xl': 'max-w-6xl',
+    full: 'max-w-[95vw]',
   };
 
-  return (
+  const modalNode = (
     <div className="fixed inset-0 z-50 overflow-y-auto">
       {/* Backdrop mờ tối */}
       <div
@@ -73,7 +80,7 @@ export const Modal: React.FC<ModalProps> = ({
       {/* Vị trí căn giữa */}
       <div className="flex min-h-full items-center justify-center p-4 text-center sm:p-6">
         <div
-          className={`relative w-full ${maxWidthClasses[maxWidth]} transform rounded-2xl bg-white text-left align-middle shadow-2xl transition-all border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]`}
+          className={`relative w-full ${maxWidthClasses[maxWidth]} rounded-2xl bg-white text-left align-middle shadow-2xl transition-all border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]`}
           onClick={(e) => e.stopPropagation()}
           role="dialog"
           aria-modal="true"
@@ -114,4 +121,10 @@ export const Modal: React.FC<ModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') {
+    return modalNode;
+  }
+
+  return createPortal(modalNode, document.body);
 };

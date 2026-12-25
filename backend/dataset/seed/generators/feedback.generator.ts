@@ -160,8 +160,12 @@ export function generateFeedbacks(
     let chosenResident: GeneratedUser;
     let chosenRoomId: number | null = null;
 
-    const wantCommonArea = prng.next() < commonAreaRate;
-    if (wantCommonArea && residentsWithoutRoom.length > 0) {
+    const isPrimaryDemoFeedback = i < 2 && count >= 2 && residentsWithRoom.length > 0;
+    const wantCommonArea = isPrimaryDemoFeedback ? false : prng.next() < commonAreaRate;
+    if (isPrimaryDemoFeedback) {
+      chosenResident = residentsWithRoom[0];
+      chosenRoomId = chosenResident.roomId;
+    } else if (wantCommonArea && residentsWithoutRoom.length > 0) {
       chosenResident = prng.pickOne(residentsWithoutRoom);
       chosenRoomId = null;
     } else if (residentsWithRoom.length > 0) {

@@ -45,7 +45,6 @@ import {
   AssignTechnicianModal,
   DispatchDetailModal,
 } from './ticket-dispatch/TicketDispatchModals';
-import { TicketDispatchOverviewStats } from './ticket-dispatch/TicketDispatchOverviewStats';
 import { TicketDispatchFilterBar } from './ticket-dispatch/TicketDispatchFilterBar';
 import { TicketDispatchTable } from './ticket-dispatch/TicketDispatchTable';
 
@@ -77,7 +76,6 @@ export const TicketDispatchPage: React.FC = () => {
   // CHỐNG RACE CONDITION ĐỘC LẬP CHO TỪNG NHÓM REQUEST
   // -----------------------------------------------------------------------
   const ticketsListSeqRef = useRef<number>(0);
-  const ticketsStatsSeqRef = useRef<number>(0);
   const techniciansSeqRef = useRef<number>(0);
   const roomsOptionsSeqRef = useRef<number>(0);
 
@@ -118,28 +116,6 @@ export const TicketDispatchPage: React.FC = () => {
   const [techPaginationWarning, setTechPaginationWarning] = useState<string>('');
 
   // -----------------------------------------------------------------------
-  // STATE: THỐNG KÊ ĐẦY ĐỦ TRẠNG THÁI TOÀN HỆ THỐNG
-  // -----------------------------------------------------------------------
-  const [stats, setStats] = useState<{
-    total: number | null;
-    pending: number | null;
-    assigned: number | null;
-    inProgress: number | null;
-    completed: number | null;
-    closed: number | null;
-    duplicates: number | null;
-  }>({
-    total: null,
-    pending: null,
-    assigned: null,
-    inProgress: null,
-    completed: null,
-    closed: null,
-    duplicates: null,
-  });
-  const [statsLoading, setStatsLoading] = useState<boolean>(false);
-  const [statsError, setStatsError] = useState<string>('');
-
   // -----------------------------------------------------------------------
   // STATE: DANH SÁCH THỢ KỸ THUẬT CHO VIỆC PHÂN CÔNG
   // -----------------------------------------------------------------------
@@ -233,88 +209,6 @@ export const TicketDispatchPage: React.FC = () => {
   }, []);
 
   // -----------------------------------------------------------------------
-  // API: NẠP THỐNG KÊ TỔNG QUAN (ACCURATE REAL COUNTS)
-  // -----------------------------------------------------------------------
-  const fetchOverviewStats = useCallback(async () => {
-    const seq = ++ticketsStatsSeqRef.current;
-    setStatsLoading(true);
-    setStatsError('');
-
-    try {
-      const [
-        totalRes,
-        pendingRes,
-        assignedRes,
-        inProgressRes,
-        completedRes,
-        closedRes,
-        dupRes,
-      ] = await Promise.allSettled([
-        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=PENDING&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=ASSIGNED&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=IN_PROGRESS&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=COMPLETED&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=CLOSED&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?isDuplicate=true&page=1&limit=1`),
-      ]);
-
-      if (seq !== ticketsStatsSeqRef.current || !isMountedRef.current) {
-        return;
-      }
-
-      let hasFailures = false;
-      const extractTotal = (res: PromiseSettledResult<unknown>): number | null => {
-        if (res.status === 'fulfilled') {
-          const env = res.value as unknown as ApiEnvelope<unknown[]>;
-          if (
-            typeof env?.pagination?.total === 'number' &&
-            Number.isFinite(env.pagination.total) &&
-            env.pagination.total >= 0
-          ) {
-            return env.pagination.total;
-          }
-        }
-        hasFailures = true;
-        return null;
-      };
-
-      const total = extractTotal(totalRes);
-      const pending = extractTotal(pendingRes);
-      const assigned = extractTotal(assignedRes);
-      const inProgress = extractTotal(inProgressRes);
-      const completed = extractTotal(completedRes);
-      const closed = extractTotal(closedRes);
-      const duplicates = extractTotal(dupRes);
-
-      if (hasFailures) {
-        setStatsError('Không thể nạp đầy đủ số liệu thống kê sự cố từ máy chủ. Vui lòng thử lại.');
-      } else {
-        setStatsError('');
-      }
-
-      setStats({
-        total,
-        pending,
-        assigned,
-        inProgress,
-        completed,
-        closed,
-        duplicates,
-      });
-    } catch (err: unknown) {
-      if (seq === ticketsStatsSeqRef.current && isMountedRef.current) {
-        const msg = parseErrorMessage(err, 'Lỗi nạp chỉ số thống kê sự cố.');
-        setStatsError(msg);
-      }
-    } finally {
-      if (seq === ticketsStatsSeqRef.current && isMountedRef.current) {
-        setStatsLoading(false);
-      }
-    }
-  }, []);
-
-  // -----------------------------------------------------------------------
   // API: TẢI DANH SÁCH TICKETS (SEQUENCE COUNTER: ticketsListSeqRef)
   // -----------------------------------------------------------------------
   const fetchTickets = useCallback(
@@ -395,8 +289,7 @@ export const TicketDispatchPage: React.FC = () => {
   useEffect(() => {
     fetchRoomsForFilter();
     fetchTechnicians();
-    fetchOverviewStats();
-  }, [fetchRoomsForFilter, fetchTechnicians, fetchOverviewStats]);
+  }, [fetchRoomsForFilter, fetchTechnicians]);
 
   useEffect(() => {
     fetchTickets(1);
@@ -475,7 +368,6 @@ export const TicketDispatchPage: React.FC = () => {
 
         setAssignSuccess('Đã phân công việc cho Thợ kỹ thuật thành công!');
         fetchTickets(pagination.page);
-        fetchOverviewStats();
 
         clearAssignCloseTimer();
         assignCloseTimerRef.current = setTimeout(() => {
@@ -548,18 +440,6 @@ export const TicketDispatchPage: React.FC = () => {
         icon=""
         title="Bảng Điều Phối Sự Cố Kỹ Thuật"
         description="Tiếp nhận báo hỏng, nhận diện sự cố gửi trùng lặp trong 24h và phân công kỹ thuật viên xử lý"
-        actions={
-          <Button
-            variant="secondary"
-            onClick={() => {
-              fetchTickets(pagination.page);
-              fetchOverviewStats();
-            }}
-            isLoading={loading}
-          >
-            Tải lại dữ liệu
-          </Button>
-        }
       />
 
       {/* THÔNG BÁO TOÀN TRANG NẾU CÓ */}
@@ -571,10 +451,6 @@ export const TicketDispatchPage: React.FC = () => {
         />
       )}
 
-      {/* THỐNG KÊ TỔNG QUAN 7 CHỈ SỐ BẰNG STATCARD */}
-      <TicketDispatchOverviewStats stats={stats} />
-
-      {statsError && <AlertBanner type="warning" message={statsError} />}
       {(roomsPaginationWarning || techPaginationWarning) && (
         <AlertBanner
           type="warning"

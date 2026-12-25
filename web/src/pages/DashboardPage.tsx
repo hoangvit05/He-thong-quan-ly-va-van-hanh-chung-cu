@@ -1,21 +1,31 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { getStoredUser, ApiEnvelope } from '../utils/auth';
-import { StatCard, Button, Badge, AlertBanner, FeatureHeader } from '../components/common';
+import {
+  Button,
+  AlertBanner,
+  FeatureHeader,
+  LoadingSpinner,
+  Modal,
+} from '../components/common';
 import {
   AdminSystemSummary,
   DashboardStats,
-  RecentAnnouncement,
   RecentFeedback,
   RecentTicket,
 } from './dashboard/types';
 import { AdminDashboardView } from './dashboard/AdminDashboardView';
 import { BqlDashboardDetailsSection } from './dashboard/BqlDashboardDetailsSection';
 
+const TicketDispatchPage = React.lazy(() =>
+  import('./TicketDispatchPage').then((m) => ({ default: m.TicketDispatchPage }))
+);
+const FeedbackManagementPage = React.lazy(() =>
+  import('./FeedbackManagementPage').then((m) => ({ default: m.FeedbackManagementPage }))
+);
+
 export const DashboardPage: React.FC = () => {
-  const navigate = useNavigate();
   const user = getStoredUser();
   const isBql = user?.role === 'BQL';
   const isAdmin = user?.role === 'ADMIN';
@@ -25,24 +35,17 @@ export const DashboardPage: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [stats, setStats] = useState<DashboardStats>({
-    roomsTotal: 0,
-    roomsOccupied: 0,
-    roomsVacant: 0,
-    roomsMaintenance: 0,
-    residentsApproved: 0,
-    residentsPending: 0,
-    ticketsTotal: 0,
     ticketsPending: 0,
+    ticketsAssigned: 0,
     ticketsInProgress: 0,
-    invoicesTotal: 0,
-    invoicesUnpaid: 0,
+    ticketsNeedCompletion: 0,
     feedbackPending: 0,
   });
 
   const [urgentTickets, setUrgentTickets] = useState<RecentTicket[]>([]);
   const [urgentFeedback, setUrgentFeedback] = useState<RecentFeedback[]>([]);
-  const [recentNotices, setRecentNotices] = useState<RecentAnnouncement[]>([]);
   const [adminSummary, setAdminSummary] = useState<AdminSystemSummary | null>(null);
+  const [activeModal, setActiveModal] = useState<'tickets' | 'feedback' | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -71,35 +74,15 @@ export const DashboardPage: React.FC = () => {
       }
 
       const [
-        roomsTotalRes,
-        roomsOccupiedRes,
-        roomsVacantRes,
-        roomsMaintenanceRes,
-        residentsApprovedRes,
-        residentsPendingRes,
-        ticketsTotalRes,
-        ticketsInProgressRes,
-        invoicesTotalRes,
-        invoicesUnpaidOnlyRes,
-        invoicesPartialRes,
         urgentTicketsRes,
+        ticketsAssignedRes,
+        ticketsInProgressRes,
         urgentFeedbackRes,
-        recentNoticesRes,
       ] = await Promise.allSettled([
-        axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?status=OCCUPIED&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?status=VACANT&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?status=MAINTENANCE&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.AUTH.RESIDENTS}?isApproved=true&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.AUTH.RESIDENTS}?isApproved=false&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=IN_PROGRESS&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.INVOICES.LIST}?page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.INVOICES.LIST}?status=UNPAID&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.INVOICES.LIST}?status=PARTIALLY_PAID&page=1&limit=1`),
         axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=PENDING&page=1&limit=5`),
+        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=ASSIGNED&page=1&limit=1`),
+        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=IN_PROGRESS&page=1&limit=1`),
         axiosClient.get(`${API_ENDPOINTS.FEEDBACK.LIST}?isResolved=false&page=1&limit=5`),
-        axiosClient.get(`${API_ENDPOINTS.NOTIFICATIONS.LIST}?page=1&limit=3`),
       ]);
 
       if (seq !== fetchSeqRef.current || !isMountedRef.current) return;
@@ -121,20 +104,10 @@ export const DashboardPage: React.FC = () => {
       };
 
       const allSettledResults = [
-        roomsTotalRes,
-        roomsOccupiedRes,
-        roomsVacantRes,
-        roomsMaintenanceRes,
-        residentsApprovedRes,
-        residentsPendingRes,
-        ticketsTotalRes,
-        ticketsInProgressRes,
-        invoicesTotalRes,
-        invoicesUnpaidOnlyRes,
-        invoicesPartialRes,
         urgentTicketsRes,
+        ticketsAssignedRes,
+        ticketsInProgressRes,
         urgentFeedbackRes,
-        recentNoticesRes,
       ];
       const rejectedResults = allSettledResults.filter((r) => r.status === 'rejected');
       if (rejectedResults.length === allSettledResults.length) {
@@ -145,27 +118,20 @@ export const DashboardPage: React.FC = () => {
         );
       }
 
-      const totalRooms = getTotal(roomsTotalRes);
-      const occupiedRooms = getTotal(roomsOccupiedRes);
+      const ticketsPending = getTotal(urgentTicketsRes);
+      const ticketsAssigned = getTotal(ticketsAssignedRes);
+      const ticketsInProgress = getTotal(ticketsInProgressRes);
 
       setStats({
-        roomsTotal: totalRooms,
-        roomsOccupied: occupiedRooms,
-        roomsVacant: getTotal(roomsVacantRes),
-        roomsMaintenance: getTotal(roomsMaintenanceRes),
-        residentsApproved: getTotal(residentsApprovedRes),
-        residentsPending: getTotal(residentsPendingRes),
-        ticketsTotal: getTotal(ticketsTotalRes),
-        ticketsPending: getTotal(urgentTicketsRes),
-        ticketsInProgress: getTotal(ticketsInProgressRes),
-        invoicesTotal: getTotal(invoicesTotalRes),
-        invoicesUnpaid: getTotal(invoicesUnpaidOnlyRes) + getTotal(invoicesPartialRes),
+        ticketsPending,
+        ticketsAssigned,
+        ticketsInProgress,
+        ticketsNeedCompletion: ticketsPending + ticketsAssigned + ticketsInProgress,
         feedbackPending: getTotal(urgentFeedbackRes),
       });
 
       setUrgentTickets(getData<RecentTicket>(urgentTicketsRes));
       setUrgentFeedback(getData<RecentFeedback>(urgentFeedbackRes));
-      setRecentNotices(getData<RecentAnnouncement>(recentNoticesRes));
     } catch (err: unknown) {
       if (seq === fetchSeqRef.current && isMountedRef.current) {
         const errObj = err as { message?: string };
@@ -182,8 +148,10 @@ export const DashboardPage: React.FC = () => {
     loadDashboardData();
   }, []);
 
-  const occupancyRate =
-    stats.roomsTotal > 0 ? Math.round((stats.roomsOccupied / stats.roomsTotal) * 100) : 0;
+  const handleCloseModal = () => {
+    setActiveModal(null);
+    loadDashboardData();
+  };
 
   if (isAdmin) {
     return (
@@ -194,7 +162,6 @@ export const DashboardPage: React.FC = () => {
         onDismissError={() => setErrorMsg('')}
         onRefresh={loadDashboardData}
         adminSummary={adminSummary}
-        onNavigate={navigate}
       />
     );
   }
@@ -212,145 +179,58 @@ export const DashboardPage: React.FC = () => {
             ? 'Tổng quan chỉ số vận hành toàn tòa nhà (chế độ theo dõi cho Quản trị viên). Quản trị nhân sự tại phân hệ Tài khoản.'
             : 'Tổng quan chỉ số vận hành, tình trạng tòa nhà và các nhiệm vụ cần giải quyết ngay.'
         }
-        actions={
-          <Button
-            variant="outline"
-            size="md"
-            onClick={loadDashboardData}
-            isLoading={loading}
-            icon={
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                />
-              </svg>
-            }
-          >
-            Làm mới số liệu
-          </Button>
-        }
       />
 
       {errorMsg && <AlertBanner type="error" message={errorMsg} onClose={() => setErrorMsg('')} />}
 
-      {/* 2. Thẻ KPI Tổng Quan 4 Khối Trọng Tâm */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Tỷ lệ lấp đầy căn hộ"
-          value={`${occupancyRate}%`}
-          subtitle={`${stats.roomsOccupied} / ${stats.roomsTotal} căn đang ở`}
-          colorScheme="blue"
-          onClick={isBql ? () => navigate('/residents') : undefined}
-          badge={
-            <Badge variant="info" dot>
-              {stats.roomsVacant} phòng trống
-            </Badge>
-          }
-          icon={
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"
-              />
-            </svg>
-          }
-        />
-
-        <StatCard
-          title="Cư dân cần duyệt mới"
-          value={stats.residentsPending}
-          subtitle={`Đã duyệt: ${stats.residentsApproved} cư dân`}
-          colorScheme={stats.residentsPending > 0 ? 'amber' : 'cyan'}
-          onClick={isBql ? () => navigate('/residents') : undefined}
-          badge={
-            stats.residentsPending > 0 ? (
-              <Badge variant="warning" dot>
-                Cần duyệt
-              </Badge>
-            ) : (
-              <Badge variant="cyan">Hoàn tất</Badge>
-            )
-          }
-          icon={
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
-              />
-            </svg>
-          }
-        />
-
-        <StatCard
-          title="Sự cố chờ điều phối"
-          value={stats.ticketsPending}
-          subtitle={`Đang xử lý: ${stats.ticketsInProgress} phiếu`}
-          colorScheme={stats.ticketsPending > 0 ? 'orange' : 'emerald'}
-          onClick={isBql ? () => navigate('/tickets/dispatch') : undefined}
-          badge={
-            stats.ticketsPending > 0 ? (
-              <Badge variant="orange" dot>
-                Khẩn cấp
-              </Badge>
-            ) : (
-              <Badge variant="success">Đã gán hết</Badge>
-            )
-          }
-          icon={
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-              />
-            </svg>
-          }
-        />
-
-        <StatCard
-          title="Hóa đơn chưa thanh toán"
-          value={stats.invoicesUnpaid}
-          subtitle={`Tổng số hóa đơn: ${stats.invoicesTotal}`}
-          colorScheme={stats.invoicesUnpaid > 0 ? 'rose' : 'emerald'}
-          onClick={isBql ? () => navigate('/billing') : undefined}
-          badge={
-            stats.invoicesUnpaid > 0 ? (
-              <Badge variant="danger">Chưa nộp</Badge>
-            ) : (
-              <Badge variant="success">Thu đủ</Badge>
-            )
-          }
-          icon={
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2zM10 8.5a.5.5 0 11-1 0 .5.5 0 011 0zm5 5a.5.5 0 11-1 0 .5.5 0 011 0z"
-              />
-            </svg>
-          }
-        />
-      </div>
-
-      {/* 3-5. Lối Tắt, Nhiệm Vụ Cần Xử Lý & Bảng Tin Tòa Nhà */}
+      {/* 2. Nhiệm Vụ Cần Xử Lý Ngay (mở cửa sổ Modal ngay trên Bàn làm việc tổng quan) */}
       <BqlDashboardDetailsSection
         isBql={isBql}
         loading={loading}
-        stats={stats}
+        ticketsPending={stats.ticketsPending}
+        ticketsInProgress={stats.ticketsAssigned + stats.ticketsInProgress}
+        ticketsNeedCompletion={stats.ticketsNeedCompletion}
         urgentTickets={urgentTickets}
         urgentFeedback={urgentFeedback}
-        recentNotices={recentNotices}
-        onNavigate={navigate}
+        onOpenTicketsModal={() => setActiveModal('tickets')}
+        onOpenFeedbackModal={() => setActiveModal('feedback')}
       />
+
+      {/* Cửa sổ Điều phối sự cố */}
+      <Modal
+        isOpen={activeModal === 'tickets'}
+        onClose={handleCloseModal}
+        title="Bảng điều phối sự cố"
+        description="Theo dõi, lọc và phân công kỹ thuật viên ngay trên Bàn làm việc tổng quan."
+        maxWidth="6xl"
+        footer={
+          <Button variant="secondary" size="sm" onClick={handleCloseModal}>
+            Đóng
+          </Button>
+        }
+      >
+        <Suspense fallback={<LoadingSpinner text="Đang tải bảng điều phối sự cố..." />}>
+          <TicketDispatchPage />
+        </Suspense>
+      </Modal>
+
+      {/* Cửa sổ Phản ánh & Đóng góp */}
+      <Modal
+        isOpen={activeModal === 'feedback'}
+        onClose={handleCloseModal}
+        title="Phản ánh & Đóng góp cư dân"
+        description="Xem, phản hồi và cập nhật trạng thái góp ý của cư dân."
+        maxWidth="6xl"
+        footer={
+          <Button variant="secondary" size="sm" onClick={handleCloseModal}>
+            Đóng
+          </Button>
+        }
+      >
+        <Suspense fallback={<LoadingSpinner text="Đang tải hòm thư góp ý..." />}>
+          <FeedbackManagementPage />
+        </Suspense>
+      </Modal>
     </div>
   );
 };

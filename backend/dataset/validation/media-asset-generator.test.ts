@@ -121,9 +121,9 @@ runTest('1.7 checkCounts PASS với mediaAssets = 0', () => {
     users: {
       total: sampleUsers.length,
       admin: 1,
-      bql: 2,
+      bql: 1,
       technician: 5,
-      resident: sampleUsers.length - 8,
+      resident: sampleUsers.length - 7,
     },
     tickets: sampleTickets.length,
     invoices: 450,

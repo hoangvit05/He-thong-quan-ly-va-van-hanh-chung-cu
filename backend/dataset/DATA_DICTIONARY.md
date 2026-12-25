@@ -26,7 +26,7 @@ Quản lý toàn bộ người dùng trong hệ thống (Quản trị viên, Ban
 | Tên trường (Field) | Kiểu Prisma | Nullable | Giá trị mặc định | Khóa / Chỉ mục / Quan hệ | Ý nghĩa nghiệp vụ | Quy tắc sinh dữ liệu (Generation Rules) |
 | :--- | :--- | :---: | :---: | :--- | :--- | :--- |
 | `id` | `Int` | Không | `autoincrement()` | `@id` | Khóa chính tự tăng | Tự động tăng |
-| `username` | `String` | Không | Không | `@unique` | Tên đăng nhập duy nhất | Định dạng chữ thường không dấu: `ad111` (`ADMIN`), `bql111`, `bql_02` (`BQL`), `bkt111`, `technician_02`–`technician_05` (`TECHNICIAN`), `cd111` (cư dân đầu tiên đã duyệt) và `cudan_{roomNumber}_{unitIndex}` (`RESIDENT`). Đảm bảo không trùng lặp. |
+| `username` | `String` | Không | Không | `@unique` | Tên đăng nhập duy nhất | Định dạng chữ thường không dấu: `ad111` (`ADMIN`), `bql111` (`BQL`), `bkt111`, `technician_02`–`technician_05` (`TECHNICIAN`), `cd111` (cư dân đầu tiên đã duyệt) và `cudan_{roomNumber}_{unitIndex}` (`RESIDENT`). Đảm bảo không trùng lặp. |
 | `password` | `String` | Không | Không | Không | Mật khẩu băm Bcrypt | Băm chuỗi mật khẩu mặc định (`111`) bằng `bcryptjs` với salt rounds = 10 (`$2a$` hoặc `$2b$`). |
 | `fullName` | `String` | Không | Không | Không | Họ và tên đầy đủ | Sinh họ tên tiếng Việt thực tế từ danh sách họ + đệm + tên (vd: Nguyễn Văn An, Trần Thị Mai). |
 | `phone` | `String` | Có | `null` | Không | Số điện thoại liên hệ | Luôn đặt `null` cho toàn bộ synthetic user nhằm tránh rò rỉ/giả lập SĐT (được `privacy.check.ts` kiểm định bắt buộc `null`). |

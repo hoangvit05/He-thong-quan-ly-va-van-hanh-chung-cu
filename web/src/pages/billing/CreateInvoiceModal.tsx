@@ -149,7 +149,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
           </div>
 
           <div>
-            <label style={labelStyle}>Chi phí khác (VND)</label>
+            <label style={labelStyle}>Tiền điện (VND)</label>
             <input
               type="number"
               min="0"

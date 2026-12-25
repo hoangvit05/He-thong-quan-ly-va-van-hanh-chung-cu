@@ -59,8 +59,9 @@ export function validateNotificationIntegrity(snapshot: DatasetSnapshot): CheckR
 
     // 3. Kiểm tra mục tiêu phòng (targetRoom)
     // targetRoom = null: gửi toàn chung cư (hợp lệ)
-    // targetRoom != null: bắt buộc phải khớp roomNumber thực tế (ví dụ "101", "A-201"), không phải Room.id!
-    if (n.targetRoom !== null) {
+    // targetRoom = 'TECHNICIAN': gửi riêng Ban Kỹ Thuật (hợp lệ)
+    // targetRoom khác: bắt buộc phải khớp roomNumber thực tế (ví dụ "101", "A-201"), không phải Room.id!
+    if (n.targetRoom !== null && n.targetRoom !== 'TECHNICIAN') {
       if (!roomNumberSet.has(n.targetRoom)) {
         errors.push(
           `Thông báo #${n.id} có targetRoom '${n.targetRoom}' không tồn tại trong danh sách số phòng căn hộ thực tế.`

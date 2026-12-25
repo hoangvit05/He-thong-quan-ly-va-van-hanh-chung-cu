@@ -97,24 +97,45 @@ describe('2. DASHBOARD BQL CALCULATIONS & STATE MANAGEMENT', () => {
     assert.strictEqual(calculateOccupancyRate(0, 50), 0);
   });
 
-  it('DB-03: Kiểm tra tính toàn vẹn của mã nguồn DashboardPage.tsx', () => {
+  it('DB-03: Kiểm tra tính toàn vẹn của mã nguồn DashboardPage.tsx & AnnouncementsPage.tsx', () => {
     const dashPath = path.join(__dirname, '../src/pages/DashboardPage.tsx');
+    const detailsPath = path.join(__dirname, '../src/pages/dashboard/BqlDashboardDetailsSection.tsx');
+    const annPath = path.join(__dirname, '../src/pages/AnnouncementsPage.tsx');
     assert.strictEqual(fs.existsSync(dashPath), true, 'DashboardPage.tsx phải tồn tại');
+    assert.strictEqual(fs.existsSync(annPath), true, 'AnnouncementsPage.tsx phải tồn tại');
+    assert.strictEqual(
+      fs.existsSync(path.join(__dirname, '../src/pages/RecentAnnouncementsPage.tsx')),
+      false,
+      'Đã gộp RecentAnnouncementsPage vào AnnouncementsPage'
+    );
+
     const dashSource = fs.readFileSync(dashPath, 'utf8');
+    const detailsSource = fs.readFileSync(detailsPath, 'utf8');
+    const annSource = fs.readFileSync(annPath, 'utf8');
 
     assert(dashSource.includes('Promise.allSettled'), 'Dashboard phải gọi đồng thời các API qua Promise.allSettled');
-    assert(dashSource.includes('API_ENDPOINTS.ROOMS.LIST'), 'Kết nối danh mục phòng');
-    assert(dashSource.includes('API_ENDPOINTS.AUTH.RESIDENTS'), 'Kết nối cư dân');
     assert(dashSource.includes('API_ENDPOINTS.TICKETS.LIST'), 'Kết nối sự cố kỹ thuật');
-    assert(dashSource.includes('API_ENDPOINTS.INVOICES.LIST'), 'Kết nối hóa đơn thu phí');
     assert(dashSource.includes('API_ENDPOINTS.FEEDBACK.LIST'), 'Kết nối hòm thư góp ý');
-    assert(dashSource.includes('API_ENDPOINTS.NOTIFICATIONS.LIST'), 'Kết nối thông báo tòa nhà');
+    assert(!dashSource.includes('Số lượng căn hộ còn trống'), 'Đã bỏ thẻ Số lượng căn hộ còn trống trên Dashboard BQL');
+    assert(!dashSource.includes('Tổng số cư dân'), 'Đã bỏ thẻ Tổng số cư dân trên Dashboard BQL');
+    assert(!dashSource.includes('Sự cố chờ điều phối'), 'Đã bỏ thẻ Sự cố chờ điều phối trên Dashboard BQL');
+    assert(!dashSource.includes('Hóa đơn chưa thanh toán'), 'Đã bỏ thẻ Hóa đơn chưa thanh toán trên Dashboard BQL');
+    assert(!dashSource.includes('Cư dân cần duyệt mới'), 'Đã bỏ thẻ Cư dân cần duyệt mới');
+    assert(!dashSource.includes('${occupancyRate}%'), 'Đã bỏ hiển thị tỷ lệ % lấp đầy');
+    assert(detailsSource.includes('Cần hoàn thành'), 'Hiển thị số lượng sự cố cần hoàn thành trong mục Sự cố cần gán Thợ gấp');
+    assert(dashSource.includes('TicketDispatchPage'), 'Dashboard nhúng modal điều phối sự cố');
+    assert(dashSource.includes('FeedbackManagementPage'), 'Dashboard nhúng modal phản ánh & đóng góp');
+    assert(!detailsSource.includes('Thao tác nhanh'), 'Đã bỏ khung Thao tác nhanh cho Ban Quản Lý');
+    assert(!detailsSource.includes('Thông báo tòa nhà gần đây'), 'Đã chuyển phần Thông báo gần đây khỏi Dashboard');
+    assert(annSource.includes('API_ENDPOINTS.NOTIFICATIONS.LIST'), 'AnnouncementsPage kết nối thông báo tòa nhà');
+    assert(annSource.includes('CreateAnnouncementModal'), 'AnnouncementsPage mở modal tạo thông báo mới');
+    assert(!annSource.includes('filter-pills-row'), 'Đã bỏ thanh lọc trùng lặp trên AnnouncementsPage');
   });
 });
 
 describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
-  it('MN-01: MENU_ITEMS có đúng 15 danh mục chức năng phân quyền (10 nhân sự + 5 cư dân)', () => {
-    assert.strictEqual(MENU_ITEMS.length, 15);
+  it('MN-01: MENU_ITEMS có đúng 11 danh mục chức năng phân quyền (7 nhân sự + 4 cư dân)', () => {
+    assert.strictEqual(MENU_ITEMS.length, 11);
   });
 
   it('MN-02: Route /dashboard được cấp quyền cho cả BQL và ADMIN', () => {
@@ -127,13 +148,15 @@ describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
 
   it('MN-03: getRootRedirectPath tự động chuyển hướng đúng theo từng vai trò kể cả RESIDENT', () => {
     assert.strictEqual(getRootRedirectPath('BQL'), '/dashboard');
-    assert.strictEqual(getRootRedirectPath('ADMIN'), '/admin/accounts');
+    assert.strictEqual(getRootRedirectPath('ADMIN'), '/dashboard');
     assert.strictEqual(getRootRedirectPath('TECHNICIAN'), '/technician/tasks');
-    assert.strictEqual(getRootRedirectPath('RESIDENT'), '/resident/profile');
+    assert.strictEqual(getRootRedirectPath('RESIDENT'), '/resident/notifications');
   });
 
   it('MN-04: Tách biệt tuyệt đối menu Quản lý/Kỹ thuật với menu Cư dân (RESIDENT)', () => {
-    const residentPaths = ['/resident/profile', '/resident/tickets', '/resident/invoices', '/resident/feedback', '/resident/notifications'];
+    const residentPaths = ['/resident/notifications', '/resident/tickets', '/resident/invoices', '/resident/feedback'];
+    const residentItems = MENU_ITEMS.filter((item) => item.roles.includes('RESIDENT'));
+    assert.strictEqual(residentItems[0]?.path, '/resident/notifications', 'Bảng tin tòa nhà phải đứng đầu menu cư dân');
     MENU_ITEMS.forEach((item) => {
       if (residentPaths.includes(item.path)) {
         assert.deepStrictEqual(item.roles, ['RESIDENT'], `Mục cư dân [${item.title}] chỉ dành cho RESIDENT`);
@@ -145,5 +168,19 @@ describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
         );
       }
     });
+  });
+
+  it('MN-05: AdminDashboardView hiển thị danh sách tài khoản & thanh tìm kiếm ngay bên dưới 4 ô thống kê', () => {
+    const adminDashPath = path.join(__dirname, '../src/pages/dashboard/AdminDashboardView.tsx');
+    const dirSectionPath = path.join(__dirname, '../src/pages/dashboard/AdminAccountDirectorySection.tsx');
+    const adminDashSrc = fs.readFileSync(adminDashPath, 'utf8');
+    const dirSectionSrc = fs.readFileSync(dirSectionPath, 'utf8');
+
+    assert.ok(adminDashSrc.includes('AdminAccountDirectorySection'), 'AdminDashboardView phải nhúng AdminAccountDirectorySection');
+    assert.ok(!adminDashSrc.includes('/admin/accounts'), 'AdminDashboardView không được chuyển trang sang /admin/accounts');
+    assert.ok(dirSectionSrc.includes('Tìm kiếm tài khoản'), 'Phải có thanh tìm kiếm tài khoản');
+    assert.ok(dirSectionSrc.includes("params.set('search'"), 'Phải gửi tham số search tới API');
+    assert.ok(dirSectionSrc.includes('Phòng / Tầng'), 'Phải hiển thị cột Phòng / Tầng');
+    assert.strictEqual(fs.existsSync(path.join(__dirname, '../src/pages/AdminAccountsPage.tsx')), false, 'Đã gỡ bỏ trang AdminAccountsPage riêng');
   });
 });

@@ -127,12 +127,6 @@ const MATERIALS_BY_CATEGORY: Record<string, string[]> = {
     'Thay nút bấm gọi tầng có đèn LED chiếu viền bảng điều khiển sảnh',
     'Siết lại bu lông bệ máy kéo và kiểm tra bổ sung dầu bôi trơn hộp số',
   ],
-  'Phòng cháy chữa cháy & cứu nạn': [
-    'Thay pin dự phòng 9V cho đầu báo khói quang điện tử độc lập',
-    'Thay bóng đèn chỉ dẫn thoát hiểm khẩn cấp LED Exit 3W',
-    'Thay cuộn lăng vòi chữa cháy D50 dài 20m kèm van góc vách tường',
-    'Căn chỉnh tay co thủy lực đóng tự động cửa thép chống cháy',
-  ],
   'Cửa, khóa & nhôm kính': [
     'Thay pin Alkaline 1.5V x 4 viên cho khóa vân tay cửa chính Hafele',
     'Thay cụm bản lề cối inox 304 chịu tải trọng cánh cửa ra vào',
@@ -360,11 +354,17 @@ export function generateTickets(
     const status = prng.pickWeighted(DATASET_CONFIG.TICKET_STATUS_DISTRIBUTION);
 
     // 2. Quyết định loại sự cố: Khu vực chung hay theo căn hộ
-    const isCommonArea = prng.next() < commonAreaRate;
+    // Đảm bảo cư dân demo chính (cd111 = validCreators[0]) luôn có 3 phiếu gốc thuộc 3 hạng mục khác nhau
+    const isPrimaryDemoTicket = i < 3 && targetBaseCount >= 3 && validCreators.length > 0;
+    const isCommonArea = isPrimaryDemoTicket ? false : prng.next() < commonAreaRate;
     let chosenRoomId: number | null = null;
     let creatorId: number;
 
-    if (isCommonArea) {
+    if (isPrimaryDemoTicket) {
+      const demoResident = validCreators[0];
+      creatorId = demoResident.id;
+      chosenRoomId = demoResident.roomId!;
+    } else if (isCommonArea) {
       chosenRoomId = null;
       // Cư dân hoặc BQL có thể báo sự cố khu vực chung
       if (prng.next() < 0.9 && residents.length > 0) {
@@ -382,7 +382,15 @@ export function generateTickets(
     }
 
     // 3. Chọn nội dung từ thư viện tiếng Việt
-    const template = prng.pickOne(templates);
+    let template = prng.pickOne(templates);
+    if (isPrimaryDemoTicket) {
+      const distinctCats = Array.from(new Set(templates.map((t) => t.category)));
+      const targetCat = distinctCats[i % distinctCats.length];
+      const catTemplates = templates.filter((t) => t.category === targetCat);
+      if (catTemplates.length > 0) {
+        template = catTemplates[0];
+      }
+    }
     const catMeta = categoryMap.get(template.category);
     const categoryName = catMeta ? catMeta.name : template.category;
 
@@ -413,11 +421,11 @@ export function generateTickets(
       }
     } else if (status === TicketStatus.ASSIGNED) {
       // ASSIGNED bắt buộc phải có TECHNICIAN
-      technicianId = prng.pickOne(technicians).id;
+      technicianId = isPrimaryDemoTicket ? technicians[0].id : prng.pickOne(technicians).id;
       updatedAt = new Date(createdAt.getTime() + prng.nextInt(15, 180) * 60 * 1000);
     } else if (status === TicketStatus.IN_PROGRESS) {
       // IN_PROGRESS bắt buộc phải có TECHNICIAN, có thể có vật tư
-      technicianId = prng.pickOne(technicians).id;
+      technicianId = isPrimaryDemoTicket ? technicians[0].id : prng.pickOne(technicians).id;
       updatedAt = new Date(createdAt.getTime() + prng.nextInt(60, 360) * 60 * 1000);
       if (prng.next() < 0.55) {
         const catMaterials = MATERIALS_BY_CATEGORY[categoryName] || DEFAULT_MATERIALS;
@@ -425,7 +433,7 @@ export function generateTickets(
       }
     } else if (status === TicketStatus.COMPLETED) {
       // COMPLETED bắt buộc phải có TECHNICIAN, vật tư đã kê khai, chưa chấm điểm (chờ nghiệm thu)
-      technicianId = prng.pickOne(technicians).id;
+      technicianId = isPrimaryDemoTicket ? technicians[0].id : prng.pickOne(technicians).id;
       updatedAt = new Date(createdAt.getTime() + prng.nextInt(120, 720) * 60 * 1000);
       if (prng.next() < 0.75) {
         const catMaterials = MATERIALS_BY_CATEGORY[categoryName] || DEFAULT_MATERIALS;
@@ -435,7 +443,7 @@ export function generateTickets(
       // CLOSED: ~80% là nghiệm thu hoàn tất từ COMPLETED (có đánh giá), ~20% là hủy phiếu
       const isAccepted = prng.next() < 0.8;
       if (isAccepted) {
-        technicianId = prng.pickOne(technicians).id;
+        technicianId = isPrimaryDemoTicket ? technicians[0].id : prng.pickOne(technicians).id;
         updatedAt = new Date(createdAt.getTime() + prng.nextInt(240, 1440) * 60 * 1000);
         if (prng.next() < 0.75) {
           const catMaterials = MATERIALS_BY_CATEGORY[categoryName] || DEFAULT_MATERIALS;

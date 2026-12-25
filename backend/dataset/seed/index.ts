@@ -636,7 +636,7 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
         throw new Error(`[Pre-write Validation Failed] Notification #${n.id} authorId ${n.authorId} không phải ADMIN hoặc BQL.`);
       }
     }
-    if (n.targetRoom !== null && !roomNumbers.has(n.targetRoom)) {
+    if (n.targetRoom !== null && n.targetRoom !== 'TECHNICIAN' && !roomNumbers.has(n.targetRoom)) {
       throw new Error(`[Pre-write Validation Failed] Notification #${n.id} targetRoom '${n.targetRoom}' không tồn tại trong danh sách Room.`);
     }
   }
@@ -878,11 +878,14 @@ export async function executeSeed(options: SeedOrchestrationOptions = {}): Promi
         }
         for (const n of dataset.notifications) {
           const mappedAuthorId = n.authorId ? userIdMap.get(n.authorId) ?? null : null;
-          const mappedTargetRoomId = n.targetRoomId
-            ? roomIdMap.get(n.targetRoomId) ?? null
-            : n.targetRoom
-              ? roomNumberToDbId.get(n.targetRoom) ?? null
-              : null;
+          const mappedTargetRoomId =
+            n.targetRoom === 'TECHNICIAN'
+              ? null
+              : n.targetRoomId
+                ? roomIdMap.get(n.targetRoomId) ?? null
+                : n.targetRoom
+                  ? roomNumberToDbId.get(n.targetRoom) ?? null
+                  : null;
 
           await tx.notification.create({
             data: {

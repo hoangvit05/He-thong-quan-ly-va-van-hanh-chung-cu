@@ -99,12 +99,40 @@ export async function listAdminUsersHandler(req: Request, res: Response) {
     }
 
     if (search) {
-      whereCondition.OR = [
+      const normalizedSearch = search
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/gi, 'd')
+        .toLowerCase()
+        .trim();
+
+      const orConditions: any[] = [
         { fullName: { contains: search, mode: 'insensitive' } },
         { username: { contains: search, mode: 'insensitive' } },
         { phone: { contains: search } },
         { email: { contains: search, mode: 'insensitive' } },
+        { room: { is: { roomNumber: { contains: search, mode: 'insensitive' } } } },
       ];
+
+      const roomMatch = normalizedSearch.match(/^(?:phong|p\.?)\s*([a-z0-9-]+)$/);
+      if (roomMatch) {
+        orConditions.push({ room: { is: { roomNumber: { contains: roomMatch[1], mode: 'insensitive' } } } });
+      }
+
+      const floorMatch = normalizedSearch.match(/^(?:tang|floor|f|t)\s*(\d{1,3})$/);
+      if (floorMatch) {
+        const parsedFloor = parseInt(floorMatch[1], 10);
+        if (Number.isInteger(parsedFloor) && parsedFloor >= 0 && parsedFloor <= 999) {
+          orConditions.push({ room: { is: { floor: parsedFloor } } });
+        }
+      } else if (/^\d{1,2}$/.test(normalizedSearch)) {
+        const parsedFloor = parseInt(normalizedSearch, 10);
+        if (Number.isInteger(parsedFloor) && parsedFloor >= 0 && parsedFloor <= 99) {
+          orConditions.push({ room: { is: { floor: parsedFloor } } });
+        }
+      }
+
+      whereCondition.OR = orConditions;
     }
 
     const skip = (page - 1) * limit;

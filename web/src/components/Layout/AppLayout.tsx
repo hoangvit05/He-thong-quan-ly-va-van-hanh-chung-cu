@@ -4,6 +4,7 @@ import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { useAuth } from '../../contexts/AuthContext';
 import { getActorTheme } from '../../constants/theme';
+import { ResidentSettingsModal } from '../../pages/resident-portal/ResidentSettingsModal';
 
 export const RouteLoadingFallback: React.FC = () => (
   <div className="flex items-center justify-center min-h-[400px] text-slate-500 font-medium">
@@ -26,6 +27,7 @@ export const AppLayout: React.FC = () => {
   const { isAuthenticated, activeUser, activeRole, sessionEpoch, rememberActorPath } = useAuth();
   const location = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
+  const [isResidentSettingsOpen, setIsResidentSettingsOpen] = useState<boolean>(false);
 
   // Ghi nhớ tuyến đường hợp lệ gần nhất của từng actor và đóng drawer khi chuyển phiên/route
   useEffect(() => {
@@ -34,6 +36,10 @@ export const AppLayout: React.FC = () => {
       rememberActorPath(activeRole, `${location.pathname}${location.search}`);
     }
   }, [activeRole, isAuthenticated, location.pathname, location.search, rememberActorPath]);
+
+  useEffect(() => {
+    setIsResidentSettingsOpen(false);
+  }, [activeRole, activeUser?.id]);
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
@@ -48,6 +54,9 @@ export const AppLayout: React.FC = () => {
       <Sidebar
         isMobileOpen={isMobileMenuOpen}
         onCloseMobile={() => setIsMobileMenuOpen(false)}
+        onOpenResidentSettings={
+          activeRole === 'RESIDENT' ? () => setIsResidentSettingsOpen(true) : undefined
+        }
       />
 
       {/* 2. Khung nội dung chính */}
@@ -60,6 +69,33 @@ export const AppLayout: React.FC = () => {
           </Suspense>
         </main>
       </div>
+
+      {/* Nút bánh răng Cài đặt nổi góc dưới bên trái trên mobile/tablet cho Cư dân */}
+      {activeRole === 'RESIDENT' && (
+        <>
+          <button
+            type="button"
+            onClick={() => setIsResidentSettingsOpen(true)}
+            aria-label="Mở cài đặt tài khoản"
+            title="Cài đặt tài khoản"
+            className="lg:hidden fixed bottom-4 left-4 z-30 w-12 h-12 rounded-full bg-slate-900 text-sky-400 hover:bg-slate-800 hover:text-white shadow-lg border border-slate-700 flex items-center justify-center transition"
+          >
+            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+              />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+          </button>
+
+          <ResidentSettingsModal
+            isOpen={isResidentSettingsOpen}
+            onClose={() => setIsResidentSettingsOpen(false)}
+          />
+        </>
+      )}
     </div>
   );
 };

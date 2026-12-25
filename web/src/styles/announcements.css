@@ -265,6 +265,11 @@
   color: #6b21a8;
   border: 1px solid #e9d5ff;
 }
+.announcements-page .badge-tech {
+  background-color: #d1fae5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
 
 .announcements-page .btn {
   min-height: 44px;

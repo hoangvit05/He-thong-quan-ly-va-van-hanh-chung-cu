@@ -158,7 +158,7 @@ export const TicketRatingTab: React.FC = () => {
       if (!isMountedRef.current) return;
       const ratedId = selectedId;
       setSelectedId(null);
-      setSuccessNotice(`Đã ghi nhận đánh giá nghiệm thu và đóng phiếu #${ratedId}.`);
+      setSuccessNotice(`Đã ghi nhận đánh giá nghiệm thu và đóng phiếu #${ratedId}. Phiếu đã được chuyển sang mục Lịch sử.`);
       void fetchCompleted(page);
     } catch (err: unknown) {
       if (!isMountedRef.current) return;
@@ -202,9 +202,6 @@ export const TicketRatingTab: React.FC = () => {
         <p className="text-sm text-slate-500">
           Các phiếu đã sửa xong và đang chờ bạn kiểm tra nghiệm thu, chấm điểm chất lượng.
         </p>
-        <Button variant="secondary" size="sm" isLoading={loading} onClick={() => void fetchCompleted(page)}>
-          Tải lại danh sách
-        </Button>
       </div>
 
       {successNotice && (

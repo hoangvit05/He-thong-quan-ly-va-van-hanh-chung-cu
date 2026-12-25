@@ -22,7 +22,6 @@ interface RoomsTabSectionProps {
   roomStatusFilter: string;
   setRoomStatusFilter: (v: string) => void;
   onResetFilters: () => void;
-  onOpenCreateRoom: () => void;
   onOpenEditRoom: (room: RoomItem) => void;
   onPageChange: (page: number) => void;
 }
@@ -52,7 +51,6 @@ export const RoomsTabSection: React.FC<RoomsTabSectionProps> = ({
   roomStatusFilter,
   setRoomStatusFilter,
   onResetFilters,
-  onOpenCreateRoom,
   onOpenEditRoom,
   onPageChange,
 }) => {
@@ -109,8 +107,8 @@ export const RoomsTabSection: React.FC<RoomsTabSectionProps> = ({
         <EmptyState
           title="Không tìm thấy căn hộ"
           description="Không có căn hộ nào phù hợp với điều kiện tìm kiếm hiện tại."
-          actionLabel="Tạo căn hộ mới"
-          onAction={onOpenCreateRoom}
+          actionLabel={roomSearchInput || roomFloorFilter || roomStatusFilter ? 'Đặt lại bộ lọc' : undefined}
+          onAction={roomSearchInput || roomFloorFilter || roomStatusFilter ? onResetFilters : undefined}
         />
       ) : (
         <Card>

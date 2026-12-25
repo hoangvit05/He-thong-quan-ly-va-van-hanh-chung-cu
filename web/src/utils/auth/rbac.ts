@@ -29,13 +29,13 @@ export function validateWebPassword(password: string, fieldLabel = 'Mật khẩu
 export function getRootRedirectPath(role?: AppRole): string {
   switch (role) {
     case 'ADMIN':
-      return '/admin/accounts';
+      return '/dashboard';
     case 'BQL':
       return '/dashboard';
     case 'TECHNICIAN':
       return '/technician/tasks';
     case 'RESIDENT':
-      return '/resident/profile';
+      return '/resident/notifications';
     default:
       return '/login';
   }

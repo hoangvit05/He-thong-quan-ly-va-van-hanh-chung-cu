@@ -172,11 +172,6 @@ export const AccountSecurityPage: React.FC = () => {
         icon=""
         title="Tài khoản & Bảo mật"
         description="Cập nhật thông tin liên hệ cá nhân và thay đổi mật khẩu đăng nhập"
-        actions={
-          <Button variant="secondary" isLoading={loading} onClick={() => void loadProfile()}>
-            Làm mới
-          </Button>
-        }
       />
 
       {error && <AlertBanner type="error" message={error} onClose={() => setError('')} />}

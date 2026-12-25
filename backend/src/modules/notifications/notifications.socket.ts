@@ -417,7 +417,12 @@ export function emitNewNotification(notification: NotificationPayload): void {
 
   const eventName = 'notification:new';
 
-  if (notification.targetRoomId) {
+  if (notification.targetRoom === 'TECHNICIAN' && !notification.targetRoomId) {
+    ioInstance
+      .to('technician:all')
+      .to('staff:all')
+      .emit(eventName, notification);
+  } else if (notification.targetRoomId) {
     ioInstance
       .to(`room:id:${notification.targetRoomId}`)
       .to('staff:all')

@@ -10,10 +10,7 @@ import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { getStoredUser, StoredUser, ApiEnvelope } from '../utils/auth';
 import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
-import {
-  validateAnnouncementPayload,
-  AnnouncementStatsSummary,
-} from '../utils/announcementsFeedbackValidation';
+import { validateAnnouncementPayload } from '../utils/announcementsFeedbackValidation';
 import '../styles/announcements.css';
 import {
   ApiErrorShape,
@@ -21,6 +18,7 @@ import {
   PaginationMeta,
   RoomOption,
   ScopeFilterType,
+  TECHNICIAN_NOTIFICATION_TARGET,
 } from './announcements/types';
 import {
   AnnouncementDetailModal,
@@ -36,7 +34,6 @@ export * from './announcements/types';
 export const AnnouncementsPage: React.FC = () => {
   const isMountedRef = useRef<boolean>(true);
   const fetchSeqRef = useRef<number>(0);
-  const statsSeqRef = useRef<number>(0);
 
   // Người dùng đăng nhập (Ban Quản Lý / Admin)
   const currentUser: StoredUser | null = useMemo(() => getStoredUser(), []);
@@ -58,25 +55,16 @@ export const AnnouncementsPage: React.FC = () => {
   const [searchInput, setSearchInput] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
 
-  // Chỉ số thống kê KPI
-  const [stats, setStats] = useState<AnnouncementStatsSummary>({
-    total: 0,
-    allBuilding: 0,
-    targetedRoom: 0,
-  });
-  const [statsLoading, setStatsLoading] = useState<boolean>(false);
-
   // Danh mục phòng nạp cho dropdown tạo thông báo
   const [availableRooms, setAvailableRooms] = useState<RoomOption[]>([]);
   const [dataTruncationWarning, setDataTruncationWarning] = useState<string>('');
-  const [statsTruncationWarning, setStatsTruncationWarning] = useState<string>('');
   const [roomsTruncationWarning, setRoomsTruncationWarning] = useState<string>('');
 
   // State Modal: Soạn thông báo mới
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
   const [createTitle, setCreateTitle] = useState<string>('');
   const [createContent, setCreateContent] = useState<string>('');
-  const [createScope, setCreateScope] = useState<'ALL' | 'ROOM'>('ALL');
+  const [createScope, setCreateScope] = useState<'ALL' | 'ROOM' | 'TECHNICIAN'>('ALL');
   const [createTargetRoom, setCreateTargetRoom] = useState<string>('');
   const [createSubmitting, setCreateSubmitting] = useState<boolean>(false);
   const [createError, setCreateError] = useState<string>('');
@@ -179,51 +167,6 @@ export const AnnouncementsPage: React.FC = () => {
   }, [fetchAvailableRooms]);
 
   // -------------------------------------------------------------------------
-  // NẠP THỐNG KÊ TỔNG QUAN (KPI)
-  // -------------------------------------------------------------------------
-  const fetchOverviewStats = useCallback(async () => {
-    const seq = ++statsSeqRef.current;
-    setStatsLoading(true);
-
-    try {
-      const allRes = await fetchAllPaginatedItems<NotificationItem>(
-        API_ENDPOINTS.NOTIFICATIONS.LIST,
-        undefined,
-        { pageLimit: 50 }
-      );
-      const allItems = allRes.items;
-
-      if (seq === statsSeqRef.current && isMountedRef.current) {
-        let general = 0;
-        let targeted = 0;
-        for (const item of allItems) {
-          if (item.targetRoom && item.targetRoom.trim()) {
-            targeted++;
-          } else {
-            general++;
-          }
-        }
-        setStats({
-          total: allItems.length,
-          allBuilding: general,
-          targetedRoom: targeted,
-        });
-        setStatsTruncationWarning(
-          allRes.truncated && !allRes.aborted
-            ? formatPaginationWarning('thống kê thông báo', allRes)
-            : ''
-        );
-      }
-    } catch {
-      // Không chặn giao diện chính nếu lỗi thống kê
-    } finally {
-      if (seq === statsSeqRef.current && isMountedRef.current) {
-        setStatsLoading(false);
-      }
-    }
-  }, []);
-
-  // -------------------------------------------------------------------------
   // NẠP DANH SÁCH THÔNG BÁO CÓ PHÂN TRANG VÀ BỘ LỌC
   // -------------------------------------------------------------------------
   const fetchAnnouncements = useCallback(
@@ -280,8 +223,17 @@ export const AnnouncementsPage: React.FC = () => {
 
           if (scopeFilter === 'GENERAL') {
             list = list.filter((item) => !item.targetRoom || !item.targetRoom.trim());
+          } else if (scopeFilter === 'TECHNICIAN') {
+            list = list.filter(
+              (item) => item.targetRoom?.trim() === TECHNICIAN_NOTIFICATION_TARGET
+            );
           } else if (scopeFilter === 'TARGETED') {
-            list = list.filter((item) => item.targetRoom && item.targetRoom.trim());
+            list = list.filter(
+              (item) =>
+                item.targetRoom &&
+                item.targetRoom.trim() &&
+                item.targetRoom.trim() !== TECHNICIAN_NOTIFICATION_TARGET
+            );
           }
 
           if (debouncedSearch.trim()) {
@@ -325,10 +277,6 @@ export const AnnouncementsPage: React.FC = () => {
     fetchAnnouncements(1);
   }, [fetchAnnouncements]);
 
-  useEffect(() => {
-    fetchOverviewStats();
-  }, [fetchOverviewStats]);
-
   // -------------------------------------------------------------------------
   // HÀNH ĐỘNG: SOẠN & PHÁT THÔNG BÁO MỚI (POST /api/notifications)
   // -------------------------------------------------------------------------
@@ -346,7 +294,12 @@ export const AnnouncementsPage: React.FC = () => {
     if (createSubmitting) return;
     setCreateError('');
 
-    const targetRoomVal = createScope === 'ROOM' ? createTargetRoom.trim() : null;
+    const targetRoomVal =
+      createScope === 'TECHNICIAN'
+        ? TECHNICIAN_NOTIFICATION_TARGET
+        : createScope === 'ROOM'
+          ? createTargetRoom.trim()
+          : null;
 
     if (createScope === 'ROOM' && !targetRoomVal) {
       setCreateError('Vui lòng chọn hoặc nhập số căn hộ nhận thông báo.');
@@ -373,13 +326,15 @@ export const AnnouncementsPage: React.FC = () => {
       if (!isMountedRef.current) return;
       setToast({
         type: 'success',
-        message: targetRoomVal
-          ? `Đã phát hành thành công thông báo tới căn hộ [${targetRoomVal}].`
-          : 'Đã phát hành thành công thông báo chung tới toàn bộ cư dân tòa nhà!',
+        message:
+          createScope === 'TECHNICIAN'
+            ? 'Đã phát hành thành công thông báo riêng tới Ban Kỹ Thuật!'
+            : targetRoomVal
+              ? `Đã phát hành thành công thông báo tới căn hộ [${targetRoomVal}].`
+              : 'Đã phát hành thành công thông báo chung tới toàn bộ cư dân tòa nhà!',
       });
       setIsCreateModalOpen(false);
       fetchAnnouncements(1);
-      fetchOverviewStats();
     } catch (err: unknown) {
       if (!isMountedRef.current) return;
       setCreateError(parseErrorMessage(err, 'Lỗi máy chủ khi phát thông báo.'));
@@ -415,7 +370,7 @@ export const AnnouncementsPage: React.FC = () => {
           </span>
           <h1 className="ann-title">Quản Lý & Phát Thông Báo Tòa Nhà</h1>
           <p className="ann-sub">
-            Soạn và gửi thông báo chính thức của Ban Quản Lý tới toàn thể cư dân hoặc từng căn hộ
+            Soạn và gửi thông báo của Ban Quản Lý tới toàn thể cư dân, từng căn hộ hoặc Ban Kỹ Thuật
           </p>
         </div>
         <div>
@@ -423,85 +378,15 @@ export const AnnouncementsPage: React.FC = () => {
             type="button"
             className="btn btn-primary"
             onClick={openCreateModal}
-            title="Soạn thảo thông báo mới"
+            title="Tạo thông báo mới"
           >
-            Soạn thông báo mới
+            Tạo thông báo mới
           </button>
         </div>
       </header>
 
-      {/* 2. KPI METRICS CARDS */}
-      <section className="ann-kpi-grid" aria-label="Thống kê thông báo">
-        <button
-          type="button"
-          onClick={() => setScopeFilter('ALL')}
-          className={`kpi-card ${scopeFilter === 'ALL' ? 'kpi-card-active' : ''}`}
-        >
-          <div className="kpi-label">
-            <span>Tổng số thông báo</span>
-            <span></span>
-          </div>
-          <div className="kpi-value" style={{ color: '#0e7490' }}>{statsLoading ? '...' : stats.total}</div>
-          <div className="kpi-subtext">Đã phát hành trên hệ thống</div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setScopeFilter('GENERAL')}
-          className={`kpi-card kpi-card-general ${scopeFilter === 'GENERAL' ? 'kpi-card-active' : ''}`}
-        >
-          <div className="kpi-label">
-            <span>Thông báo toàn tòa nhà</span>
-            <span style={{ color: '#0284c7' }}></span>
-          </div>
-          <div className="kpi-value" style={{ color: '#0369a1' }}>
-            {statsLoading ? '...' : stats.allBuilding}
-          </div>
-          <div className="kpi-subtext">Gửi chung cho toàn cư dân</div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setScopeFilter('TARGETED')}
-          className={`kpi-card kpi-card-targeted ${scopeFilter === 'TARGETED' ? 'kpi-card-active' : ''}`}
-        >
-          <div className="kpi-label">
-            <span>Thông báo riêng căn hộ</span>
-            <span style={{ color: '#7c3aed' }}></span>
-          </div>
-          <div className="kpi-value" style={{ color: '#6b21a8' }}>
-            {statsLoading ? '...' : stats.targetedRoom}
-          </div>
-          <div className="kpi-subtext">Gửi đích danh theo số phòng</div>
-        </button>
-      </section>
-
-      {/* 3. FILTER & SEARCH */}
+      {/* 2. FILTER & SEARCH */}
       <section className="ann-controls-card">
-        <div className="filter-pills-row" role="tablist" aria-label="Bộ lọc phạm vi thông báo">
-          <button
-            type="button"
-            className={`filter-pill-btn ${scopeFilter === 'ALL' ? 'filter-pill-btn-active' : ''}`}
-            onClick={() => setScopeFilter('ALL')}
-          >
-            Tất cả ({stats.total})
-          </button>
-          <button
-            type="button"
-            className={`filter-pill-btn ${scopeFilter === 'GENERAL' ? 'filter-pill-btn-active' : ''}`}
-            onClick={() => setScopeFilter('GENERAL')}
-          >
-            Toàn tòa nhà ({stats.allBuilding})
-          </button>
-          <button
-            type="button"
-            className={`filter-pill-btn ${scopeFilter === 'TARGETED' ? 'filter-pill-btn-active' : ''}`}
-            onClick={() => setScopeFilter('TARGETED')}
-          >
-            Riêng căn hộ ({stats.targetedRoom})
-          </button>
-        </div>
-
         <div className="search-row">
           <input
             type="text"
@@ -510,23 +395,24 @@ export const AnnouncementsPage: React.FC = () => {
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
           />
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => {
-              fetchAnnouncements(pagination.page);
-              fetchOverviewStats();
-            }}
-            title="Làm mới danh sách thông báo"
+          <select
+            aria-label="Lọc phạm vi thông báo"
+            className="form-select"
+            style={{ width: 'auto', minWidth: '180px' }}
+            value={scopeFilter}
+            onChange={(e) => setScopeFilter(e.target.value as ScopeFilterType)}
           >
-            Tải lại dữ liệu
-          </button>
+            <option value="ALL">Tất cả phạm vi</option>
+            <option value="GENERAL">Toàn tòa nhà</option>
+            <option value="TARGETED">Riêng căn hộ</option>
+            <option value="TECHNICIAN">Riêng Ban Kỹ Thuật (BKT)</option>
+          </select>
         </div>
       </section>
 
-      {/* 4. MAIN LIST */}
+      {/* 3. MAIN LIST */}
       <div className="announcements-list-container">
-        {(statsTruncationWarning || dataTruncationWarning) && (
+        {dataTruncationWarning && (
           <div
             role="status"
             aria-live="polite"
@@ -541,7 +427,7 @@ export const AnnouncementsPage: React.FC = () => {
               fontWeight: 500,
             }}
           >
-            {[statsTruncationWarning, dataTruncationWarning].filter(Boolean).join(' ')}
+            {dataTruncationWarning}
           </div>
         )}
         {loading ? (
@@ -581,11 +467,27 @@ export const AnnouncementsPage: React.FC = () => {
         ) : (
           <div className="ann-grid">
             {announcements.map((item) => (
-              <article key={item.id} className="ann-card">
-                {/* HEADER CARD */}
+              <article
+                key={item.id}
+                className="ann-card"
+                role="button"
+                tabIndex={0}
+                style={{ cursor: 'pointer' }}
+                onClick={() => setViewingItem(item)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setViewingItem(item);
+                  }
+                }}
+              >
                 <div className="ann-card-header">
                   <div>
-                    {item.targetRoom && item.targetRoom.trim() ? (
+                    {item.targetRoom?.trim() === TECHNICIAN_NOTIFICATION_TARGET ? (
+                      <span className="scope-badge badge-tech" title="Gửi riêng cho Ban Kỹ Thuật">
+                        Ban Kỹ Thuật (BKT)
+                      </span>
+                    ) : item.targetRoom && item.targetRoom.trim() ? (
                       <span className="scope-badge badge-room" title="Chỉ gửi cho căn hộ này">
                         Căn hộ: P.{item.targetRoom}
                       </span>
@@ -600,26 +502,8 @@ export const AnnouncementsPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* BODY CARD */}
                 <div className="ann-card-body">
                   <h3 className="ann-card-title">{item.title}</h3>
-                  <p className="ann-card-content">{item.content}</p>
-                </div>
-
-                {/* FOOTER CARD */}
-                <div className="ann-card-footer">
-                  <div style={{ fontSize: '0.8125rem', color: '#475569' }}>
-                    <span>Người đăng: </span>
-                    <strong>{item.author?.fullName || item.author?.username || 'Ban Quản Lý'}</strong>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ minHeight: '38px', padding: '0.375rem 0.875rem', fontSize: '0.875rem' }}
-                    onClick={() => setViewingItem(item)}
-                  >
-                    Đọc toàn bộ nội dung
-                  </button>
                 </div>
               </article>
             ))}

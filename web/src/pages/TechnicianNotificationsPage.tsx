@@ -43,7 +43,7 @@ export const TechnicianNotificationsPage: React.FC = () => {
       setTotal(res?.pagination?.total ?? 0);
     } catch (err: unknown) {
       if (seq !== fetchSeqRef.current || !isMountedRef.current) return;
-      setError((err as { message?: string })?.message || 'Không thể tải bảng tin tòa nhà.');
+      setError((err as { message?: string })?.message || 'Không thể tải thông báo từ BQL.');
     } finally {
       if (seq === fetchSeqRef.current && isMountedRef.current) {
         setLoading(false);
@@ -62,16 +62,11 @@ export const TechnicianNotificationsPage: React.FC = () => {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <FeatureHeader
-        accent="cyan"
-        eyebrow="Bảng tin tòa nhà"
+        accent="emerald"
+        eyebrow="Thông báo từ BQL"
         icon=""
-        title="Bảng tin tòa nhà"
-        description="Thông báo chung toàn tòa nhà dành cho kỹ thuật viên (lịch cắt điện/nước, bảo trì)"
-        actions={
-          <Button variant="secondary" size="sm" isLoading={loading} onClick={() => void fetchNotices(page)}>
-            Tải lại
-          </Button>
-        }
+        title="Thông báo từ BQL"
+        description="Các thông báo, chỉ đạo và lưu ý công việc từ Ban Quản Lý gửi riêng cho Ban Kỹ Thuật"
       />
 
       {error && <AlertBanner type="error" message={error} onClose={() => setError('')} />}
@@ -80,7 +75,7 @@ export const TechnicianNotificationsPage: React.FC = () => {
         <Card>
           <CardContent>
             <div className="py-10 flex justify-center">
-              <LoadingSpinner size="lg" text="Đang tải thông báo tòa nhà..." />
+              <LoadingSpinner size="lg" text="Đang tải thông báo từ BQL..." />
             </div>
           </CardContent>
         </Card>
@@ -88,18 +83,18 @@ export const TechnicianNotificationsPage: React.FC = () => {
         <Card>
           <CardContent>
             <EmptyState
-              title="Chưa có thông báo chung nào"
-              description="Hiện chưa có thông báo toàn tòa nhà nào được Ban Quản Lý phát hành."
+              title="Chưa có thông báo nào từ BQL"
+              description="Hiện chưa có thông báo nào do Ban Quản Lý gửi riêng cho Ban Kỹ Thuật."
             />
           </CardContent>
         </Card>
       ) : (
         <div className="space-y-4">
           {notices.map((notice) => (
-            <Card key={notice.id} className="border-l-4 border-l-cyan-500 hover:border-y-cyan-300 hover:border-r-cyan-300">
+            <Card key={notice.id} className="border-l-4 border-l-emerald-500 hover:border-y-emerald-300 hover:border-r-emerald-300">
               <CardContent className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Badge variant="cyan">Toàn tòa nhà</Badge>
+                  <Badge variant="success">Từ Ban Quản Lý</Badge>
                   <span className="text-xs text-slate-500">{formatResidentDate(notice.createdAt)}</span>
                 </div>
                 <h3 className="text-base font-bold text-slate-900">{notice.title}</h3>
@@ -138,7 +133,7 @@ export const TechnicianNotificationsPage: React.FC = () => {
         {selectedNotice && (
           <div className="space-y-3">
             <div className="text-xs text-slate-500 flex items-center justify-between">
-              <Badge variant="primary">Toàn tòa nhà</Badge>
+              <Badge variant="success">Từ Ban Quản Lý</Badge>
               <span>
                 {formatResidentDate(selectedNotice.createdAt)} ·{' '}
                 {selectedNotice.author?.fullName || selectedNotice.author?.username || 'Ban quản lý'}

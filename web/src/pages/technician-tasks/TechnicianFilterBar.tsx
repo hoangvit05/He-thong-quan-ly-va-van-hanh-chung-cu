@@ -9,7 +9,6 @@ interface TechnicianFilterBarProps {
   setSearchInput: (v: string) => void;
   categoryFilter: string;
   setCategoryFilter: (v: string) => void;
-  onRefresh: () => void;
 }
 
 export const TechnicianFilterBar: React.FC<TechnicianFilterBarProps> = ({
@@ -20,7 +19,6 @@ export const TechnicianFilterBar: React.FC<TechnicianFilterBarProps> = ({
   setSearchInput,
   categoryFilter,
   setCategoryFilter,
-  onRefresh,
 }) => {
   return (
     <section className="tech-controls-card">
@@ -83,15 +81,6 @@ export const TechnicianFilterBar: React.FC<TechnicianFilterBarProps> = ({
             </option>
           ))}
         </select>
-
-        <button
-          type="button"
-          className="refresh-btn"
-          onClick={onRefresh}
-          title="Làm mới danh sách công việc"
-        >
-          Tải lại dữ liệu
-        </button>
       </div>
     </section>
   );
