@@ -635,4 +635,14 @@ describe('2. MEDIA ACCESS RESOLUTION & SOURCE SECURITY CONTRACTS (PHASE B)', () 
       }
     );
   });
+
+  it('MU-11: parseMediaDescriptor loại bỏ đoạn chữ ký authenticated s--...-- trước version v...', () => {
+    const desc = parseMediaDescriptor(
+      'https://res.cloudinary.com/tp1bm6rz/image/authenticated/s--EnfBEvh---/v1798203552/apartment/tickets/tickets_u4_1798203551265_39fd6ffdf089.jpg'
+    );
+    assert.strictEqual(desc.kind, 'cloudinary');
+    assert.strictEqual(desc.resourceType, 'image');
+    assert.strictEqual(desc.deliveryType, 'authenticated');
+    assert.strictEqual(desc.publicId, 'apartment/tickets/tickets_u4_1798203551265_39fd6ffdf089');
+  });
 });

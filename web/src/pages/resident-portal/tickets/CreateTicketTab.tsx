@@ -8,7 +8,7 @@ import {
 } from '../../../utils/idempotency';
 import {
   ConfirmedMediaAsset,
-  MediaResourceType,
+  MAX_RESIDENT_TICKET_IMAGES,
   MediaWorkflowStageError,
   PendingMediaConfirm,
   UploadStage,
@@ -28,12 +28,27 @@ interface CreateTicketTabProps {
   onGoToTimeline: () => void;
 }
 
+interface ImageUploadItem {
+  localId: string;
+  file: File;
+  previewUrl: string;
+  stage: UploadStage;
+  progress: number;
+  error: string;
+  confirmedAsset: ConfirmedMediaAsset | null;
+  pendingConfirm: PendingMediaConfirm | null;
+}
+
+function makeLocalUploadId(): string {
+  return `img_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
 export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline }) => {
   const isMountedRef = useRef(true);
   const submitLockRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const uploadAbortRef = useRef<AbortController | null>(null);
-  const pendingConfirmRef = useRef<PendingMediaConfirm | null>(null);
+  const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const previewUrlsRef = useRef<Set<string>>(new Set());
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
@@ -42,14 +57,8 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
   const [description, setDescription] = useState('');
   const [isCommonArea, setIsCommonArea] = useState(false);
 
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [localPreviewUrl, setLocalPreviewUrl] = useState('');
-  const [localPreviewType, setLocalPreviewType] = useState<MediaResourceType>('image');
-  const [uploadStage, setUploadStage] = useState<UploadStage>('idle');
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [uploadError, setUploadError] = useState('');
-  const [confirmedAsset, setConfirmedAsset] = useState<ConfirmedMediaAsset | null>(null);
-  const [pendingConfirm, setPendingConfirm] = useState<PendingMediaConfirm | null>(null);
+  const [attachments, setAttachments] = useState<ImageUploadItem[]>([]);
+  const [selectionError, setSelectionError] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -57,44 +66,79 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
 
   useEffect(() => {
     isMountedRef.current = true;
+    const controllers = abortControllersRef.current;
+    const urls = previewUrlsRef.current;
     return () => {
       isMountedRef.current = false;
-      uploadAbortRef.current?.abort();
-      uploadAbortRef.current = null;
+      for (const ctrl of controllers.values()) {
+        ctrl.abort();
+      }
+      controllers.clear();
+      for (const url of urls) {
+        URL.revokeObjectURL(url);
+      }
+      urls.clear();
     };
   }, []);
 
-  useEffect(() => {
-    return () => {
-      if (localPreviewUrl) {
-        URL.revokeObjectURL(localPreviewUrl);
-      }
-    };
-  }, [localPreviewUrl]);
+  const updateAttachment = (
+    localId: string,
+    updater: (item: ImageUploadItem) => ImageUploadItem
+  ) => {
+    if (!isMountedRef.current) return;
+    setAttachments((prev) => prev.map((item) => (item.localId === localId ? updater(item) : item)));
+  };
 
   const resetUploadState = () => {
-    uploadAbortRef.current?.abort();
-    uploadAbortRef.current = null;
-    pendingConfirmRef.current = null;
-    setSelectedFile(null);
-    setLocalPreviewUrl('');
-    setLocalPreviewType('image');
-    setUploadStage('idle');
-    setUploadProgress(0);
-    setUploadError('');
-    setConfirmedAsset(null);
-    setPendingConfirm(null);
+    for (const ctrl of abortControllersRef.current.values()) {
+      ctrl.abort();
+    }
+    abortControllersRef.current.clear();
+    for (const url of previewUrlsRef.current) {
+      URL.revokeObjectURL(url);
+    }
+    previewUrlsRef.current.clear();
+    setAttachments([]);
+    setSelectionError('');
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   };
 
-  const runDirectUpload = async (file: File, existingPending: PendingMediaConfirm | null) => {
-    uploadAbortRef.current?.abort();
-    const abort = new AbortController();
-    uploadAbortRef.current = abort;
-    setUploadError('');
+  const handleRemoveAttachment = (localId: string) => {
+    const ctrl = abortControllersRef.current.get(localId);
+    if (ctrl) {
+      ctrl.abort();
+      abortControllersRef.current.delete(localId);
+    }
+    setAttachments((prev) => {
+      const target = prev.find((item) => item.localId === localId);
+      if (target?.previewUrl) {
+        URL.revokeObjectURL(target.previewUrl);
+        previewUrlsRef.current.delete(target.previewUrl);
+      }
+      return prev.filter((item) => item.localId !== localId);
+    });
+    setSelectionError('');
     setSubmitError('');
+  };
+
+  const runDirectUploadForItem = async (
+    localId: string,
+    file: File,
+    existingPending: PendingMediaConfirm | null
+  ) => {
+    const prevCtrl = abortControllersRef.current.get(localId);
+    if (prevCtrl) prevCtrl.abort();
+    const abort = new AbortController();
+    abortControllersRef.current.set(localId, abort);
+
+    setSubmitError('');
+    updateAttachment(localId, (item) => ({
+      ...item,
+      error: '',
+      stage: existingPending ? 'confirming' : 'signing',
+    }));
 
     try {
       const confirmed = await executeDirectSignedUpload(file, {
@@ -102,17 +146,16 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
         signal: abort.signal,
         pendingConfirm: existingPending,
         onPendingConfirm: (pending) => {
-          pendingConfirmRef.current = pending;
-          if (isMountedRef.current) setPendingConfirm(pending);
+          updateAttachment(localId, (item) => ({ ...item, pendingConfirm: pending }));
         },
         onStageChange: (stage) => {
-          if (isMountedRef.current && !abort.signal.aborted) {
-            setUploadStage(stage);
+          if (!abort.signal.aborted) {
+            updateAttachment(localId, (item) => ({ ...item, stage }));
           }
         },
         onProgress: (pct) => {
-          if (isMountedRef.current && !abort.signal.aborted) {
-            setUploadProgress(pct);
+          if (!abort.signal.aborted) {
+            updateAttachment(localId, (item) => ({ ...item, progress: pct }));
           }
         },
         apiClient: axiosClient,
@@ -122,102 +165,146 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
         },
       });
 
-      if (!isMountedRef.current || abort.signal.aborted) return null;
-      setConfirmedAsset(confirmed);
-      setUploadStage('confirmed');
-      setUploadProgress(100);
-      return confirmed;
+      if (!isMountedRef.current || abort.signal.aborted) return;
+      updateAttachment(localId, (item) => ({
+        ...item,
+        confirmedAsset: confirmed,
+        pendingConfirm: null,
+        stage: 'confirmed',
+        progress: 100,
+        error: '',
+      }));
     } catch (err: unknown) {
-      if (!isMountedRef.current) return null;
-      const isAbort = err instanceof MediaWorkflowStageError && err.isAbort;
+      if (!isMountedRef.current || abort.signal.aborted) return;
       const retryable = err instanceof MediaWorkflowStageError ? err.retryableConfirm : false;
-      if (!retryable && !isAbort) {
-        pendingConfirmRef.current = null;
-        setPendingConfirm(null);
-      }
-      if (isAbort) {
-        setUploadStage(pendingConfirmRef.current ? 'error' : 'idle');
-      } else {
-        setUploadStage('error');
-      }
-      setUploadError(formatMediaWorkflowError(err, 'Không thể tải tệp đính kèm lên hệ thống.'));
-      return null;
+      const message = formatMediaWorkflowError(err, 'Không thể tải ảnh đính kèm lên hệ thống.');
+      updateAttachment(localId, (item) => ({
+        ...item,
+        stage: 'error',
+        error: message,
+        pendingConfirm: retryable ? item.pendingConfirm : null,
+      }));
     } finally {
-      if (uploadAbortRef.current === abort) {
-        uploadAbortRef.current = null;
+      if (abortControllersRef.current.get(localId) === abort) {
+        abortControllersRef.current.delete(localId);
       }
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const validation = validateMediaCandidateFile(file);
-    if (!validation.isValid || !validation.resourceType) {
-      setUploadError(validation.error || 'Tệp không hợp lệ.');
-      setUploadStage('error');
-      setSelectedFile(null);
-      setLocalPreviewUrl('');
-      setConfirmedAsset(null);
-      setPendingConfirm(null);
-      pendingConfirmRef.current = null;
-      return;
-    }
-
-    setSelectedFile(file);
-    setLocalPreviewType(validation.resourceType);
-    setLocalPreviewUrl(URL.createObjectURL(file));
-    setConfirmedAsset(null);
-    setPendingConfirm(null);
-    pendingConfirmRef.current = null;
-    void runDirectUpload(file, null);
-  };
-
-  const handleRetryMediaConfirmOrUpload = async () => {
-    if (!selectedFile) return;
-    if (pendingConfirmRef.current) {
-      uploadAbortRef.current?.abort();
+  const handleRetryAttachment = async (item: ImageUploadItem) => {
+    if (item.pendingConfirm) {
+      const prevCtrl = abortControllersRef.current.get(item.localId);
+      if (prevCtrl) prevCtrl.abort();
       const abort = new AbortController();
-      uploadAbortRef.current = abort;
-      setUploadError('');
-      setUploadStage('confirming');
+      abortControllersRef.current.set(item.localId, abort);
+
+      updateAttachment(item.localId, (curr) => ({ ...curr, stage: 'confirming', error: '' }));
       try {
-        const confirmed = await confirmDirectUploadedAsset(pendingConfirmRef.current, {
+        const confirmed = await confirmDirectUploadedAsset(item.pendingConfirm, {
           signal: abort.signal,
           apiClient: axiosClient,
           confirmEndpoint: API_ENDPOINTS.MEDIA.CONFIRM,
         });
-        if (!isMountedRef.current) return;
-        pendingConfirmRef.current = null;
-        setPendingConfirm(null);
-        setConfirmedAsset(confirmed);
-        setUploadStage('confirmed');
-        setUploadProgress(100);
+        if (!isMountedRef.current || abort.signal.aborted) return;
+        updateAttachment(item.localId, (curr) => ({
+          ...curr,
+          confirmedAsset: confirmed,
+          pendingConfirm: null,
+          stage: 'confirmed',
+          progress: 100,
+          error: '',
+        }));
       } catch (err: unknown) {
-        if (!isMountedRef.current) return;
-        if (err instanceof MediaWorkflowStageError && !err.retryableConfirm) {
-          pendingConfirmRef.current = null;
-          setPendingConfirm(null);
-        }
-        setUploadStage('error');
-        setUploadError(formatMediaWorkflowError(err, 'Không thể xác nhận tệp đã tải lên.'));
+        if (!isMountedRef.current || abort.signal.aborted) return;
+        const retryable = err instanceof MediaWorkflowStageError ? err.retryableConfirm : false;
+        updateAttachment(item.localId, (curr) => ({
+          ...curr,
+          stage: 'error',
+          error: formatMediaWorkflowError(err, 'Không thể xác nhận ảnh đã tải lên.'),
+          pendingConfirm: retryable ? curr.pendingConfirm : null,
+        }));
       } finally {
-        if (uploadAbortRef.current === abort) {
-          uploadAbortRef.current = null;
+        if (abortControllersRef.current.get(item.localId) === abort) {
+          abortControllersRef.current.delete(item.localId);
         }
       }
       return;
     }
-    await runDirectUpload(selectedFile, null);
+
+    await runDirectUploadForItem(item.localId, item.file, null);
   };
 
-  const isUploadBusy =
-    uploadStage === 'signing' || uploadStage === 'uploading' || uploadStage === 'confirming';
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selectedFiles = e.target.files ? Array.from(e.target.files) : [];
+    // Reset input value để cho phép chọn lại cùng file sau khi xóa
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    if (selectedFiles.length === 0) return;
+
+    setSelectionError('');
+    setSubmitError('');
+
+    const remainingSlots = MAX_RESIDENT_TICKET_IMAGES - attachments.length;
+    if (remainingSlots <= 0) {
+      setSelectionError(`Chỉ được đính kèm tối đa ${MAX_RESIDENT_TICKET_IMAGES} ảnh.`);
+      return;
+    }
+
+    const errors: string[] = [];
+    const newItems: ImageUploadItem[] = [];
+
+    for (const file of selectedFiles) {
+      if (newItems.length >= remainingSlots) {
+        errors.push(`Chỉ được đính kèm tối đa ${MAX_RESIDENT_TICKET_IMAGES} ảnh.`);
+        break;
+      }
+
+      const validation = validateMediaCandidateFile(file);
+      if (!validation.isValid || !validation.resourceType) {
+        errors.push(validation.error || `Tệp "${file.name}" không hợp lệ.`);
+        continue;
+      }
+      if (validation.resourceType !== 'image') {
+        errors.push('Chỉ hỗ trợ tải lên tệp ảnh (JPG, PNG, WebP). Không hỗ trợ video.');
+        continue;
+      }
+
+      const previewUrl = URL.createObjectURL(file);
+      previewUrlsRef.current.add(previewUrl);
+      newItems.push({
+        localId: makeLocalUploadId(),
+        file,
+        previewUrl,
+        stage: 'signing',
+        progress: 0,
+        error: '',
+        confirmedAsset: null,
+        pendingConfirm: null,
+      });
+    }
+
+    if (errors.length > 0) {
+      setSelectionError(Array.from(new Set(errors)).join(' '));
+    }
+
+    if (newItems.length > 0) {
+      setAttachments((prev) => [...prev, ...newItems]);
+      for (const item of newItems) {
+        void runDirectUploadForItem(item.localId, item.file, null);
+      }
+    }
+  };
+
+  const isAnyUploadBusy = attachments.some(
+    (item) => item.stage === 'signing' || item.stage === 'uploading' || item.stage === 'confirming'
+  );
+  const hasUnconfirmedAttachment = attachments.some((item) => !item.confirmedAsset);
+  const isAtImageLimit = attachments.length >= MAX_RESIDENT_TICKET_IMAGES;
 
   const handleSubmitTicket = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitLockRef.current || submitting || isUploadBusy) return;
+    if (submitLockRef.current || submitting || isAnyUploadBusy) return;
 
     const validationMsg = validateResidentTicketInput(title, category, description);
     if (validationMsg) {
@@ -225,12 +312,16 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
       return;
     }
 
-    if (selectedFile && !confirmedAsset) {
+    if (hasUnconfirmedAttachment) {
       setSubmitError(
-        'Tệp đính kèm chưa tải lên/xác nhận xong. Vui lòng chờ hoàn tất hoặc bấm Xóa tệp để gửi báo hỏng không kèm ảnh.'
+        'Có ảnh đính kèm chưa tải lên/xác nhận xong. Vui lòng chờ hoàn tất, thử lại hoặc xóa ảnh lỗi.'
       );
       return;
     }
+
+    const confirmedUrls = attachments
+      .map((item) => item.confirmedAsset?.secureUrl)
+      .filter((url): url is string => typeof url === 'string' && url.length > 0);
 
     const userId = getStoredUser()?.id ?? 0;
     const payload: {
@@ -239,12 +330,18 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
       description: string;
       roomId?: null;
       mediaUrl?: string;
+      mediaUrls?: string[];
     } = {
       ...(title.trim() ? { title: title.trim() } : {}),
       category: category.trim(),
       description: description.trim(),
       ...(isCommonArea ? { roomId: null } : {}),
-      ...(confirmedAsset?.secureUrl ? { mediaUrl: confirmedAsset.secureUrl } : {}),
+      ...(confirmedUrls.length > 0
+        ? {
+            mediaUrl: confirmedUrls[0],
+            mediaUrls: confirmedUrls,
+          }
+        : {}),
     };
 
     const idempotencyKey = getOrCreateTicketIdempotencyKey(userId, payload);
@@ -332,13 +429,13 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
 
       <CardContent>
         <form onSubmit={handleSubmitTicket} className="space-y-5">
-        {submitError && (
-          <AlertBanner
-            type="error"
-            message={submitError}
-            onClose={() => setSubmitError('')}
-          />
-        )}
+          {submitError && (
+            <AlertBanner
+              type="error"
+              message={submitError}
+              onClose={() => setSubmitError('')}
+            />
+          )}
 
         <div>
           <label htmlFor="res-ticket-title" className="block text-sm font-semibold text-slate-700 mb-1">
@@ -455,107 +552,135 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
         </div>
 
         <div className="p-4 rounded-xl border border-slate-200 space-y-3">
-          <div>
-            <div className="text-sm font-semibold text-slate-800">
-              Ảnh / video hiện trạng đính kèm (tùy chọn)
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <div className="text-sm font-semibold text-slate-800">
+                  Ảnh hiện trạng đính kèm (tùy chọn)
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">Giới hạn 5 ảnh.</p>
+              </div>
+              {attachments.length > 0 && (
+                <span className="text-xs font-semibold text-slate-600">
+                  Đã chọn {attachments.length}/{MAX_RESIDENT_TICKET_IMAGES} ảnh
+                </span>
+              )}
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Hỗ trợ ảnh JPG/PNG/WebP tối đa 5 MB hoặc video MP4/MOV tối đa 20 MB. Tệp tải trực tiếp qua chữ ký Cloudinary.
-            </p>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept="image/jpeg,image/png,image/webp"
+              disabled={submitting || isAtImageLimit}
+              onChange={handleFileChange}
+              className="block w-full text-sm text-slate-600 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 disabled:opacity-50"
+            />
+
+            {selectionError && (
+              <AlertBanner
+                type="error"
+                message={selectionError}
+                onClose={() => setSelectionError('')}
+              />
+            )}
+
+            {attachments.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {attachments.map((item) => {
+                  const busy =
+                    item.stage === 'signing' ||
+                    item.stage === 'uploading' ||
+                    item.stage === 'confirming';
+                  return (
+                    <div
+                      key={item.localId}
+                      className={`p-2.5 rounded-lg border space-y-2 ${
+                        item.stage === 'error'
+                          ? 'bg-red-50 border-red-200'
+                          : item.stage === 'confirmed'
+                          ? 'bg-emerald-50/60 border-emerald-200'
+                          : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <div className="relative h-32 w-full overflow-hidden rounded-md bg-slate-900 flex items-center justify-center">
+                        <img
+                          src={item.previewUrl}
+                          alt={`Xem trước ${item.file.name}`}
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="text-xs font-medium text-slate-700 truncate"
+                          title={item.file.name}
+                        >
+                          {item.file.name}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={submitting}
+                          onClick={() => handleRemoveAttachment(item.localId)}
+                        >
+                          {busy ? 'Hủy' : 'Xóa'}
+                        </Button>
+                      </div>
+
+                      {busy && (
+                        <div role="status" aria-live="polite" className="space-y-1">
+                          <div className="text-[11px] font-semibold text-indigo-700">
+                            {item.stage === 'signing' && 'Đang xin chữ ký...'}
+                            {item.stage === 'uploading' && `Đang tải lên... ${item.progress}%`}
+                            {item.stage === 'confirming' && 'Đang xác nhận ảnh...'}
+                          </div>
+                          <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-indigo-600 transition-all"
+                              style={{ width: `${item.stage === 'confirming' ? 100 : item.progress}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {item.stage === 'confirmed' && item.confirmedAsset && (
+                        <div className="text-[11px] font-semibold text-emerald-700">
+                          Đã tải lên ({item.confirmedAsset.format.toUpperCase()})
+                        </div>
+                      )}
+
+                      {item.stage === 'error' && item.error && (
+                        <div role="alert" className="space-y-1.5">
+                          <p className="text-[11px] font-medium text-red-700">{item.error}</p>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={submitting}
+                            onClick={() => void handleRetryAttachment(item)}
+                          >
+                            {item.pendingConfirm ? 'Thử xác nhận lại' : 'Thử tải lên lại'}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
-            disabled={submitting || isUploadBusy}
-            onChange={handleFileChange}
-            className="block w-full text-sm text-slate-600 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
-          />
-
-          {selectedFile && (
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-700">
-                  {selectedFile.name} ({(selectedFile.size / (1024 * 1024)).toFixed(2)} MB)
-                </span>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={submitting}
-                  onClick={resetUploadState}
-                >
-                  {isUploadBusy ? 'Hủy tải tệp' : 'Xóa tệp'}
-                </Button>
-              </div>
-
-              {localPreviewUrl && (
-                <div className="max-h-48 overflow-hidden rounded-lg bg-slate-900 flex justify-center">
-                  {localPreviewType === 'video' ? (
-                    <video src={localPreviewUrl} controls className="max-h-48 max-w-full" />
-                  ) : (
-                    <img
-                      src={localPreviewUrl}
-                      alt="Xem trước tệp báo hỏng"
-                      className="max-h-48 max-w-full object-contain"
-                    />
-                  )}
-                </div>
-              )}
-
-              {isUploadBusy && (
-                <div role="status" aria-live="polite" className="space-y-1.5">
-                  <div className="text-xs font-semibold text-indigo-700">
-                    {uploadStage === 'signing' && 'Đang xin chữ ký tải tệp từ máy chủ...'}
-                    {uploadStage === 'uploading' && `Đang tải lên Cloudinary... ${uploadProgress}%`}
-                    {uploadStage === 'confirming' && 'Đang xác nhận tệp với máy chủ...'}
-                  </div>
-                  <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-indigo-600 transition-all"
-                      style={{ width: `${uploadStage === 'confirming' ? 100 : uploadProgress}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {uploadStage === 'confirmed' && confirmedAsset && (
-                <div className="text-xs font-semibold text-emerald-700">
-                  Đã tải lên và xác nhận thành công ({confirmedAsset.format.toUpperCase()},{' '}
-                  {(confirmedAsset.bytes / 1024).toFixed(0)} KB).
-                </div>
-              )}
-            </div>
-          )}
-
-          {uploadError && (
-            <div role="alert" className="space-y-2">
-              <AlertBanner type="error" message={uploadError} />
-              {selectedFile && validateMediaCandidateFile(selectedFile).isValid && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void handleRetryMediaConfirmOrUpload()}
-                >
-                  {pendingConfirm ? 'Thử xác nhận lại' : 'Thử tải lên lại'}
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="flex justify-end">
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={submitting || isUploadBusy || Boolean(selectedFile && !confirmedAsset)}
-            isLoading={submitting}
-          >
-            Gửi báo hỏng
-          </Button>
-        </div>
+          <div className="flex justify-end">
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={submitting || isAnyUploadBusy || hasUnconfirmedAttachment}
+              isLoading={submitting}
+            >
+              Gửi báo hỏng
+            </Button>
+          </div>
         </form>
       </CardContent>
     </Card>

@@ -3,7 +3,11 @@ import { Role } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { parsePaginationParams, parsePositiveInt } from '../../../common/utils/validation';
-import { isValidTicketStatus } from '../tickets.validator';
+import {
+  TICKET_MEDIA_ASSETS_INCLUDE,
+  attachTicketMediaUrls,
+  isValidTicketStatus,
+} from '../tickets.validator';
 
 // =========================================================================
 // 2. CƯ DÂN XEM DANH SÁCH PHIẾU CỦA CHÍNH MÌNH
@@ -58,6 +62,7 @@ export async function getMyTicketsHandler(req: Request, res: Response) {
         include: {
           room: true,
           technician: { select: { id: true, fullName: true, phone: true } },
+          mediaAssets: TICKET_MEDIA_ASSETS_INCLUDE,
         },
         orderBy: { createdAt: 'desc' },
         skip,
@@ -67,7 +72,7 @@ export async function getMyTicketsHandler(req: Request, res: Response) {
 
     res.json({
       success: true,
-      data: tickets,
+      data: tickets.map((t) => attachTicketMediaUrls(t)),
       pagination: {
         page: pageNum,
         limit: limitNum,

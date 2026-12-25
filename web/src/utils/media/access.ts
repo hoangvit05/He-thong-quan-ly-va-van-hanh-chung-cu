@@ -63,6 +63,9 @@ export function parseMediaDescriptor(url?: string | null): ParsedMediaDescriptor
       }
 
       let idSegments = [...rest];
+      if (idSegments.length > 0 && /^s--[A-Za-z0-9_-]+--$/.test(idSegments[0])) {
+        idSegments = idSegments.slice(1);
+      }
       if (idSegments.length > 0 && /^v\d+$/.test(idSegments[0])) {
         idSegments = idSegments.slice(1);
       }
@@ -94,6 +97,50 @@ export function parseMediaDescriptor(url?: string | null): ParsedMediaDescriptor
   } catch {
     return { kind: 'invalid', rawUrl: trimmed, resourceType: 'image' };
   }
+}
+
+export const MAX_RESIDENT_TICKET_IMAGES = 5;
+
+/**
+ * Thu thập và loại trùng toàn bộ URL ảnh hiện trạng của phiếu sự cố
+ * (ưu tiên mediaUrls, mediaAssets với purpose='tickets', rồi đến mediaUrl).
+ */
+export function getTicketIncidentMediaUrls(
+  ticket?: {
+    mediaUrl?: string | null;
+    mediaUrls?: string[] | null;
+    mediaAssets?: Array<{ url?: string | null; purpose?: string | null }> | null;
+  } | null
+): string[] {
+  if (!ticket) return [];
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  const pushIfSafe = (raw?: string | null) => {
+    if (typeof raw !== 'string') return;
+    const trimmed = raw.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    const lower = trimmed.toLowerCase();
+    if (!lower.startsWith('http://') && !lower.startsWith('https://')) return;
+    seen.add(trimmed);
+    result.push(trimmed);
+  };
+
+  if (Array.isArray(ticket.mediaUrls)) {
+    for (const url of ticket.mediaUrls) {
+      pushIfSafe(url);
+    }
+  }
+  pushIfSafe(ticket.mediaUrl);
+  if (Array.isArray(ticket.mediaAssets)) {
+    for (const asset of ticket.mediaAssets) {
+      if (!asset) continue;
+      if (asset.purpose && asset.purpose !== 'tickets') continue;
+      pushIfSafe(asset.url);
+    }
+  }
+
+  return result;
 }
 
 /**

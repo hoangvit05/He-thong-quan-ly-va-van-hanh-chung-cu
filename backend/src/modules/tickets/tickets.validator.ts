@@ -250,6 +250,87 @@ export function canTransitionTicketStatus(
   }
 }
 
+export const MAX_TICKET_IMAGES = 5;
+
+export const TICKET_MEDIA_ASSETS_INCLUDE = {
+  where: { isConfirmed: true, purpose: 'tickets' },
+  orderBy: { createdAt: 'asc' as const },
+  select: {
+    id: true,
+    publicId: true,
+    url: true,
+    resourceType: true,
+    purpose: true,
+    createdAt: true,
+  },
+};
+
+/**
+ * Chuẩn hóa và loại trùng danh sách URL ảnh từ payload (mediaUrl + mediaUrls), giữ nguyên thứ tự.
+ */
+export function extractNormalizedTicketMediaUrls(input: {
+  mediaUrl?: unknown;
+  mediaUrls?: unknown;
+}): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  const pushUnique = (raw: unknown) => {
+    if (typeof raw !== 'string') return;
+    const trimmed = raw.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    result.push(trimmed);
+  };
+
+  if (input.mediaUrl !== undefined && input.mediaUrl !== null && input.mediaUrl !== '') {
+    pushUnique(input.mediaUrl);
+  }
+  if (Array.isArray(input.mediaUrls)) {
+    for (const item of input.mediaUrls) {
+      pushUnique(item);
+    }
+  }
+  return result;
+}
+
+/**
+ * Hợp nhất mediaUrl và mediaAssets (purpose='tickets', isConfirmed!==false) thành trường mediaUrls
+ * trên Ticket trả về cho Cư dân, BQL và Kỹ thuật viên. Tương thích ngược với các mock thiếu mediaAssets.
+ */
+export function attachTicketMediaUrls<
+  T extends {
+    mediaUrl?: string | null;
+    mediaAssets?: Array<{ url?: string | null; purpose?: string | null; isConfirmed?: boolean }> | null;
+  }
+>(ticket: T): T & { mediaUrls: string[] } {
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  const pushUnique = (raw?: string | null) => {
+    if (typeof raw !== 'string') return;
+    const trimmed = raw.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    result.push(trimmed);
+  };
+
+  pushUnique(ticket.mediaUrl);
+  if (Array.isArray(ticket.mediaAssets)) {
+    for (const asset of ticket.mediaAssets) {
+      if (!asset) continue;
+      if (asset.purpose && asset.purpose !== 'tickets') continue;
+      if (asset.isConfirmed === false) continue;
+      pushUnique(asset.url);
+    }
+  }
+
+  return {
+    ...ticket,
+    mediaUrls: result,
+  };
+}
+
 /**
  * Kiểm tra dữ liệu khi tạo phiếu mới
  */
@@ -286,6 +367,33 @@ export function validateTicketInput(data: any): { isValid: boolean; errors: stri
   if (data.mediaUrl) {
     if (!isValidMediaUrl(data.mediaUrl)) {
       errors.push('Đường dẫn ảnh/video đính kèm không hợp lệ hoặc chứa mã Base64. Vui lòng tải ảnh lên Cloud trước.');
+    }
+  }
+
+  if (data.mediaUrls !== undefined && data.mediaUrls !== null) {
+    if (!Array.isArray(data.mediaUrls)) {
+      errors.push('Danh sách ảnh đính kèm (mediaUrls) phải là một mảng.');
+    } else {
+      if (data.mediaUrls.length > MAX_TICKET_IMAGES) {
+        errors.push(`Chỉ được đính kèm tối đa ${MAX_TICKET_IMAGES} ảnh cho mỗi phiếu sự cố.`);
+      }
+      for (const item of data.mediaUrls) {
+        if (!isValidMediaUrl(item)) {
+          errors.push('Có đường dẫn ảnh đính kèm không hợp lệ hoặc chứa mã Base64. Vui lòng tải ảnh lên Cloud trước.');
+          break;
+        }
+      }
+    }
+  }
+
+  const combinedMediaUrls = extractNormalizedTicketMediaUrls({
+    mediaUrl: data.mediaUrl,
+    mediaUrls: data.mediaUrls,
+  });
+  if (combinedMediaUrls.length > MAX_TICKET_IMAGES) {
+    const limitMsg = `Chỉ được đính kèm tối đa ${MAX_TICKET_IMAGES} ảnh cho mỗi phiếu sự cố.`;
+    if (!errors.includes(limitMsg)) {
+      errors.push(limitMsg);
     }
   }
 

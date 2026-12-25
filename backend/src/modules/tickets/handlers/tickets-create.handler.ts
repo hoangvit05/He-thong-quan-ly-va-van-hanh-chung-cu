@@ -7,7 +7,10 @@ import {
   IdempotencyValidationError,
 } from '../../../common/utils/idempotency';
 import { parsePositiveInt } from '../../../common/utils/validation';
-import { validateTicketInput } from '../tickets.validator';
+import {
+  extractNormalizedTicketMediaUrls,
+  validateTicketInput,
+} from '../tickets.validator';
 import { verifyTicketMediaOwnership } from '../../media/media.service';
 
 // Bộ nhớ đệm Debounce chống gửi lặp đồng thời (Concurrent Double-Click / Race Condition Prevention)
@@ -47,7 +50,9 @@ export async function createTicketHandler(req: Request, res: Response) {
       });
     }
 
-    const { title, category, description, mediaUrl, roomId } = req.body;
+    const { title, category, description, mediaUrl, mediaUrls, roomId } = req.body;
+    const normalizedMediaUrls = extractNormalizedTicketMediaUrls({ mediaUrl, mediaUrls });
+    const primaryMediaUrl = normalizedMediaUrls[0] || null;
     const currentUser = req.user!;
 
     if (currentUser.role === Role.TECHNICIAN) {
@@ -151,14 +156,15 @@ export async function createTicketHandler(req: Request, res: Response) {
         title: title ? String(title).trim() : null,
         category: category.trim(),
         description: description.trim(),
-        mediaUrl: mediaUrl || null,
+        mediaUrl: primaryMediaUrl,
+        mediaUrls: normalizedMediaUrls,
       },
       runInTransaction: async (tx) => {
-        // 3. XÁC MINH QUYỀN SỞ HỮU TỆP ĐÍNH KÈM (nằm trong nhánh thực thi chính để replay không bị chặn sai)
-        let mediaAssetId: number | undefined;
-        if (mediaUrl) {
+        // 3. XÁC MINH QUYỀN SỞ HỮU TẤT CẢ TỆP ĐÍNH KÈM (nằm trong nhánh thực thi chính để replay không bị chặn sai)
+        const claimedAssetIds: number[] = [];
+        for (const url of normalizedMediaUrls) {
           const mediaOwnership = await verifyTicketMediaOwnership({
-            mediaUrl,
+            mediaUrl: url,
             userId: actingUserId,
             purpose: 'tickets',
           });
@@ -173,7 +179,9 @@ export async function createTicketHandler(req: Request, res: Response) {
               },
             };
           }
-          mediaAssetId = mediaOwnership.assetId;
+          if (mediaOwnership.assetId !== undefined) {
+            claimedAssetIds.push(mediaOwnership.assetId);
+          }
         }
 
         // Acquire Advisory Lock trên PostgreSQL với category chuẩn hóa nhất quán
@@ -257,7 +265,7 @@ export async function createTicketHandler(req: Request, res: Response) {
               `${category.trim()} - ${roomNumberForTitle ? `Phòng ${roomNumberForTitle}` : effectiveRoomId ? `Phòng ${effectiveRoomId}` : 'Khu vực chung'}`,
             category: category.trim(),
             description: description.trim(),
-            mediaUrl: mediaUrl || null,
+            mediaUrl: primaryMediaUrl,
             roomId: effectiveRoomId,
             residentId: effectiveResidentId,
             isDuplicate,
@@ -269,11 +277,11 @@ export async function createTicketHandler(req: Request, res: Response) {
           },
         });
 
-        // Liên kết bền vững MediaAsset với Ticket vừa tạo trong cùng transaction (Atomic Conditional Claim)
-        if (mediaAssetId) {
+        // Liên kết bền vững toàn bộ MediaAsset với Ticket vừa tạo trong cùng transaction (Atomic Conditional Claim)
+        for (const assetId of claimedAssetIds) {
           const claimResult = await tx.mediaAsset.updateMany({
             where: {
-              id: mediaAssetId,
+              id: assetId,
               uploaderId: actingUserId,
               purpose: 'tickets',
               isConfirmed: true,
@@ -291,7 +299,10 @@ export async function createTicketHandler(req: Request, res: Response) {
           statusCode: 201,
           body: {
             success: true,
-            data: createdTicket,
+            data: {
+              ...createdTicket,
+              mediaUrls: normalizedMediaUrls,
+            },
             message: createdTicket.isDuplicate
               ? 'Phiếu đã được tiếp nhận (Hệ thống ghi nhận có sự cố tương tự cùng căn hộ đang được xử lý trong 24h qua).'
               : 'Gửi phiếu báo hỏng thành công.',

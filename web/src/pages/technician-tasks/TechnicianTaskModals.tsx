@@ -6,6 +6,7 @@ import {
   MediaResourceType,
   PendingMediaConfirm,
   UploadStage,
+  getTicketIncidentMediaUrls,
   validateMediaCandidateFile,
 } from '../../utils/mediaUpload';
 import { isSafeMediaUrl } from '../../utils/technicianTaskValidation';
@@ -500,6 +501,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
   onPreviewMedia,
 }) => {
   if (!ticket) return null;
+  const incidentMediaUrls = getTicketIncidentMediaUrls(ticket);
 
   return (
     <div
@@ -597,22 +599,36 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
             </div>
           )}
 
-          {isSafeMediaUrl(ticket.mediaUrl) && (
+          {incidentMediaUrls.length > 0 && (
             <div>
               <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#475569', marginBottom: '0.375rem' }}>
-                Tệp hiện trạng sự cố do cư dân gửi:
+                {incidentMediaUrls.length > 1
+                  ? `Ảnh hiện trạng sự cố do cư dân gửi (${incidentMediaUrls.length} ảnh):`
+                  : 'Ảnh hiện trạng sự cố do cư dân gửi:'}
               </div>
-              <SecureMediaViewer
-                mediaUrl={ticket.mediaUrl!}
-                alt={`Hiện trạng sự cố #${ticket.id}`}
-                onOpenPreview={(resolvedUrl, resourceType) =>
-                  onPreviewMedia({
-                    url: resolvedUrl,
-                    resourceType,
-                    title: `Tệp hiện trạng sự cố #${ticket.id}`,
-                  })
-                }
-              />
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns:
+                    incidentMediaUrls.length > 1 ? 'repeat(auto-fill, minmax(180px, 1fr))' : '1fr',
+                  gap: '0.5rem',
+                }}
+              >
+                {incidentMediaUrls.map((url, idx) => (
+                  <SecureMediaViewer
+                    key={`${ticket.id}-detail-media-${idx}-${url}`}
+                    mediaUrl={url}
+                    alt={`Hiện trạng sự cố #${ticket.id} (${idx + 1}/${incidentMediaUrls.length})`}
+                    onOpenPreview={(resolvedUrl, resourceType) =>
+                      onPreviewMedia({
+                        url: resolvedUrl,
+                        resourceType,
+                        title: `Ảnh hiện trạng sự cố #${ticket.id} (${idx + 1}/${incidentMediaUrls.length})`,
+                      })
+                    }
+                  />
+                ))}
+              </div>
             </div>
           )}
 
