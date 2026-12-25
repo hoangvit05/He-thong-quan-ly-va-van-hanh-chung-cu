@@ -584,6 +584,12 @@ export const BillingManagerPage: React.FC = () => {
       return;
     }
 
+    // Bắt buộc đóng đủ toàn bộ trong 1 lần (không cho phép đóng một phần)
+    if (inputCents < remainingCents) {
+      setPayError('Không hỗ trợ thanh toán một phần. Vui lòng thanh toán đủ toàn bộ số tiền còn lại trong 1 lần.');
+      return;
+    }
+
     paySubmittingRef.current = true;
     setPaySubmitting(true);
     const currentUserId = getStoredUser()?.id ?? 0;
@@ -624,7 +630,7 @@ export const BillingManagerPage: React.FC = () => {
               ? updated || {
                   ...inv,
                   paidAmount: (currentPaidCents + inputCents) / 100,
-                  status: currentPaidCents + inputCents >= totalCents ? 'PAID' : 'PARTIALLY_PAID',
+                  status: 'PAID',
                 }
               : inv
           )

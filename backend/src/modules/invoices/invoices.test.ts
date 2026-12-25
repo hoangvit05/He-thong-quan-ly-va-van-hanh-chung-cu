@@ -215,6 +215,12 @@ async function runAllTests() {
   const invalidStatusVal = validatePaymentUpdateInput({ status: 'INVALID_STATUS' });
   assert(!invalidStatusVal.isValid && invalidStatusVal.errors.some(e => e.includes('trạng thái')), 'Chặn trạng thái hóa đơn lạ không có trong Enum');
 
+  const partialStatusVal = validatePaymentUpdateInput({ status: 'PARTIALLY_PAID' });
+  assert(
+    !partialStatusVal.isValid && partialStatusVal.errors.some(e => e.includes('Không hỗ trợ thanh toán một phần')),
+    'Chặn trạng thái PARTIALLY_PAID (bắt buộc thanh toán toàn bộ trong 1 lần)'
+  );
+
   const invalidMethodVal = validatePaymentUpdateInput({ status: 'PAID', paymentMethod: 'BITCOIN' });
   assert(!invalidMethodVal.isValid && invalidMethodVal.errors.some(e => e.includes('Phương thức')), 'Chặn phương thức thanh toán lạ');
 
@@ -674,11 +680,63 @@ async function runAllTests() {
     url: '/100/status',
     user: bqlUser,
     params: { id: '100' },
-    body: { paidAmount: '100000', status: 'PAID' }, // Mới nộp 400k/500k nhưng đòi gán PAID
+    body: { paidAmount: '100000', status: 'PAID' }, // Còn thiếu 200k nhưng chỉ nộp 100k
   });
   assert(
-    mismatchPaidEarlyRes.statusCode === 400 && mismatchPaidEarlyRes.body.message.includes('không khớp với tổng tiền'),
-    'TỪ CHỐI MÂU THUẪN: Chặn đặt status=PAID khi tổng tiền đã nộp (400k) < tổng hóa đơn (500k)'
+    mismatchPaidEarlyRes.statusCode === 400 &&
+      mismatchPaidEarlyRes.body.message.includes('Không hỗ trợ thanh toán một phần'),
+    'CHẶN ĐÓNG 1 PHẦN: Từ chối khi chỉ nộp 100k / còn thiếu 200k dù gửi kèm status=PAID'
+  );
+
+  const partialOnlyRes = await invokeInvoicesRouter({
+    method: 'PUT',
+    url: '/100/status',
+    user: bqlUser,
+    params: { id: '100' },
+    body: { paidAmount: '100000' },
+  });
+  assert(
+    partialOnlyRes.statusCode === 400 &&
+      partialOnlyRes.body.message.includes('Không hỗ trợ thanh toán một phần'),
+    'CHẶN ĐÓNG 1 PHẦN: Từ chối paidAmount nhỏ hơn số tiền còn thiếu (400 Bad Request)'
+  );
+
+  const partialExplicitStatusRes = await invokeInvoicesRouter({
+    method: 'PUT',
+    url: '/100/status',
+    user: bqlUser,
+    params: { id: '100' },
+    body: { status: 'PARTIALLY_PAID', paidAmount: '100000' },
+  });
+  assert(
+    partialExplicitStatusRes.statusCode === 400 &&
+      partialExplicitStatusRes.body.message.includes('Không hỗ trợ thanh toán một phần'),
+    'CHẶN ĐÓNG 1 PHẦN: Từ chối truyền status=PARTIALLY_PAID (400 Bad Request)'
+  );
+
+  // Thanh toán trọn gói 1 lần từ UNPAID -> PAID
+  mockInvoiceInDb = {
+    id: 102,
+    roomId: 101,
+    month: '2026-11',
+    totalAmount: new Prisma.Decimal('500000'),
+    paidAmount: new Prisma.Decimal('0'),
+    status: InvoiceStatus.UNPAID,
+    room: { roomNumber: '101' },
+    payments: [],
+  };
+  const autoFullPaidRes = await invokeInvoicesRouter({
+    method: 'PUT',
+    url: '/102/status',
+    user: bqlUser,
+    params: { id: '102' },
+    body: { status: 'PAID', paymentMethod: 'VIETQR' },
+  });
+  assert(
+    autoFullPaidRes.statusCode === 200 &&
+      mockInvoiceInDb.status === InvoiceStatus.PAID &&
+      new Prisma.Decimal(mockInvoiceInDb.paidAmount).equals(new Prisma.Decimal('500000')),
+    'Thanh toán trọn gói 1 lần (status=PAID không truyền paidAmount) tự chốt đủ 500k -> PAID'
   );
 
   const dupTxCodeRes = await invokeInvoicesRouter({

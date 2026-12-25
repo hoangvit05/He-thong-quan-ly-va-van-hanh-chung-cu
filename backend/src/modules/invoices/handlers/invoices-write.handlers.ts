@@ -204,6 +204,9 @@ export async function updateInvoicePaymentHandler(req: Request, res: Response) {
         const remainingAmount = Prisma.Decimal.max(new Prisma.Decimal(0), totalAmount.minus(currentPaid));
 
         // 1. Kiểm tra trạng thái chuyển đổi hợp lệ
+        if (status === InvoiceStatus.PARTIALLY_PAID) {
+          throw new Error('PARTIAL_PAYMENT_NOT_ALLOWED: Không hỗ trợ thanh toán một phần. Hóa đơn bắt buộc phải thanh toán toàn bộ trong 1 lần.');
+        }
         if (status === InvoiceStatus.UNPAID && currentPaid.greaterThan(0)) {
           throw new Error('INVALID_TRANSITION: Không thể chuyển trạng thái về UNPAID khi hóa đơn đã có khoản thanh toán được ghi nhận.');
         }
@@ -241,21 +244,23 @@ export async function updateInvoicePaymentHandler(req: Request, res: Response) {
           effectivePaidAmount = remainingAmount;
         }
 
+        // 5B. BẮT BUỘC THANH TOÁN ĐỦ 1 LẦN (Không cho phép thanh toán một phần)
+        if (effectivePaidAmount && effectivePaidAmount.lessThan(remainingAmount)) {
+          throw new Error(
+            `PARTIAL_PAYMENT_NOT_ALLOWED: Không hỗ trợ thanh toán một phần. Vui lòng thanh toán đủ toàn bộ số tiền còn lại (${remainingAmount.toString()} VND) trong 1 lần.`
+          );
+        }
+
         const paymentIncrement =
           effectivePaidAmount && !effectivePaidAmount.isZero()
             ? effectivePaidAmount
             : new Prisma.Decimal(0);
         const newPaidAmount = currentPaid.plus(paymentIncrement);
 
-        // 6. Tính trạng thái kế toán duy nhất hợp lệ từ newPaidAmount & totalAmount (Prisma.Decimal)
-        let calculatedStatus: InvoiceStatus;
-        if (newPaidAmount.isZero()) {
-          calculatedStatus = InvoiceStatus.UNPAID;
-        } else if (newPaidAmount.lessThan(totalAmount)) {
-          calculatedStatus = InvoiceStatus.PARTIALLY_PAID;
-        } else {
-          calculatedStatus = InvoiceStatus.PAID;
-        }
+        // 6. Tính trạng thái kế toán duy nhất hợp lệ từ newPaidAmount & totalAmount (chỉ còn UNPAID hoặc PAID)
+        const calculatedStatus: InvoiceStatus = newPaidAmount.isZero()
+          ? InvoiceStatus.UNPAID
+          : InvoiceStatus.PAID;
 
         // Từ chối nghiêm ngặt nếu client gửi status mâu thuẫn với tổng tiền thanh toán thực tế
         if (status && status !== calculatedStatus) {
@@ -353,6 +358,7 @@ export async function updateInvoicePaymentHandler(req: Request, res: Response) {
     }
 
     if (
+      error.message?.startsWith('PARTIAL_PAYMENT_NOT_ALLOWED:') ||
       error.message?.startsWith('INVALID_TRANSITION:') ||
       error.message?.startsWith('ALREADY_PAID:') ||
       error.message?.startsWith('OVERPAYMENT:') ||

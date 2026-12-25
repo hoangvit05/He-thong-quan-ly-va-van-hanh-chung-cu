@@ -130,6 +130,13 @@ describe('3. Phân hệ Billing Manager (Quản lý hóa đơn & đối soát)',
     );
   });
 
+  test('BM-02B: Chặn thanh toán một phần (Single Full Payment Guard)', () => {
+    assert.ok(
+      billingSource.includes("Không hỗ trợ thanh toán một phần. Vui lòng thanh toán đủ toàn bộ số tiền còn lại trong 1 lần."),
+      'BillingManagerPage phải chặn thanh toán một phần và yêu cầu đóng đủ 1 lần.'
+    );
+  });
+
   test('BM-03: Giới hạn tính toán an toàn Decimal (MAX_INVOICE_CENTS & MAX_PAYMENT_CENTS)', () => {
     assert.ok(billingSource.includes('MAX_INVOICE_CENTS = 999999999999'));
     assert.ok(billingSource.includes('MAX_PAYMENT_CENTS = 999999999999'));

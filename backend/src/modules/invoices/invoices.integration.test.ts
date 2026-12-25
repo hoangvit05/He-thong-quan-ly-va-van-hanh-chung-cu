@@ -320,9 +320,9 @@ export async function runInvoicesIntegrationTests(
     );
 
     // -----------------------------------------------------------------------
-    // INV-INT-03: THANH TOÁN MỘT PHẦN (PARTIALLY_PAID) & GHI NHẬN PAYMENT
+    // INV-INT-03: CHẶN THANH TOÁN MỘT PHẦN (SINGLE FULL PAYMENT ENFORCEMENT)
     // -----------------------------------------------------------------------
-    console.log('\n4. Kiểm thử Thanh toán một phần & Ghi nhận Payment (INV-INT-03):');
+    console.log('\n4. Kiểm thử Chặn thanh toán một phần & Bắt buộc đóng đủ 1 lần (INV-INT-03):');
 
     // Tạo hóa đơn mới riêng biệt cho luồng thanh toán: 500,000.00 VND
     const paymentInvoice = await prisma.invoice.create({
@@ -337,7 +337,7 @@ export async function runInvoicesIntegrationTests(
     });
     tracker.trackInvoice(paymentInvoice.id);
 
-    // BQL cập nhật thanh toán đợt 1: 200,000.00 VND qua VietQR
+    // BQL cố tình cập nhật thanh toán 1 phần: 200,000.00 / 500,000.00 VND -> phải bị chặn HTTP 400
     const partialPayRes = await invokeInvoices({
       method: 'PUT',
       url: `/${paymentInvoice.id}/status`,
@@ -350,60 +350,59 @@ export async function runInvoicesIntegrationTests(
       },
     });
 
-    assert(partialPayRes.statusCode === 200, 'INV-INT-03: Ghi nhận thanh toán đợt 1 thành công (HTTP 200)');
+    assert(partialPayRes.statusCode === 400, 'INV-INT-03A: Chặn thanh toán một phần 200k/500k (HTTP 400)');
     assert(
-      partialPayRes.body?.data?.status === InvoiceStatus.PARTIALLY_PAID,
-      'INV-INT-03: Trạng thái hóa đơn tự động chuyển thành PARTIALLY_PAID'
+      partialPayRes.body?.message?.includes('Không hỗ trợ thanh toán một phần'),
+      'INV-INT-03A: Thông báo lỗi yêu cầu thanh toán đủ toàn bộ trong 1 lần'
     );
 
-    // Đọc PostgreSQL xác minh liên kết hóa đơn và bản ghi thanh toán (Payment)
+    const partialStatusRes = await invokeInvoices({
+      method: 'PUT',
+      url: `/${paymentInvoice.id}/status`,
+      token: bqlToken,
+      body: {
+        status: InvoiceStatus.PARTIALLY_PAID,
+        paidAmount: '200000.00',
+      },
+    });
+    assert(
+      partialStatusRes.statusCode === 400 &&
+        partialStatusRes.body?.message?.includes('Không hỗ trợ thanh toán một phần'),
+      'INV-INT-03B: Chặn truyền tường minh status=PARTIALLY_PAID (HTTP 400)'
+    );
+
+    // Đọc PostgreSQL xác minh không có bất kỳ thay đổi nào khi bị từ chối
     const dbInvoiceAfterPartial = await prisma.invoice.findUnique({
       where: { id: paymentInvoice.id },
       include: { payments: true },
     });
 
     assert(
-      dbInvoiceAfterPartial?.paidAmount.toFixed(2) === '200000.00',
-      'INV-INT-03: Cột paidAmount trong PostgreSQL được cập nhật chính xác 200000.00 VND'
+      dbInvoiceAfterPartial?.paidAmount.toFixed(2) === '0.00' &&
+        dbInvoiceAfterPartial?.status === InvoiceStatus.UNPAID &&
+        dbInvoiceAfterPartial?.payments.length === 0,
+      'INV-INT-03C: PostgreSQL giữ nguyên UNPAID, paidAmount=0.00 và không sinh Payment ma'
     );
-    assert(dbInvoiceAfterPartial?.payments.length === 1, 'INV-INT-03: Sinh đúng 1 bản ghi Payment trong cơ sở dữ liệu');
-
-    const firstPayment = dbInvoiceAfterPartial?.payments[0];
-    if (firstPayment) {
-      tracker.trackPayment(firstPayment.id);
-      assert(
-        firstPayment.amount.toFixed(2) === '200000.00',
-        'INV-INT-03: Số tiền trong bản ghi Payment lưu đúng 200000.00 VND'
-      );
-      assert(
-        firstPayment.paymentMethod === PaymentMethod.VIETQR,
-        'INV-INT-03: Phương thức thanh toán lưu đúng VIETQR'
-      );
-      assert(
-        firstPayment.transactionCode === 'TX_INT_PARTIAL_01',
-        'INV-INT-03: Mã giao dịch ngân hàng khớp chính xác'
-      );
-    }
 
     // -----------------------------------------------------------------------
-    // INV-INT-04: THANH TOÁN TOÀN PHẦN (CHUYỂN SANG TRẠNG THÁI PAID)
+    // INV-INT-04: THANH TOÁN TOÀN PHẦN TRONG 1 LẦN (CHUYỂN SANG TRẠNG THÁI PAID)
     // -----------------------------------------------------------------------
-    console.log('\n5. Kiểm thử Thanh toán toàn phần (INV-INT-04):');
+    console.log('\n5. Kiểm thử Thanh toán toàn phần 1 lần (INV-INT-04):');
 
-    // Nộp tiếp đợt 2: 300,000.00 VND bằng Chuyển khoản thông thường
+    // Nộp đủ toàn bộ 500,000.00 VND trong 1 lần bằng Chuyển khoản thông thường
     const fullPayRes = await invokeInvoices({
       method: 'PUT',
       url: `/${paymentInvoice.id}/status`,
       token: bqlToken,
       body: {
-        paidAmount: '300000.00',
+        paidAmount: '500000.00',
         paymentMethod: PaymentMethod.BANK_TRANSFER,
         transactionCode: 'TX_INT_FULL_02',
-        note: 'Thanh toán đợt 2 hoàn tất 100%',
+        note: 'Thanh toán đủ 100% trong 1 lần',
       },
     });
 
-    assert(fullPayRes.statusCode === 200, 'INV-INT-04: Ghi nhận thanh toán đợt 2 thành công (HTTP 200)');
+    assert(fullPayRes.statusCode === 200, 'INV-INT-04: Ghi nhận thanh toán đủ 1 lần thành công (HTTP 200)');
     assert(fullPayRes.body?.data?.status === InvoiceStatus.PAID, 'INV-INT-04: Hóa đơn tự động chuyển sang trạng thái PAID');
 
     const dbInvoiceAfterFull = await prisma.invoice.findUnique({
@@ -413,19 +412,27 @@ export async function runInvoicesIntegrationTests(
 
     assert(
       dbInvoiceAfterFull?.paidAmount.toFixed(2) === '500000.00',
-      'INV-INT-04: Lũy kế paidAmount trong PostgreSQL đạt đúng 500000.00 VND'
+      'INV-INT-04: paidAmount trong PostgreSQL đạt đúng 500000.00 VND'
     );
     assert(
-      dbInvoiceAfterFull?.payments.length === 2,
-      'INV-INT-04: Tổng cộng 2 giao dịch Payment được liên kết với hóa đơn này'
+      dbInvoiceAfterFull?.payments.length === 1,
+      'INV-INT-04: Sinh đúng 1 giao dịch Payment duy nhất cho hóa đơn này'
     );
 
-    const secondPayment = dbInvoiceAfterFull?.payments.find((p: any) => p.id !== firstPayment?.id);
-    if (secondPayment) {
-      tracker.trackPayment(secondPayment.id);
+    const singleFullPayment = dbInvoiceAfterFull?.payments[0];
+    if (singleFullPayment) {
+      tracker.trackPayment(singleFullPayment.id);
       assert(
-        secondPayment.amount.toFixed(2) === '300000.00',
-        'INV-INT-04: Giao dịch thứ 2 lưu đúng số tiền 300000.00 VND'
+        singleFullPayment.amount.toFixed(2) === '500000.00',
+        'INV-INT-04: Giao dịch Payment lưu đúng số tiền 500000.00 VND'
+      );
+      assert(
+        singleFullPayment.paymentMethod === PaymentMethod.BANK_TRANSFER,
+        'INV-INT-04: Phương thức thanh toán lưu đúng BANK_TRANSFER'
+      );
+      assert(
+        singleFullPayment.transactionCode === 'TX_INT_FULL_02',
+        'INV-INT-04: Mã giao dịch ngân hàng khớp chính xác'
       );
     }
 
@@ -562,51 +569,32 @@ export async function runInvoicesIntegrationTests(
     // -----------------------------------------------------------------------
     console.log('\n8. Kiểm thử Thanh toán Đồng thời & Khóa Bi quan (INV-INT-07 Concurrency):');
 
-    // Thiết lập kịch bản đúng yêu cầu:
-    // Tổng tiền: 500,000 VND
-    // Đã thanh toán sẵn: 300,000 VND
-    // Số dư còn lại: 200,000 VND
+    // Thiết lập kịch bản đóng đủ 1 lần: Tổng tiền 500,000 VND, UNPAID (paidAmount = 0)
     const concInvoice = await prisma.invoice.create({
       data: {
         roomId: testRoom1.id,
         month: '2027-01',
         managementFee: new Prisma.Decimal('500000.00'),
         totalAmount: new Prisma.Decimal('500000.00'),
-        paidAmount: new Prisma.Decimal('300000.00'),
-        status: InvoiceStatus.PARTIALLY_PAID,
+        paidAmount: new Prisma.Decimal('0.00'),
+        status: InvoiceStatus.UNPAID,
       },
     });
     tracker.trackInvoice(concInvoice.id);
 
-    // Tạo bản ghi Payment ban đầu 300,000 VND
-    const initialConcPayment = await prisma.payment.create({
-      data: {
-        invoiceId: concInvoice.id,
-        amount: new Prisma.Decimal('300000.00'),
-        paymentMethod: PaymentMethod.BANK_TRANSFER,
-        transactionCode: `TX_CONC_INIT_${RUN_KEY}`,
-        note: 'Thanh toan ban dau 300k',
-      },
-    });
-    tracker.trackPayment(initialConcPayment.id);
+    console.log(`  -> Đã thiết lập Hóa đơn Concurrency (ID: ${concInvoice.id}): Tổng 500k, UNPAID.`);
+    console.log('  -> Phát đồng thời 2 Request thanh toán đủ 500,000 VND qua Promise.all...');
 
-    console.log(`  -> Đã thiết lập Hóa đơn Concurrency (ID: ${concInvoice.id}): Tổng 500k, Đã trả 300k, Còn nợ 200k.`);
-    console.log('  -> Phát đồng thời 2 Request thanh toán, mỗi request đòi nộp 150,000 VND qua Promise.all...');
-
-    // Gửi 2 request thanh toán đồng thời (Race Condition scenario):
-    // Cả 2 request đều yêu cầu nộp 150,000 VND.
-    // Nếu không có khóa SELECT ... FOR UPDATE: Cả 2 cùng đọc currentPaid=300k, cùng chấp nhận -> Tổng tiền thành 600k (LỖI OVERPAYMENT)
-    // hoặc cả 2 cùng ghi 450k làm mất 1 giao dịch (LỖI LOST UPDATE).
     // Có SELECT ... FOR UPDATE trên PostgreSQL thật:
-    // Request 1 lấy khóa trước: 300k + 150k = 450k <= 500k -> Thành công (HTTP 200).
-    // Request 2 lấy khóa sau: Đọc dữ liệu mới 450k -> Còn nợ 50k. Đòi nộp 150k > 50k -> Bị từ chối (HTTP 400).
+    // Request 1 lấy khóa trước: 0 + 500k = 500k -> Thành công (HTTP 200, PAID).
+    // Request 2 lấy khóa sau: Hóa đơn đã PAID -> Bị từ chối (HTTP 400).
     const [resA, resB] = await Promise.all([
       invokeInvoices({
         method: 'PUT',
         url: `/${concInvoice.id}/status`,
         token: bqlToken,
         body: {
-          paidAmount: '150000.00',
+          paidAmount: '500000.00',
           paymentMethod: PaymentMethod.VIETQR,
           transactionCode: `TX_CONC_A_${RUN_KEY}`,
           note: 'Giao dịch đồng thời A',
@@ -617,7 +605,7 @@ export async function runInvoicesIntegrationTests(
         url: `/${concInvoice.id}/status`,
         token: bqlToken,
         body: {
-          paidAmount: '150000.00',
+          paidAmount: '500000.00',
           paymentMethod: PaymentMethod.VIETQR,
           transactionCode: `TX_CONC_B_${RUN_KEY}`,
           note: 'Giao dịch đồng thời B',
@@ -638,41 +626,30 @@ export async function runInvoicesIntegrationTests(
       include: { payments: true },
     });
 
-    // 1. Bất biến: paidAmount cuối cùng phải chính xác là 450,000.00 VND
     assert(
-      finalConcInvoice?.paidAmount.toFixed(2) === '450000.00',
-      `INV-INT-07: Bất biến CSDL: paidAmount chính xác là 450000.00 VND (Thực tế: ${finalConcInvoice?.paidAmount.toFixed(2)})`
+      finalConcInvoice?.paidAmount.toFixed(2) === '500000.00',
+      `INV-INT-07: Bất biến CSDL: paidAmount chính xác là 500000.00 VND (Thực tế: ${finalConcInvoice?.paidAmount.toFixed(2)})`
     );
 
-    // 2. Bất biến: Tổng thanh toán không vượt quá totalAmount (500,000 VND)
     assert(
-      finalConcInvoice?.paidAmount.lessThanOrEqualTo(finalConcInvoice.totalAmount),
-      'INV-INT-07: Bất biến CSDL: Tổng tiền đã thanh toán tuyệt đối không vượt quá totalAmount (Chống Overpayment)'
+      finalConcInvoice?.status === InvoiceStatus.PAID,
+      'INV-INT-07: Trạng thái hóa đơn duy trì nhất quán: PAID'
     );
 
-    // 3. Bất biến: Trạng thái hóa đơn là PARTIALLY_PAID
     assert(
-      finalConcInvoice?.status === InvoiceStatus.PARTIALLY_PAID,
-      'INV-INT-07: Trạng thái hóa đơn duy trì nhất quán: PARTIALLY_PAID'
+      finalConcInvoice?.payments.length === 1,
+      `INV-INT-07: Bất biến CSDL: Chính xác 1 bản ghi Payment [Thực tế: ${finalConcInvoice?.payments.length}]`
     );
 
-    // 4. Bất biến: Chính xác 2 bản ghi Payment trong DB (1 ban đầu + 1 từ request thành công)
-    assert(
-      finalConcInvoice?.payments.length === 2,
-      `INV-INT-07: Bất biến CSDL: Chính xác 2 bản ghi Payment (1 ban đầu + 1 mới) [Thực tế: ${finalConcInvoice?.payments.length}]`
-    );
-
-    // Đăng ký tracking cho bản ghi Payment mới được tạo ra
-    const newlyCreatedPayment = finalConcInvoice?.payments.find((p: any) => p.id !== initialConcPayment.id);
+    const newlyCreatedPayment = finalConcInvoice?.payments[0];
     if (newlyCreatedPayment) {
       tracker.trackPayment(newlyCreatedPayment.id);
       assert(
-        newlyCreatedPayment.amount.toFixed(2) === '150000.00',
-        'INV-INT-07: Bản ghi Payment được lưu khớp đúng số tiền 150000.00 VND của request thành công'
+        newlyCreatedPayment.amount.toFixed(2) === '500000.00',
+        'INV-INT-07: Bản ghi Payment được lưu khớp đúng số tiền 500000.00 VND'
       );
     }
 
-    // 5. Bất biến: Tổng tiền các bản ghi Payment khớp chính xác với paidAmount trên Invoice
     const totalPaymentsSum = finalConcInvoice?.payments.reduce(
       (sum: Prisma.Decimal, p: any) => sum.plus(new Prisma.Decimal(p.amount)),
       new Prisma.Decimal(0)
@@ -683,9 +660,9 @@ export async function runInvoicesIntegrationTests(
     );
 
     // -----------------------------------------------------------------------
-    // INV-INT-08: CHẶN MÂU THUẪN TRẠNG THÁI & TRÙNG MÃ GIAO DỊCH TRÊN POSTGRESQL THẬT
+    // INV-INT-08: CHẶN ĐÓNG MỘT PHẦN & TRÙNG MÃ GIAO DỊCH TRÊN POSTGRESQL THẬT
     // -----------------------------------------------------------------------
-    console.log('\n9. Kiểm thử Chống mâu thuẫn trạng thái & trùng mã giao dịch (INV-INT-08):');
+    console.log('\n9. Kiểm thử Chặn đóng một phần & trùng mã giao dịch (INV-INT-08):');
     const secInvoice = await prisma.invoice.create({
       data: {
         roomId: testRoom2.id,
@@ -701,7 +678,7 @@ export async function runInvoicesIntegrationTests(
     });
     tracker.trackInvoice(secInvoice.id);
 
-    // Nộp 100k/400k nhưng đòi đặt status=PAID -> 400 STATUS_MISMATCH
+    // Nộp 100k/400k kèm status=PAID -> 400 (không cho phép đóng một phần)
     const mismatchRes = await invokeInvoices({
       method: 'PUT',
       url: `/${secInvoice.id}/status`,
@@ -713,23 +690,40 @@ export async function runInvoicesIntegrationTests(
       },
     });
     assert(
-      mismatchRes.statusCode === 400,
-      'INV-INT-08A: Chặn đặt status=PAID khi mới nộp 100k/400k (400 Bad Request)'
+      mismatchRes.statusCode === 400 &&
+        mismatchRes.body?.message?.includes('Không hỗ trợ thanh toán một phần'),
+      'INV-INT-08A: Chặn đóng 1 phần 100k/400k dù gửi kèm status=PAID (400 Bad Request)'
     );
 
-    // Nộp 100k hợp lệ với transactionCode unique -> 200 PARTIALLY_PAID
-    const validPartialRes = await invokeInvoices({
+    // Nộp 100k/400k không kèm status -> 400 (không cho phép đóng một phần)
+    const rejectPartialRes = await invokeInvoices({
       method: 'PUT',
       url: `/${secInvoice.id}/status`,
       token: bqlToken,
       body: {
         paidAmount: '100000.00',
+        transactionCode: `TX_PARTIAL_REJ_${RUN_KEY}`,
+      },
+    });
+    assert(
+      rejectPartialRes.statusCode === 400 &&
+        rejectPartialRes.body?.message?.includes('Không hỗ trợ thanh toán một phần'),
+      'INV-INT-08B: Chặn đóng 1 phần 100k/400k (400 Bad Request)'
+    );
+
+    // Nộp đủ 400k với transactionCode unique -> 200 PAID
+    const validFullRes = await invokeInvoices({
+      method: 'PUT',
+      url: `/${secInvoice.id}/status`,
+      token: bqlToken,
+      body: {
+        paidAmount: '400000.00',
         transactionCode: `TX_DUP_CHK_${RUN_KEY}`,
       },
     });
     assert(
-      validPartialRes.statusCode === 200 && validPartialRes.body?.data?.status === InvoiceStatus.PARTIALLY_PAID,
-      'INV-INT-08B: Thanh toán một phần hợp lệ tự suy ra status=PARTIALLY_PAID'
+      validFullRes.statusCode === 200 && validFullRes.body?.data?.status === InvoiceStatus.PAID,
+      'INV-INT-08C: Thanh toán đủ 400k/400k thành công -> PAID'
     );
 
     const paymentsSec = await prisma.payment.findMany({ where: { invoiceId: secInvoice.id } });
@@ -747,7 +741,7 @@ export async function runInvoicesIntegrationTests(
     });
     assert(
       dupTxRes.statusCode === 409,
-      'INV-INT-08C: Chặn 409 Conflict khi gửi trùng transactionCode trên cùng hóa đơn'
+      'INV-INT-08D: Chặn 409 Conflict khi gửi trùng transactionCode trên cùng hóa đơn'
     );
 
     // -----------------------------------------------------------------------
@@ -766,8 +760,8 @@ export async function runInvoicesIntegrationTests(
 
       const qrValidRes = await invokeInvoices({
         method: 'GET',
-        url: `/${secInvoice.id}/vietqr`,
-        token: resident2Token,
+        url: `/${invoiceOverRemaining.id}/vietqr`,
+        token: resident1Token,
       });
       assert(
         qrValidRes.statusCode === 200 &&
@@ -783,11 +777,11 @@ export async function runInvoicesIntegrationTests(
       delete process.env.BQL_ACCOUNT_NO;
       process.env.JWT_SECRET = 'ProdIntegrationSecretAtLeast32CharsLong987654';
       process.env.NODE_ENV = 'production';
-      const prodResident2Token = createAuthToken(residentUser2);
+      const prodResident1Token = createAuthToken(residentUser1);
       const qrProdMissingRes = await invokeInvoices({
         method: 'GET',
-        url: `/${secInvoice.id}/vietqr`,
-        token: prodResident2Token,
+        url: `/${invoiceOverRemaining.id}/vietqr`,
+        token: prodResident1Token,
       });
       assert(
         qrProdMissingRes.statusCode === 503,
@@ -810,47 +804,63 @@ export async function runInvoicesIntegrationTests(
     // INV-INT-10 (F-06): PAYMENT PERSISTENT IDEMPOTENCY & CROSS-INVOICE TRANSACTION CODE
     // -----------------------------------------------------------------------
     console.log('\n11. Kiểm thử F-06: Thanh toán Idempotency bền vững & Chống tái sử dụng transactionCode chéo hóa đơn:');
+    const idemInvoice = await prisma.invoice.create({
+      data: {
+        roomId: testRoom2.id,
+        month: '2026-12',
+        managementFee: new Prisma.Decimal('250000.00'),
+        parkingFee: new Prisma.Decimal('0.00'),
+        waterFee: new Prisma.Decimal('0.00'),
+        otherFee: new Prisma.Decimal('0.00'),
+        totalAmount: new Prisma.Decimal('250000.00'),
+        paidAmount: new Prisma.Decimal('0.00'),
+        status: InvoiceStatus.UNPAID,
+      },
+    });
+    tracker.trackInvoice(idemInvoice.id);
+
     const payIdemKey = `pay-idem-${RUN_KEY}`;
     const payIdemBody = {
-      paidAmount: '50000.00',
+      paidAmount: '250000.00',
       paymentMethod: PaymentMethod.CASH,
-      note: 'Thanh toán tiền mặt có Idempotency-Key',
+      note: 'Thanh toán đủ tiền mặt có Idempotency-Key',
     };
     const firstPayRes = await invokeInvoices({
       method: 'PUT',
-      url: `/${secInvoice.id}/status`,
+      url: `/${idemInvoice.id}/status`,
       token: bqlToken,
       headers: { 'Idempotency-Key': payIdemKey },
       body: payIdemBody,
     });
     const replayPayRes = await invokeInvoices({
       method: 'PUT',
-      url: `/${secInvoice.id}/status`,
+      url: `/${idemInvoice.id}/status`,
       token: bqlToken,
       headers: { 'Idempotency-Key': payIdemKey },
       body: payIdemBody,
     });
-    const secInvAfterReplay = await prisma.invoice.findUnique({
-      where: { id: secInvoice.id },
+    const idemInvAfterReplay = await prisma.invoice.findUnique({
+      where: { id: idemInvoice.id },
       include: { payments: true },
     });
-    secInvAfterReplay?.payments.forEach((p: any) => tracker.trackPayment(p.id));
+    idemInvAfterReplay?.payments.forEach((p: any) => tracker.trackPayment(p.id));
 
     assert(
       firstPayRes.statusCode === 200 &&
         replayPayRes.statusCode === 200 &&
         replayPayRes.headers['idempotency-replayed'] === 'true' &&
-        secInvAfterReplay?.paidAmount.toFixed(2) === '150000.00' &&
-        secInvAfterReplay?.payments.length === 2,
-      `INV-INT-10A: Retry thanh toán cùng Idempotency-Key không cộng dồn 2 lần (paidAmount=${secInvAfterReplay?.paidAmount.toFixed(2)}, payments=${secInvAfterReplay?.payments.length})`
+        idemInvAfterReplay?.paidAmount.toFixed(2) === '250000.00' &&
+        idemInvAfterReplay?.status === InvoiceStatus.PAID &&
+        idemInvAfterReplay?.payments.length === 1,
+      `INV-INT-10A: Retry thanh toán cùng Idempotency-Key không cộng dồn 2 lần (paidAmount=${idemInvAfterReplay?.paidAmount.toFixed(2)}, payments=${idemInvAfterReplay?.payments.length})`
     );
 
     const mismatchPayIdemRes = await invokeInvoices({
       method: 'PUT',
-      url: `/${secInvoice.id}/status`,
+      url: `/${idemInvoice.id}/status`,
       token: bqlToken,
       headers: { 'Idempotency-Key': payIdemKey },
-      body: { ...payIdemBody, paidAmount: '60000.00' },
+      body: { ...payIdemBody, paidAmount: '260000.00' },
     });
     assert(
       mismatchPayIdemRes.statusCode === 409,
@@ -864,7 +874,7 @@ export async function runInvoicesIntegrationTests(
         url: `/${createdInvoiceId}/status`,
         token: bqlToken,
         body: {
-          paidAmount: '50000.00',
+          paidAmount: '300001.00',
           paymentMethod: PaymentMethod.VIETQR,
           transactionCode: `tx_dup_chk_${RUN_KEY}`.toLowerCase(),
         },
