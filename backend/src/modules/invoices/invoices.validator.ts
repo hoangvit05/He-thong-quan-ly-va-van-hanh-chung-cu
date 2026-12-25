@@ -224,11 +224,13 @@ export function validatePaymentUpdateInput(data: any): {
     errors.push('Vui lòng cung cấp ít nhất một trong hai thông tin: trạng thái (status) hoặc số tiền thanh toán (paidAmount).');
   }
 
-  // 1. Kiểm tra status nếu được truyền
+  // 1. Kiểm tra status nếu được truyền (không còn cho phép thanh toán một phần PARTIALLY_PAID)
   let status: InvoiceStatus | undefined = undefined;
   if (data.status !== undefined && data.status !== null) {
     if (!Object.values(InvoiceStatus).includes(data.status)) {
-      errors.push(`Trạng thái hóa đơn không hợp lệ. Các trạng thái được phép: [${Object.values(InvoiceStatus).join(', ')}].`);
+      errors.push(`Trạng thái hóa đơn không hợp lệ. Các trạng thái được phép: [UNPAID, PAID].`);
+    } else if (data.status === InvoiceStatus.PARTIALLY_PAID) {
+      errors.push('Không hỗ trợ thanh toán một phần. Hóa đơn bắt buộc phải thanh toán toàn bộ trong 1 lần (chỉ chấp nhận UNPAID hoặc PAID).');
     } else {
       status = data.status as InvoiceStatus;
     }

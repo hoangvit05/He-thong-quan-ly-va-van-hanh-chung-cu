@@ -56,6 +56,7 @@ export interface ActivityEventPayload {
     | 'USER_CREATED';
   title: string;
   description: string;
+  detail?: string;
   createdAt: string;
   actorUserId?: number | null;
   targetPathByRole?: Partial<Record<Role, string>>;
@@ -518,10 +519,11 @@ export function emitNewNotification(notification: NotificationPayload): void {
       type: 'NOTIFICATION_POSTED',
       title: `Thông báo: ${String(notification.title || '').slice(0, 60)}`,
       description: isTechTarget
-        ? 'Gửi Ban Kỹ Thuật'
+        ? `Gửi Ban Kỹ Thuật · ${String(notification.content || '').replace(/\s+/g, ' ').trim().slice(0, 60)}`
         : notification.targetRoom
-        ? `Gửi phòng ${notification.targetRoom}`
-        : String(notification.content || '').slice(0, 80),
+        ? `Gửi phòng ${notification.targetRoom} · ${String(notification.content || '').replace(/\s+/g, ' ').trim().slice(0, 60)}`
+        : String(notification.content || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+      detail: String(notification.content || '').trim(),
       createdAt: createdIso,
       actorUserId: notification.authorId ?? null,
       targetPathByRole: {

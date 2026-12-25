@@ -182,16 +182,18 @@ export async function replyFeedbackHandler(req: Request, res: Response) {
     }
 
     try {
+      const repliedIso = updatedFeedback.repliedAt
+        ? new Date(updatedFeedback.repliedAt).toISOString()
+        : new Date().toISOString();
       emitActivityEvent(
         { userIds: [updatedFeedback.residentId] },
         {
-          id: `feedback-reply-${updatedFeedback.id}`,
+          id: `feedback-reply-${updatedFeedback.id}-${repliedIso}`,
           type: 'FEEDBACK_REPLIED',
           title: `Phản hồi góp ý: ${String(updatedFeedback.title || '').slice(0, 60)}`,
           description: String(updatedFeedback.reply || '').slice(0, 80),
-          createdAt: updatedFeedback.repliedAt
-            ? new Date(updatedFeedback.repliedAt).toISOString()
-            : new Date().toISOString(),
+          detail: String(updatedFeedback.reply || '').trim(),
+          createdAt: repliedIso,
           actorUserId: req.user!.id,
           targetPathByRole: {
             RESIDENT: '/resident/feedback',

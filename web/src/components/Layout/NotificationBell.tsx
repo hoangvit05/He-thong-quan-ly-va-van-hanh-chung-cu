@@ -9,9 +9,13 @@ import { useActivityNotifications } from '../../utils/useActivityNotifications';
 
 export const NotificationBell: React.FC = () => {
   const navigate = useNavigate();
-  const { activeRole } = useAuth();
+  const { activeRole, activeUser } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setIsOpen(false);
+  }, [activeRole, activeUser?.id]);
 
   const {
     items,

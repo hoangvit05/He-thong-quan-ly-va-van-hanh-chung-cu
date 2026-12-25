@@ -128,6 +128,9 @@ export function useActivityNotifications(rawLimit: number = MAX_ACTIVITY_ITEMS) 
   }, []);
 
   useEffect(() => {
+    // Xóa sạch danh sách cũ ngay lập tức khi đổi tài khoản / vai trò (chống rò rỉ chéo giữa các actor)
+    fetchSeqRef.current += 1;
+    setItems([]);
     setReadState(readStoredReadState(sessionState.userId));
     const syncReadState = () => {
       if (!isMountedRef.current) return;
@@ -137,7 +140,7 @@ export function useActivityNotifications(rawLimit: number = MAX_ACTIVITY_ITEMS) 
     return () => {
       activityReadListeners.delete(syncReadState);
     };
-  }, [sessionState.userId]);
+  }, [sessionState.userId, sessionState.role, sessionState.token]);
 
   const fetchActivity = useCallback(async () => {
     if (!sessionState.token || !sessionState.userId) {

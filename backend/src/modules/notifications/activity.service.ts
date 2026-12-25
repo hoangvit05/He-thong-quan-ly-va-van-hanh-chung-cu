@@ -35,6 +35,12 @@ const TICKET_STATUS_VI: Record<string, string> = {
   CLOSED: 'Đã đóng',
 };
 
+const INVOICE_STATUS_VI: Record<string, string> = {
+  UNPAID: 'Chưa thanh toán',
+  PARTIALLY_PAID: 'Thanh toán một phần',
+  PAID: 'Đã hoàn thành thanh toán',
+};
+
 function safeIso(value: Date | string | null | undefined): string {
   if (!value) return new Date(0).toISOString();
   const d = value instanceof Date ? value : new Date(value);
@@ -268,12 +274,13 @@ export async function getRecentActivityForUser(
 
     for (const inv of invoices) {
       const formattedTotal = Number(inv.totalAmount).toLocaleString('vi-VN');
+      const statusLabel = INVOICE_STATUS_VI[inv.status] || inv.status;
       items.push({
         id: `invoice-${inv.id}`,
         type: 'INVOICE_CREATED',
         title: `Hóa đơn tháng ${inv.month}`,
         description: `Tổng tiền: ${formattedTotal} ₫`,
-        detail: `Hóa đơn kỳ ${inv.month} — Tổng tiền: ${formattedTotal} ₫ — Trạng thái: ${inv.status}`,
+        detail: `Hóa đơn kỳ ${inv.month} — Tổng tiền: ${formattedTotal} ₫ — Trạng thái: ${statusLabel}`,
         createdAt: safeIso(inv.createdAt),
         actorUserId: null,
         targetPath: '/resident/invoices',
@@ -281,13 +288,14 @@ export async function getRecentActivityForUser(
     }
 
     for (const fb of repliedFeedbacks) {
+      const repliedIso = safeIso(fb.repliedAt || fb.updatedAt);
       items.push({
-        id: `feedback-reply-${fb.id}`,
+        id: `feedback-reply-${fb.id}-${repliedIso}`,
         type: 'FEEDBACK_REPLIED',
         title: `Phản hồi góp ý: ${truncateText(fb.title, 60)}`,
         description: truncateText(fb.reply, 80),
         detail: String(fb.reply || '').trim(),
-        createdAt: safeIso(fb.repliedAt || fb.updatedAt),
+        createdAt: repliedIso,
         actorUserId: fb.repliedById ?? null,
         targetPath: '/resident/feedback',
       });
@@ -325,13 +333,14 @@ export async function getRecentActivityForUser(
 
     for (const t of tickets) {
       const roomLabel = t.room?.roomNumber ? `Phòng ${t.room.roomNumber}` : 'Khu vực chung';
+      const createdIso = safeIso(t.createdAt);
       items.push({
-        id: `ticket-${t.id}`,
+        id: `ticket-${t.id}-${createdIso}`,
         type: 'TICKET_CREATED',
-        title: `Phiếu sự cố mới #${t.id}: ${truncateText(t.title || t.category, 55)}`,
+        title: `Phiếu sự cố #${t.id}: ${truncateText(t.title || t.category, 60)}`,
         description: `${roomLabel} · ${TICKET_STATUS_VI[t.status] || t.status}`,
         detail: String(t.description || '').trim() || `${roomLabel} · ${TICKET_STATUS_VI[t.status] || t.status}`,
-        createdAt: safeIso(t.createdAt),
+        createdAt: createdIso,
         actorUserId: t.residentId,
         targetPath: '/dashboard',
       });

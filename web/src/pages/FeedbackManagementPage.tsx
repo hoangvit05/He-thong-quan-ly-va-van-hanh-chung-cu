@@ -376,7 +376,6 @@ export const FeedbackManagementPage: React.FC = () => {
         >
           <div className="kpi-label">
             <span>Tổng số ý kiến</span>
-            <span></span>
           </div>
           <div className="kpi-value" style={{ color: '#5b21b6' }}>{statsLoading ? '...' : stats.total}</div>
           <div className="kpi-subtext">Tất cả phản ánh đã tiếp nhận</div>
@@ -389,7 +388,6 @@ export const FeedbackManagementPage: React.FC = () => {
         >
           <div className="kpi-label">
             <span>Chưa giải quyết</span>
-            <span style={{ color: '#d97706' }}></span>
           </div>
           <div className="kpi-value" style={{ color: '#b45309' }}>
             {statsLoading ? '...' : stats.pending}
@@ -404,7 +402,6 @@ export const FeedbackManagementPage: React.FC = () => {
         >
           <div className="kpi-label">
             <span>Đã giải quyết xong</span>
-            <span style={{ color: '#059669' }}></span>
           </div>
           <div className="kpi-value" style={{ color: '#047857' }}>
             {statsLoading ? '...' : stats.resolved}

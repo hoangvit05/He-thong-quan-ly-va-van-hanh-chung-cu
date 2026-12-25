@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { getRoleDisplayName } from '../../constants/menu';
@@ -168,6 +168,15 @@ export const Header: React.FC<HeaderProps> = ({
 
   const effectiveHighlightedRole =
     variant === 'login' && isTestMode ? selectedLoginSlot ?? activeActor : activeRole ?? activeActor;
+  const mobileNavRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!isTestMode || !effectiveHighlightedRole || !mobileNavRef.current) return;
+    const activeBtn = mobileNavRef.current.querySelector<HTMLButtonElement>(
+      `button[data-actor-role="${effectiveHighlightedRole}"]`
+    );
+    activeBtn?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  }, [isTestMode, effectiveHighlightedRole]);
   const headerTheme = getActorTheme(effectiveHighlightedRole ?? displayRole);
   const topLeftActorRole: AppRole | null =
     activeRole && WEB_PORTAL_ROLES.includes(activeRole) ? activeRole : null;
@@ -178,10 +187,11 @@ export const Header: React.FC<HeaderProps> = ({
     RESIDENT: 'bg-sky-600 shadow-sky-600/25',
   };
 
-  const actorNavContent = (
+  const renderActorNavContent = (navRef?: React.RefObject<HTMLElement>) => (
     <nav
+      ref={navRef}
       aria-label="Điều hướng phân hệ theo vai trò"
-      className="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5"
+      className="flex items-center gap-1.5 overflow-x-auto max-w-full py-1"
     >
       {WEB_PORTAL_ROLES.map((role) => {
         const slot = actorSlots.find((s) => s.role === role);
@@ -287,8 +297,9 @@ export const Header: React.FC<HeaderProps> = ({
           )}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="text-sm md:text-[15px] font-bold text-slate-800 tracking-tight truncate">
-                CỔNG THÔNG TIN CHUNG CƯ
+              <h1 className="text-xs sm:text-sm md:text-[15px] font-bold text-slate-800 tracking-tight truncate">
+                <span className="sm:hidden">CHUNG CƯ</span>
+                <span className="hidden sm:inline">CỔNG THÔNG TIN CHUNG CƯ</span>
               </h1>
               {isTestMode && (
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
@@ -312,7 +323,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Khối giữa (Desktop xl+): Chỉ hiện 4 nút chuyển đổi Actor khi ở chế độ DEMO */}
         {isTestMode && (
-          <div className="hidden xl:flex items-center justify-center shrink-0">{actorNavContent}</div>
+          <div className="hidden xl:flex items-center justify-center shrink-0">{renderActorNavContent()}</div>
         )}
 
         {/* Khối phải: Chuông thông báo + Nút Cài đặt (chỉ biểu tượng bánh răng) */}
@@ -369,7 +380,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Thanh điều hướng 4 Actor cho Tablet/Mobile (< xl), chỉ hiển thị ở chế độ DEMO */}
       {isTestMode && (
         <div className="xl:hidden px-3 sm:px-4 md:px-6 py-1.5 bg-slate-50/90 border-t border-slate-200">
-          {actorNavContent}
+          {renderActorNavContent(mobileNavRef)}
         </div>
       )}
     </header>

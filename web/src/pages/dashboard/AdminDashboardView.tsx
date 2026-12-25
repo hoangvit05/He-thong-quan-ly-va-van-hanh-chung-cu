@@ -155,7 +155,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           onClick={() => setSelectedCategory('BQL')}
         />
         <StatCard
-          title="Ban Kĩ Thuật"
+          title="Ban Kỹ Thuật"
           value={adminSummary?.byRole.TECHNICIAN ?? '-'}
           colorScheme="emerald"
           selected={selectedCategory === 'TECHNICIAN'}

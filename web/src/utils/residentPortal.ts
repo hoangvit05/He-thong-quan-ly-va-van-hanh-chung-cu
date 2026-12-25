@@ -122,7 +122,7 @@ export const RESIDENT_TICKET_STEPS: { status: ResidentTicketStatus; label: strin
 export const RESIDENT_INVOICE_STATUS_LABELS: Record<string, string> = {
   UNPAID: 'Chưa thanh toán',
   PARTIALLY_PAID: 'Chưa thanh toán',
-  PAID: 'Đã thanh toán',
+  PAID: 'Đã hoàn thành thanh toán',
 };
 
 export const RESIDENT_ROOM_STATUS_LABELS: Record<string, string> = {
@@ -281,8 +281,8 @@ export function getResidentInvoiceDueInfo(
     return {
       state: 'paid',
       daysDiff: null,
-      label: 'Đã hoàn tất thanh toán',
-      shortLabel: 'Đã thanh toán',
+      label: 'Đã hoàn thành thanh toán',
+      shortLabel: 'Đã hoàn thành thanh toán',
       isAlert: false,
     };
   }
@@ -364,7 +364,7 @@ export function friendlyVietQrError(rawError: string): string {
     rawError.includes('ALLOW_DEMO_VIETQR') ||
     rawError.includes('tài khoản ngân hàng')
   ) {
-    return 'Dịch vụ tạo mã chuyển khoản VietQR tạm thời chưa sẵn sàng. Vui lòng liên hệ Ban quản lý để nhận thông tin chuyển khoản.';
+    return 'Dịch vụ tạo mã QR thanh toán tạm thời chưa sẵn sàng. Vui lòng liên hệ Ban quản lý để nhận thông tin chuyển khoản.';
   }
   return rawError;
 }

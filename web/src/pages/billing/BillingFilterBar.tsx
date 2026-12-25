@@ -102,7 +102,7 @@ export const BillingFilterBar: React.FC<BillingFilterBarProps> = ({
             >
               <option value="">Tất cả trạng thái</option>
               <option value="UNPAID">Chưa thanh toán</option>
-              <option value="PAID">Đã thanh toán đầy đủ</option>
+              <option value="PAID">Đã hoàn thành thanh toán</option>
             </select>
           </div>
         </div>

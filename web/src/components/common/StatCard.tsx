@@ -136,8 +136,8 @@ export const StatCard: React.FC<StatCardProps> = ({
       <div className="flex items-start justify-between">
         <div className="space-y-1">
           <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{title}</p>
-          <div className="flex items-baseline gap-2">
-            <span className={`text-2xl md:text-3xl font-black ${style.valueColor}`}>{value}</span>
+          <div className="flex items-baseline gap-2 min-w-0">
+            <span className={`text-xl md:text-2xl xl:text-[26px] font-black whitespace-nowrap tabular-nums ${style.valueColor}`}>{value}</span>
             {badge && <div>{badge}</div>}
           </div>
           {subtitle && <p className="text-xs text-slate-500 font-medium">{subtitle}</p>}

@@ -26,13 +26,6 @@ import {
   Pagination,
 } from '../../components/common';
 
-function formatBankName(bankId?: string | null): string {
-  const raw = (bankId || '').trim();
-  if (!raw) return 'Vietcombank';
-  if (raw.toUpperCase() === 'VCB') return 'Vietcombank';
-  return raw;
-}
-
 function invoiceBadgeVariant(
   status: string,
   isAlert: boolean
@@ -186,7 +179,7 @@ export const ResidentInvoicesPage: React.FC = () => {
         eyebrow="Tài chính căn hộ"
         icon=""
         title="Hóa đơn căn hộ"
-        description="Theo dõi phí sinh hoạt hàng tháng, lịch sử thanh toán và thông tin chuyển khoản VietQR"
+        description="Theo dõi phí sinh hoạt hàng tháng, lịch sử thanh toán và thông tin thanh toán"
       />
 
       <Card className="border-t-4 border-t-emerald-500">
@@ -432,7 +425,7 @@ export const ResidentInvoicesPage: React.FC = () => {
 
             {qrLoading ? (
               <div className="py-6 flex justify-center">
-                <LoadingSpinner text="Đang tải thông tin chuyển khoản VietQR..." />
+                <LoadingSpinner text="Đang tải thông tin thanh toán..." />
               </div>
             ) : qrError ? (
               <AlertBanner type="error" message={qrError} />
@@ -440,7 +433,7 @@ export const ResidentInvoicesPage: React.FC = () => {
               <div className="p-4 rounded-xl border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-slate-900">
-                    {qrData.isFullyPaid ? 'Đã thanh toán đầy đủ' : 'Chuyển khoản VietQR'}
+                    {qrData.isFullyPaid ? 'Đã hoàn thành thanh toán' : 'Thông tin thanh toán'}
                   </span>
                   <span className="text-sm font-bold text-rose-600">
                     Còn thiếu: {formatResidentMoney(qrData.remainingAmount)}
@@ -468,12 +461,20 @@ export const ResidentInvoicesPage: React.FC = () => {
                     <dl className="space-y-1.5 text-sm bg-slate-50 p-3 rounded-lg border border-slate-200">
                       <div className="flex justify-between gap-2">
                         <dt className="text-slate-500">Ngân hàng</dt>
-                        <dd className="font-semibold">{formatBankName(qrData.bankId)}</dd>
+                        <dd className="font-semibold text-right">Vietcombank</dd>
                       </div>
                       <div className="flex justify-between gap-2">
                         <dt className="text-slate-500">Chủ tài khoản</dt>
-                        <dd className="font-semibold">{qrData.accountName || 'DAO TRUNG HIEU'}</dd>
+                        <dd className="font-semibold text-right">DAO TRUNG HIEU</dd>
                       </div>
+                      {qrData.transferContent && (
+                        <div className="flex justify-between gap-2 pt-1 border-t border-slate-200">
+                          <dt className="text-slate-500 shrink-0">Nội dung CK</dt>
+                          <dd className="font-mono font-semibold text-indigo-700 text-right break-all">
+                            {qrData.transferContent}
+                          </dd>
+                        </div>
+                      )}
                     </dl>
                   </>
                 )}

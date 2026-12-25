@@ -27,7 +27,7 @@ export const BillingOverviewStats: React.FC<BillingOverviewStatsProps> = ({
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
         gap: '0.75rem',
       }}
     >
@@ -42,7 +42,7 @@ export const BillingOverviewStats: React.FC<BillingOverviewStatsProps> = ({
         colorScheme="amber"
       />
       <StatCard
-        title="Đã thanh toán"
+        title="Đã hoàn thành thanh toán"
         value={systemStats.paidCount !== null ? systemStats.paidCount : (systemStatsLoading ? '...' : '0')}
         colorScheme="emerald"
       />

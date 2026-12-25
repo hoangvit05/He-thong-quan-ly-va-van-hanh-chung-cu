@@ -76,11 +76,13 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
           <div>
             <strong>Tổng tiền:</strong> {formatCurrency(invoice.totalAmount, true)}
           </div>
+          {Number(invoice.paidAmount) > 0 && (
+            <div>
+              <strong>Đã nộp trước:</strong> {formatCurrency(invoice.paidAmount, true)}
+            </div>
+          )}
           <div>
-            <strong>Đã nộp trước:</strong> {formatCurrency(invoice.paidAmount, true)}
-          </div>
-          <div>
-            <strong>Số tiền còn thiếu:</strong>{' '}
+            <strong>Số tiền cần thu đủ (1 lần):</strong>{' '}
             <span style={{ fontWeight: 700, color: '#e11d48' }}>
               {formatCents(
                 subtractMoney(
@@ -94,18 +96,24 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
 
         <div>
           <label style={labelStyle}>
-            Số tiền thực thu lần này (VND) <span style={{ color: '#ef4444' }}>*</span>
+            Số tiền thực thu toàn bộ (VND) <span style={{ color: '#ef4444' }}>*</span>
           </label>
           <input
             type="number"
             required
-            min="0.01"
-            step="any"
+            readOnly
             value={formData.paidAmount}
-            onChange={(e) => setFormData({ ...formData, paidAmount: e.target.value })}
             disabled={submitting}
-            style={inputStyle}
+            style={{
+              ...inputStyle,
+              backgroundColor: 'var(--bg-muted, #f1f5f9)',
+              fontWeight: 700,
+              cursor: 'not-allowed',
+            }}
           />
+          <p style={{ margin: '0.35rem 0 0', fontSize: '0.75rem', color: 'var(--text-secondary, #64748b)' }}>
+            Hóa đơn bắt buộc phải thanh toán đủ 100% số tiền còn lại trong 1 lần (không hỗ trợ đóng một phần).
+          </p>
         </div>
 
         <div>
@@ -167,7 +175,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
             Hủy bỏ
           </Button>
           <Button variant="primary" isLoading={submitting} type="submit">
-            Xác nhận đã thu tiền
+            Xác nhận đã thu đủ tiền
           </Button>
         </div>
       </form>
