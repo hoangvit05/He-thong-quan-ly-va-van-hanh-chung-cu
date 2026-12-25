@@ -14,6 +14,9 @@ import { RecentFeedback, RecentTicket } from './types';
 interface BqlDashboardDetailsSectionProps {
   isBql: boolean;
   loading: boolean;
+  ticketsPending: number;
+  ticketsInProgress: number;
+  ticketsNeedCompletion: number;
   urgentTickets: RecentTicket[];
   urgentFeedback: RecentFeedback[];
   onOpenTicketsModal: () => void;
@@ -23,6 +26,9 @@ interface BqlDashboardDetailsSectionProps {
 export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProps> = ({
   isBql,
   loading,
+  ticketsPending,
+  ticketsInProgress,
+  ticketsNeedCompletion,
   urgentTickets,
   urgentFeedback,
   onOpenTicketsModal,
@@ -31,10 +37,17 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <Card className="border-t-4 border-t-orange-500">
-        <CardHeader className="flex flex-row items-center justify-between pb-3 bg-orange-50/45">
-          <div>
-            <CardTitle className="text-orange-950">Sự cố cần gán Thợ gấp</CardTitle>
-            <p className="text-xs text-slate-600">Các phiếu báo hỏng mới gửi đang chờ tiếp nhận</p>
+        <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3 bg-orange-50/45">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle className="text-orange-950">Sự cố cần gán Thợ gấp</CardTitle>
+              <Badge variant={ticketsNeedCompletion > 0 ? 'orange' : 'success'} dot>
+                Cần hoàn thành: {ticketsNeedCompletion} phiếu
+              </Badge>
+            </div>
+            <p className="text-xs text-slate-600">
+              Chờ gán thợ: {ticketsPending} phiếu · Đã giao / Đang xử lý: {ticketsInProgress} phiếu
+            </p>
           </div>
           {isBql && (
             <Button

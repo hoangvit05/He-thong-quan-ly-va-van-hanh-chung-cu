@@ -25,7 +25,9 @@ export interface RoomOption {
   floor?: number;
 }
 
-export type ScopeFilterType = 'ALL' | 'GENERAL' | 'TARGETED';
+export const TECHNICIAN_NOTIFICATION_TARGET = 'TECHNICIAN';
+
+export type ScopeFilterType = 'ALL' | 'GENERAL' | 'TARGETED' | 'TECHNICIAN';
 
 export interface PaginationMeta {
   page: number;

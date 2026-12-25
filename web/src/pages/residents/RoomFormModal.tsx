@@ -25,11 +25,13 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({
   onClose,
   onSubmit,
 }) => {
+  if (!editingRoom) return null;
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={() => !submitting && onClose()}
-      title={editingRoom ? `Cập Nhật Căn Hộ: ${editingRoom.roomNumber}` : 'Tạo Căn Hộ Mới'}
+      title={`Cập Nhật Căn Hộ: ${editingRoom.roomNumber}`}
       description="Điền đầy đủ các thông số kỹ thuật của căn hộ vào hệ thống tòa nhà."
       maxWidth="md"
       footer={
@@ -38,7 +40,7 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({
             Hủy bỏ
           </Button>
           <Button variant="primary" type="submit" form="room-form-modal" isLoading={submitting}>
-            {editingRoom ? 'Lưu cập nhật' : 'Tạo mới'}
+            Lưu cập nhật
           </Button>
         </>
       }

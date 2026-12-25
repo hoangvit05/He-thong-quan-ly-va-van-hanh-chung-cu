@@ -158,7 +158,7 @@ export const TicketRatingTab: React.FC = () => {
       if (!isMountedRef.current) return;
       const ratedId = selectedId;
       setSelectedId(null);
-      setSuccessNotice(`Đã ghi nhận đánh giá nghiệm thu và đóng phiếu #${ratedId}.`);
+      setSuccessNotice(`Đã ghi nhận đánh giá nghiệm thu và đóng phiếu #${ratedId}. Phiếu đã được chuyển sang mục Lịch sử.`);
       void fetchCompleted(page);
     } catch (err: unknown) {
       if (!isMountedRef.current) return;

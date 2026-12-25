@@ -12,6 +12,47 @@ import { PRNG } from '../utils/random';
 import type { GeneratedRoom } from './room.generator';
 import type { GeneratedUser } from './user.generator';
 
+export const TECHNICIAN_NOTIFICATION_TARGET = 'TECHNICIAN';
+
+const TECHNICIAN_ANNOUNCEMENTS: ReferenceAnnouncementTemplate[] = [
+  {
+    topic: 'shift',
+    title: 'Lịch trực kỹ thuật và phân công ca cuối tuần',
+    content:
+      'Ban Quản Lý thông báo lịch trực kỹ thuật cuối tuần này. Các kỹ thuật viên được phân công có mặt đúng giờ bàn giao ca, kiểm tra sổ nhật ký vận hành và trực sẵn sàng tiếp nhận sự cố khẩn cấp từ cư dân.',
+  },
+  {
+    topic: 'water',
+    title: 'Kiểm tra hệ thống bơm nước tăng áp tầng hầm và mái',
+    content:
+      'Đề nghị Ban Kỹ Thuật tiến hành kiểm tra áp suất đường ống, tình trạng hoạt động của cụm bơm tăng áp tầng hầm và bể nước mái trong tuần này. Ghi nhận đầy đủ thông số vận hành và báo lại BQL nếu có bất thường.',
+  },
+  {
+    topic: 'elevator',
+    title: 'Bảo dưỡng định kỳ hệ thống thang máy tải khách',
+    content:
+      'Đơn vị bảo trì sẽ phối hợp với Ban Kỹ Thuật kiểm tra cáp tải, cảm biến cửa và bảng điều khiển các thang máy tải khách vào sáng thứ Năm. Kỹ thuật viên phụ trách hỗ trợ mở phòng máy và giám sát an toàn suốt quá trình.',
+  },
+  {
+    topic: 'electrical',
+    title: 'Rà soát hệ thống điện chiếu sáng hành lang và tầng hầm',
+    content:
+      'Yêu cầu đội ngũ kỹ thuật đi kiểm tra toàn bộ đèn chiếu sáng hành lang các tầng, khu vực sảnh và bãi đỗ xe tầng hầm. Lập danh sách bóng đèn nhấp nháy hoặc cháy để thay thế kịp thời trong ngày.',
+  },
+  {
+    topic: 'workflow',
+    title: 'Quy trình kê khai vật tư thay thế và chụp ảnh nghiệm thu',
+    content:
+      'Khi hoàn thành mỗi phiếu sửa chữa, đề nghị các kỹ thuật viên kê khai đầy đủ chủng loại, số lượng vật tư đã sử dụng và chụp ảnh nghiệm thu rõ nét trước khi bấm báo hoàn thành để BQL và cư dân đối chiếu.',
+  },
+  {
+    topic: 'ventilation',
+    title: 'Kiểm tra quạt thông gió và hệ thống cấp gió tươi các tầng',
+    content:
+      'Ban Kỹ Thuật thực hiện rà soát tiếng ồn, lưu lượng gió của quạt hút tầng hầm và hệ thống cấp gió tươi hành lang. Vệ sinh lưới lọc bụi nếu phát hiện bị bám bẩn làm giảm hiệu suất thông gió.',
+  },
+];
+
 export interface GeneratedNotification {
   id: number;
   title: string;
@@ -112,41 +153,58 @@ export function generateNotifications(
   const BASE_YEAR = 2026;
   const BASE_MONTH = 9; // Tháng 10 (0-indexed)
 
+  const primaryBql = users.find((u) => u.role === Role.BQL) ?? managers[0];
+  const techNotifCount = count >= 10 ? 5 : 0;
+
   const notifications: GeneratedNotification[] = [];
 
   for (let i = 0; i < count; i++) {
     const notifId = i + 1;
 
-    // 1. Người đăng thông báo: Thuộc BQL hoặc ADMIN (đa số BQL, có thể có Admin)
-    const author = prng.pickOne(managers);
-    const authorId = author.id;
-
-    // 2. Quyết định phạm vi gửi: Thông báo chung toàn tòa (null) hoặc đích danh phòng (roomNumber + targetRoomId)
-    const isRoomSpecific = prng.next() < roomSpecificRate;
+    let authorId: number;
     let targetRoom: string | null = null;
     let targetRoomId: number | null = null;
+    let title: string;
+    let content: string;
 
-    if (isRoomSpecific) {
-      // Lưu cả roomNumber (hiển thị) và targetRoomId (khóa ngoại bất biến)
-      const targetRoomObj = prng.pickOne(rooms);
-      targetRoom = targetRoomObj.roomNumber;
-      targetRoomId = targetRoomObj.id;
-    } else {
-      targetRoom = null;
+    if (i < techNotifCount) {
+      // Thông báo nội bộ từ BQL gửi riêng cho Ban Kỹ Thuật (BKT)
+      authorId = primaryBql.id;
+      targetRoom = TECHNICIAN_NOTIFICATION_TARGET;
       targetRoomId = null;
-    }
+      const techTpl = TECHNICIAN_ANNOUNCEMENTS[i % TECHNICIAN_ANNOUNCEMENTS.length];
+      title = techTpl.title;
+      content = techTpl.content;
+    } else {
+      // 1. Người đăng thông báo: Thuộc BQL hoặc ADMIN (đa số BQL, có thể có Admin)
+      const author = prng.pickOne(managers);
+      authorId = author.id;
 
-    // 3. Chọn nội dung thông báo từ reference data
-    const templateIdx = i % announcements.length;
-    const template = announcements[templateIdx];
+      // 2. Quyết định phạm vi gửi: Thông báo chung toàn tòa (null) hoặc đích danh phòng (roomNumber + targetRoomId)
+      const isRoomSpecific = prng.next() < roomSpecificRate;
 
-    let title = template.title;
-    let content = template.content;
+      if (isRoomSpecific) {
+        // Lưu cả roomNumber (hiển thị) và targetRoomId (khóa ngoại bất biến)
+        const targetRoomObj = prng.pickOne(rooms);
+        targetRoom = targetRoomObj.roomNumber;
+        targetRoomId = targetRoomObj.id;
+      } else {
+        targetRoom = null;
+        targetRoomId = null;
+      }
 
-    // Nếu là thông báo đích danh phòng, cá nhân hóa tiêu đề để dữ liệu chân thực
-    if (targetRoom) {
-      title = `[Phòng ${targetRoom}] ${template.title}`;
-      content = `Kính gửi Quý cư dân căn hộ ${targetRoom},\n${template.content}`;
+      // 3. Chọn nội dung thông báo từ reference data
+      const templateIdx = (i - techNotifCount) % announcements.length;
+      const template = announcements[templateIdx];
+
+      title = template.title;
+      content = template.content;
+
+      // Nếu là thông báo đích danh phòng, cá nhân hóa tiêu đề để dữ liệu chân thực
+      if (targetRoom) {
+        title = `[Phòng ${targetRoom}] ${template.title}`;
+        content = `Kính gửi Quý cư dân căn hộ ${targetRoom},\n${template.content}`;
+      }
     }
 
     // 4. Thời gian phát thông báo (trong 25 ngày đầu tháng 10/2026)

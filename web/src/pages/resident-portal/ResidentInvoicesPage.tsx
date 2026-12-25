@@ -10,6 +10,7 @@ import {
   formatResidentDate,
   formatResidentMoney,
   friendlyVietQrError,
+  getResidentInvoiceDueInfo,
   isSafeHttpsQrUrl,
   normalizeResidentMonth,
 } from '../../utils/residentPortal';
@@ -26,7 +27,11 @@ import {
   Pagination,
 } from '../../components/common';
 
-function invoiceBadgeVariant(status: string): 'warning' | 'sky' | 'success' | 'neutral' {
+function invoiceBadgeVariant(
+  status: string,
+  isAlert: boolean
+): 'warning' | 'danger' | 'sky' | 'success' | 'neutral' {
+  if (isAlert) return 'danger';
   switch (status) {
     case 'UNPAID':
       return 'warning';
@@ -166,6 +171,8 @@ export const ResidentInvoicesPage: React.FC = () => {
     void fetchVietQr(invoice.id);
   };
 
+  const selectedDueInfo = selectedInvoice ? getResidentInvoiceDueInfo(selectedInvoice) : null;
+
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       <FeatureHeader
@@ -240,14 +247,22 @@ export const ResidentInvoicesPage: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {invoices.map((invoice) => {
             const remaining = computeResidentRemainingAmount(invoice.totalAmount, invoice.paidAmount);
+            const dueInfo = getResidentInvoiceDueInfo(invoice);
             return (
-              <Card key={invoice.id} className={invoiceLeftBorderClass(invoice.status)}>
+              <Card
+                key={invoice.id}
+                className={
+                  dueInfo.isAlert
+                    ? '!border-2 !border-red-500 ring-2 ring-red-200/80 bg-red-50/20'
+                    : invoiceLeftBorderClass(invoice.status)
+                }
+              >
                 <CardContent className="h-full">
                   <div className="flex flex-col h-full justify-between gap-4">
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-base font-bold text-slate-900">Tháng {invoice.month}</span>
-                        <Badge variant={invoiceBadgeVariant(invoice.status)} dot>
+                        <Badge variant={invoiceBadgeVariant(invoice.status, dueInfo.isAlert)} dot>
                           {RESIDENT_INVOICE_STATUS_LABELS[invoice.status] || invoice.status}
                         </Badge>
                       </div>
@@ -266,9 +281,30 @@ export const ResidentInvoicesPage: React.FC = () => {
                         </div>
                         <div className="flex justify-between">
                           <dt className="text-slate-500">Hạn thanh toán</dt>
-                          <dd className="text-slate-700">{formatResidentDate(invoice.dueDate)}</dd>
+                          <dd className={dueInfo.isAlert ? 'font-semibold text-red-600' : 'text-slate-700'}>
+                            {formatResidentDate(invoice.dueDate)}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between">
+                          <dt className="text-slate-500">Thời hạn thanh toán</dt>
+                          <dd
+                            className={
+                              dueInfo.isAlert
+                                ? 'font-bold text-red-600'
+                                : dueInfo.state === 'paid'
+                                ? 'font-semibold text-emerald-700'
+                                : 'font-medium text-slate-700'
+                            }
+                          >
+                            {dueInfo.shortLabel}
+                          </dd>
                         </div>
                       </dl>
+                      {dueInfo.isAlert && (
+                        <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">
+                          Cảnh báo: {dueInfo.label}. Vui lòng thanh toán sớm.
+                        </div>
+                      )}
                     </div>
 
                     <Button variant="primary" size="sm" onClick={() => openInvoiceDetail(invoice)}>
@@ -324,6 +360,12 @@ export const ResidentInvoicesPage: React.FC = () => {
       >
         {selectedInvoice && (
           <div className="space-y-4">
+            {selectedDueInfo?.isAlert && (
+              <AlertBanner
+                type="error"
+                message={`Cảnh báo: ${selectedDueInfo.label}. Vui lòng thanh toán sớm.`}
+              />
+            )}
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-sm">
               <div className="flex justify-between">
                 <span className="text-slate-500">Phí quản lý</span>
@@ -362,7 +404,23 @@ export const ResidentInvoicesPage: React.FC = () => {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Hạn thanh toán</span>
-                <span>{formatResidentDate(selectedInvoice.dueDate)}</span>
+                <span className={selectedDueInfo?.isAlert ? 'font-semibold text-red-600' : ''}>
+                  {formatResidentDate(selectedInvoice.dueDate)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Thời hạn thanh toán</span>
+                <span
+                  className={
+                    selectedDueInfo?.isAlert
+                      ? 'font-bold text-red-600'
+                      : selectedDueInfo?.state === 'paid'
+                      ? 'font-semibold text-emerald-700'
+                      : 'font-medium text-slate-700'
+                  }
+                >
+                  {selectedDueInfo?.shortLabel}
+                </span>
               </div>
             </div>
 

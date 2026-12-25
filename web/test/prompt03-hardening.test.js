@@ -218,7 +218,7 @@ describe('Prompt 03 Web Hardening & Contract Verification', () => {
     assert.strictEqual(validateWebPassword('Admin@2026!'), null);
   });
 
-  it('W06: AdminAccounts preserves isActive, Announcements uses pageLimit: 50, TicketDispatch excludes COMPLETED/CLOSED, Billing uses Idempotency-Key & B01 VietQR', () => {
+  it('W06: AdminAccounts preserves isActive, Announcements uses pageLimit: 50, TicketDispatch excludes COMPLETED/CLOSED, Billing uses Idempotency-Key & removes VietQrModal', () => {
     const adminRes = validateAdminUsersResponse({
       success: true,
       data: [{ id: 5, username: 'tech2', fullName: 'Tech 2', role: 'TECHNICIAN', isApproved: true, isActive: false }],
@@ -250,6 +250,6 @@ describe('Prompt 03 Web Hardening & Contract Verification', () => {
     const billingSrc = readFeature('BillingManagerPage.tsx', 'billing');
     assert.ok(billingSrc.includes("'Idempotency-Key'"));
     assert.ok(billingSrc.includes('totalNewInvoiceCents <= 0'));
-    assert.ok(billingSrc.includes('qrData.bankId') && billingSrc.includes('qrData.accountNo') && billingSrc.includes('qrData.transferContent'));
+    assert.ok(!billingSrc.includes('VietQrModal'));
   });
 });

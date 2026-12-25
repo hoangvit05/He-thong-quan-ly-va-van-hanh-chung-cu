@@ -309,6 +309,28 @@ export async function runNotificationsIntegrationTests(
     tracker.trackNotification(targetedNotif2Id);
   });
 
+  // 3b. Tạo thông báo riêng cho Ban Kỹ Thuật
+  let techNotifId: number;
+  await runTest('BQL tạo thông báo riêng cho Ban Kỹ Thuật thành công trên PostgreSQL', async () => {
+    const res = await invokeApi({
+      method: 'POST',
+      url: '/api/notifications',
+      token: bqlToken,
+      body: {
+        title: `Lịch kiểm tra kỹ thuật ${ts}`,
+        content: 'Đội kỹ thuật kiểm tra hệ thống bơm nước lúc 8h sáng mai.',
+        targetRoom: 'TECHNICIAN',
+      },
+    });
+
+    if (res.statusCode !== 201) throw new Error(`Expected 201, got ${res.statusCode}: ${JSON.stringify(res.body)}`);
+    if (res.body.data.targetRoom !== 'TECHNICIAN') throw new Error('targetRoom phải là TECHNICIAN');
+    if (res.body.data.targetRoomId !== null) throw new Error('targetRoomId phải là null');
+
+    techNotifId = res.body.data.id;
+    tracker.trackNotification(techNotifId);
+  });
+
   // 4. Chặn tạo thông báo tới phòng không tồn tại
   await runTest('Chặn tạo thông báo tới phòng không tồn tại (400 Bad Request)', async () => {
     const res = await invokeApi({
@@ -391,14 +413,16 @@ export async function runNotificationsIntegrationTests(
     const hasCommon = items.some((n) => n.id === commonNotifId);
     const hasNotif1 = items.some((n) => n.id === targetedNotif1Id);
     const hasNotif2 = items.some((n) => n.id === targetedNotif2Id);
+    const hasTechNotif = items.some((n) => n.id === techNotifId);
 
     if (!hasCommon) throw new Error('Cư dân 1 không nhận được thông báo chung');
     if (!hasNotif1) throw new Error('Cư dân 1 không nhận được thông báo gửi riêng cho phòng 1');
     if (hasNotif2) throw new Error('LỖ HỔNG BẢO MẬT: Cư dân 1 nhìn thấy thông báo riêng của Căn hộ 2!');
+    if (hasTechNotif) throw new Error('LỖ HỔNG BẢO MẬT: Cư dân 1 nhìn thấy thông báo nội bộ Ban Kỹ Thuật!');
   });
 
-  // 9. DATA ISOLATION: Thợ kỹ thuật chỉ nhận thông báo chung, không thấy thông báo riêng của căn hộ nào
-  await runTest('DATA ISOLATION: Thợ kỹ thuật chỉ nhận thông báo chung, không thấy thông báo riêng của các căn hộ', async () => {
+  // 9. DATA ISOLATION: Thợ kỹ thuật chỉ nhận thông báo từ BQL gửi riêng cho Ban Kỹ Thuật
+  await runTest('DATA ISOLATION: Thợ kỹ thuật chỉ nhận thông báo từ BQL gửi riêng cho BKT, không thấy thông báo tòa nhà hoặc căn hộ', async () => {
     const res = await invokeApi({
       method: 'GET',
       url: '/api/notifications?limit=50',
@@ -411,9 +435,12 @@ export async function runNotificationsIntegrationTests(
     const hasCommon = items.some((n) => n.id === commonNotifId);
     const hasNotif1 = items.some((n) => n.id === targetedNotif1Id);
     const hasNotif2 = items.some((n) => n.id === targetedNotif2Id);
+    const hasTechNotif = items.some((n) => n.id === techNotifId);
 
-    if (!hasCommon) throw new Error('Thợ kỹ thuật không nhận được thông báo chung');
-    if (hasNotif1 || hasNotif2) throw new Error('LỖ HỔNG BẢO MẬT: Thợ kỹ thuật nhìn thấy thông báo targeted của cư dân!');
+    if (!hasTechNotif) throw new Error('Thợ kỹ thuật không nhận được thông báo từ BQL gửi cho Ban Kỹ Thuật');
+    if (hasCommon || hasNotif1 || hasNotif2) {
+      throw new Error('LỖ HỔNG BẢO MẬT: Thợ kỹ thuật nhìn thấy thông báo chung tòa nhà hoặc riêng căn hộ của cư dân!');
+    }
   });
 
   // 10. Thông tin tác giả (author) được nạp kèm đầy đủ không lộ password

@@ -33,9 +33,6 @@ const TechnicianNotificationsPage = React.lazy(() =>
 const AccountSecurityPage = React.lazy(() =>
   import('../pages/AccountSecurityPage').then((m) => ({ default: m.AccountSecurityPage }))
 );
-const ResidentProfilePage = React.lazy(() =>
-  import('../pages/resident-portal/ResidentProfilePage').then((m) => ({ default: m.ResidentProfilePage }))
-);
 const ResidentTicketsPage = React.lazy(() =>
   import('../pages/resident-portal/ResidentTicketsPage').then((m) => ({ default: m.ResidentTicketsPage }))
 );
@@ -100,7 +97,7 @@ export const AppRoutes: React.FC = () => {
 
           {/* Tuyến đường dành riêng cho Cư dân (RESIDENT) */}
           <Route element={<RequireRole allowedRoles={['RESIDENT']} />}>
-            <Route path="/resident/profile" element={<ResidentProfilePage />} />
+            <Route path="/resident/profile" element={<Navigate to="/resident/notifications" replace />} />
             <Route path="/resident/tickets" element={<ResidentTicketsPage />} />
             <Route path="/resident/invoices" element={<ResidentInvoicesPage />} />
             <Route path="/resident/feedback" element={<ResidentFeedbackPage />} />

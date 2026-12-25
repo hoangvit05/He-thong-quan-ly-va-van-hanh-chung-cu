@@ -1,14 +1,8 @@
 export interface DashboardStats {
-  roomsTotal: number;
-  roomsOccupied: number;
-  roomsVacant: number;
-  roomsMaintenance: number;
-  residentsTotal: number;
-  ticketsTotal: number;
   ticketsPending: number;
+  ticketsAssigned: number;
   ticketsInProgress: number;
-  invoicesTotal: number;
-  invoicesUnpaid: number;
+  ticketsNeedCompletion: number;
   feedbackPending: number;
 }
 

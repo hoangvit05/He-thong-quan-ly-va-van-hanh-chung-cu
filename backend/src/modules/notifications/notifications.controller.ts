@@ -17,7 +17,7 @@ import {
   validateCreateNotificationInput,
   validateNotificationQuery,
 } from './notifications.validator';
-import { NotificationService } from './notifications.service';
+import { NotificationService, TECHNICIAN_NOTIFICATION_TARGET } from './notifications.service';
 
 const router = Router();
 
@@ -114,9 +114,12 @@ router.post(
       const response: ApiResponse<typeof notification> = {
         success: true,
         data: notification,
-        message: validation.data.targetRoom
-          ? `Tạo và gửi thông báo tới căn hộ [${validation.data.targetRoom}] thành công.`
-          : 'Tạo và phát thông báo chung toàn tòa nhà thành công.',
+        message:
+          validation.data.targetRoom === TECHNICIAN_NOTIFICATION_TARGET
+            ? 'Tạo và gửi thông báo tới Ban Kỹ Thuật thành công.'
+            : validation.data.targetRoom
+              ? `Tạo và gửi thông báo tới căn hộ [${validation.data.targetRoom}] thành công.`
+              : 'Tạo và phát thông báo chung toàn tòa nhà thành công.',
       };
 
       return res.status(201).json(response);

@@ -92,7 +92,7 @@ export const DATASET_CONFIG: DatasetConfig = {
     ROOMS: 100,
     USERS: {
       ADMIN: 1,
-      BQL: 2,
+      BQL: 1,
       TECHNICIAN: 5,
       RESIDENT_MIN: 100,
       RESIDENT_MAX: 150,
@@ -138,15 +138,13 @@ export const DATASET_CONFIG: DatasetConfig = {
   ],
 
   INVOICE_STATUS_DISTRIBUTION: [
-    { type: InvoiceStatus.PAID, weight: 0.65 },           // Đa số các tháng cũ đã thanh toán xong
-    { type: InvoiceStatus.PARTIALLY_PAID, weight: 0.15 }, // Đóng một phần
-    { type: InvoiceStatus.UNPAID, weight: 0.2 },          // Chưa đóng (tháng hiện tại)
+    { type: InvoiceStatus.PAID, weight: 0.75 },   // Đã thanh toán đủ
+    { type: InvoiceStatus.UNPAID, weight: 0.25 }, // Chưa thanh toán
   ],
 
   PAYMENT_METHOD_DISTRIBUTION: [
-    { type: PaymentMethod.VIETQR, weight: 0.7 },         // Quét mã VietQR chiếm chủ đạo
-    { type: PaymentMethod.BANK_TRANSFER, weight: 0.2 },  // Chuyển khoản thông thường
-    { type: PaymentMethod.CASH, weight: 0.1 },           // Tiền mặt tại văn phòng BQL
+    { type: PaymentMethod.BANK_TRANSFER, weight: 0.75 }, // Chuyển khoản ngân hàng
+    { type: PaymentMethod.CASH, weight: 0.25 },          // Tiền mặt tại văn phòng BQL
   ],
 
   FINANCIAL: {

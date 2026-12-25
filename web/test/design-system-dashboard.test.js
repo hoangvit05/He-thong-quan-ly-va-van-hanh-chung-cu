@@ -114,15 +114,15 @@ describe('2. DASHBOARD BQL CALCULATIONS & STATE MANAGEMENT', () => {
     const annSource = fs.readFileSync(annPath, 'utf8');
 
     assert(dashSource.includes('Promise.allSettled'), 'Dashboard phải gọi đồng thời các API qua Promise.allSettled');
-    assert(dashSource.includes('API_ENDPOINTS.ROOMS.LIST'), 'Kết nối danh mục phòng');
-    assert(dashSource.includes('API_ENDPOINTS.AUTH.RESIDENTS'), 'Kết nối cư dân');
     assert(dashSource.includes('API_ENDPOINTS.TICKETS.LIST'), 'Kết nối sự cố kỹ thuật');
-    assert(dashSource.includes('API_ENDPOINTS.INVOICES.LIST'), 'Kết nối hóa đơn thu phí');
     assert(dashSource.includes('API_ENDPOINTS.FEEDBACK.LIST'), 'Kết nối hòm thư góp ý');
-    assert(dashSource.includes('Số lượng căn hộ còn trống'), 'Thẻ đầu tiên hiển thị số lượng căn hộ còn trống');
-    assert(dashSource.includes('Tổng số cư dân'), 'Thẻ thứ hai hiển thị tổng số cư dân (đã bỏ duyệt cư dân)');
+    assert(!dashSource.includes('Số lượng căn hộ còn trống'), 'Đã bỏ thẻ Số lượng căn hộ còn trống trên Dashboard BQL');
+    assert(!dashSource.includes('Tổng số cư dân'), 'Đã bỏ thẻ Tổng số cư dân trên Dashboard BQL');
+    assert(!dashSource.includes('Sự cố chờ điều phối'), 'Đã bỏ thẻ Sự cố chờ điều phối trên Dashboard BQL');
+    assert(!dashSource.includes('Hóa đơn chưa thanh toán'), 'Đã bỏ thẻ Hóa đơn chưa thanh toán trên Dashboard BQL');
     assert(!dashSource.includes('Cư dân cần duyệt mới'), 'Đã bỏ thẻ Cư dân cần duyệt mới');
     assert(!dashSource.includes('${occupancyRate}%'), 'Đã bỏ hiển thị tỷ lệ % lấp đầy');
+    assert(detailsSource.includes('Cần hoàn thành'), 'Hiển thị số lượng sự cố cần hoàn thành trong mục Sự cố cần gán Thợ gấp');
     assert(dashSource.includes('TicketDispatchPage'), 'Dashboard nhúng modal điều phối sự cố');
     assert(dashSource.includes('FeedbackManagementPage'), 'Dashboard nhúng modal phản ánh & đóng góp');
     assert(!detailsSource.includes('Thao tác nhanh'), 'Đã bỏ khung Thao tác nhanh cho Ban Quản Lý');
@@ -134,8 +134,8 @@ describe('2. DASHBOARD BQL CALCULATIONS & STATE MANAGEMENT', () => {
 });
 
 describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
-  it('MN-01: MENU_ITEMS có đúng 12 danh mục chức năng phân quyền (7 nhân sự + 5 cư dân)', () => {
-    assert.strictEqual(MENU_ITEMS.length, 12);
+  it('MN-01: MENU_ITEMS có đúng 11 danh mục chức năng phân quyền (7 nhân sự + 4 cư dân)', () => {
+    assert.strictEqual(MENU_ITEMS.length, 11);
   });
 
   it('MN-02: Route /dashboard được cấp quyền cho cả BQL và ADMIN', () => {
@@ -150,11 +150,13 @@ describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
     assert.strictEqual(getRootRedirectPath('BQL'), '/dashboard');
     assert.strictEqual(getRootRedirectPath('ADMIN'), '/dashboard');
     assert.strictEqual(getRootRedirectPath('TECHNICIAN'), '/technician/tasks');
-    assert.strictEqual(getRootRedirectPath('RESIDENT'), '/resident/profile');
+    assert.strictEqual(getRootRedirectPath('RESIDENT'), '/resident/notifications');
   });
 
   it('MN-04: Tách biệt tuyệt đối menu Quản lý/Kỹ thuật với menu Cư dân (RESIDENT)', () => {
-    const residentPaths = ['/resident/profile', '/resident/tickets', '/resident/invoices', '/resident/feedback', '/resident/notifications'];
+    const residentPaths = ['/resident/notifications', '/resident/tickets', '/resident/invoices', '/resident/feedback'];
+    const residentItems = MENU_ITEMS.filter((item) => item.roles.includes('RESIDENT'));
+    assert.strictEqual(residentItems[0]?.path, '/resident/notifications', 'Bảng tin tòa nhà phải đứng đầu menu cư dân');
     MENU_ITEMS.forEach((item) => {
       if (residentPaths.includes(item.path)) {
         assert.deepStrictEqual(item.roles, ['RESIDENT'], `Mục cư dân [${item.title}] chỉ dành cho RESIDENT`);

@@ -340,8 +340,8 @@ async function runTests() {
     });
     assert(getTech.statusCode === 200, 'TECHNICIAN được phép truy cập GET /api/notifications (200 OK)');
     assert(
-      capturedTechNotifWhere?.targetRoom === null && capturedTechNotifWhere?.targetRoomId === null,
-      'TECHNICIAN chỉ truy vấn thông báo chung với cả targetRoom: null và targetRoomId: null'
+      capturedTechNotifWhere?.targetRoom === 'TECHNICIAN' && capturedTechNotifWhere?.targetRoomId === null,
+      'TECHNICIAN chỉ truy vấn thông báo gửi riêng từ BQL với targetRoom: TECHNICIAN và targetRoomId: null'
     );
 
     const getInvalidPag = await invokeRootApp({
@@ -476,7 +476,49 @@ async function runTests() {
       { user: { id: 3, role: Role.TECHNICIAN, username: 'tech1', fullName: 'Thợ', roomId: null } },
       mockPrisma
     );
-    assert(capturedWhere.targetRoom === null, 'TECHNICIAN: Bị ép chặt CHỈ xem thông báo chung toàn tòa nhà (targetRoom: null)');
+    assert(
+      capturedWhere.targetRoom === 'TECHNICIAN' && capturedWhere.targetRoomId === null,
+      'TECHNICIAN: Bị ép chặt CHỈ xem thông báo từ BQL gửi riêng cho Ban Kỹ Thuật (targetRoom: TECHNICIAN)'
+    );
+
+    // E2. Tạo thông báo riêng cho Ban Kỹ Thuật (không tra cứu bảng Room)
+    let roomLookupCalled = false;
+    let createdNotifData: any = null;
+    const mockCreatePrisma: any = {
+      room: {
+        findUnique: async () => {
+          roomLookupCalled = true;
+          return null;
+        },
+      },
+      notification: {
+        create: async ({ data }: any) => {
+          createdNotifData = data;
+          return {
+            id: 777,
+            ...data,
+            createdAt: new Date(),
+            author: { id: 2, fullName: 'BQL', role: Role.BQL, username: 'bql111' },
+          };
+        },
+      },
+    };
+    const techNotifCreated = await NotificationService.createNotification(
+      {
+        title: 'Lịch trực kỹ thuật cuối tuần',
+        content: 'Ban Kỹ Thuật kiểm tra máy bơm tầng hầm lúc 8h sáng thứ Bảy.',
+        targetRoom: 'TECHNICIAN',
+        authorId: 2,
+      },
+      mockCreatePrisma
+    );
+    assert(
+      !roomLookupCalled &&
+        createdNotifData?.targetRoom === 'TECHNICIAN' &&
+        createdNotifData?.targetRoomId === null &&
+        techNotifCreated.id === 777,
+      'CREATE TECHNICIAN NOTIFICATION: Lưu đúng targetRoom=TECHNICIAN, targetRoomId=null mà không tra cứu Room'
+    );
 
     // F. Stale token có roomId=1 nhưng DB user đã rời phòng -> KHÔNG fallback về room 101
     await NotificationService.getNotifications(
@@ -1055,6 +1097,23 @@ async function runTests() {
     assert(receivedRes2.some((n) => n.id === 1002), 'Cư dân 2 nhận được thông báo chung qua building:all');
     assert(receivedBql.some((n) => n.id === 1002), 'BQL nhận được thông báo chung qua building:all');
     assert(receivedTech.some((n) => n.id === 1002), 'Thợ kỹ thuật nhận được thông báo chung qua building:all');
+
+    // Kịch bản 3B: Thông báo riêng cho Ban Kỹ Thuật (chỉ BQL & BKT nhận, Cư dân không nhận)
+    emitNewNotification({
+      id: 1003,
+      title: 'Chỉ đạo bảo dưỡng máy phát điện',
+      content: 'Kỹ thuật viên trực ca kiểm tra nhiên liệu trước 18h.',
+      targetRoom: 'TECHNICIAN',
+      targetRoomId: null,
+      authorId: 900,
+      createdAt: new Date().toISOString(),
+    });
+    await new Promise((r) => setTimeout(r, 250));
+
+    assert(receivedTech.some((n) => n.id === 1003), 'Thợ kỹ thuật nhận được thông báo riêng qua technician:all');
+    assert(receivedBql.some((n) => n.id === 1003), 'BQL nhận được thông báo riêng Ban Kỹ Thuật qua staff:all');
+    assert(!receivedRes1.some((n) => n.id === 1003), 'DATA ISOLATION: Cư dân 1 KHÔNG nhận được thông báo nội bộ Ban Kỹ Thuật');
+    assert(!receivedRes2.some((n) => n.id === 1003), 'DATA ISOLATION: Cư dân 2 KHÔNG nhận được thông báo nội bộ Ban Kỹ Thuật');
 
     // Kịch bản 6: Chống trùng lặp sự kiện (Deduplication)
     const bql1002Count = receivedBql.filter((n) => n.id === 1002).length;

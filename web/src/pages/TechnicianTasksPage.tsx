@@ -42,7 +42,6 @@ import {
   MediaPreviewModal,
   TicketDetailModal,
 } from './technician-tasks/TechnicianTaskModals';
-import { TechnicianOverviewStats } from './technician-tasks/TechnicianOverviewStats';
 import { TechnicianFilterBar } from './technician-tasks/TechnicianFilterBar';
 
 export * from './technician-tasks/types';
@@ -85,7 +84,6 @@ export const TechnicianTasksPage: React.FC = () => {
     completed: 0,
     closed: 0,
   });
-  const [statsLoading, setStatsLoading] = useState<boolean>(false);
 
   // State các Modal tương tác
   const [acceptingTicket, setAcceptingTicket] = useState<TechnicianTicketItem | null>(null);
@@ -173,7 +171,6 @@ export const TechnicianTasksPage: React.FC = () => {
   // -------------------------------------------------------------------------
   const fetchOverviewStats = useCallback(async () => {
     const seq = ++statsSeqRef.current;
-    setStatsLoading(true);
 
     try {
       // Gọi song song các trạng thái để có con số chính xác
@@ -201,10 +198,6 @@ export const TechnicianTasksPage: React.FC = () => {
       }
     } catch {
       // Thống kê phụ, không chặn giao diện chính nếu có lỗi mạng cục bộ
-    } finally {
-      if (seq === statsSeqRef.current && isMountedRef.current) {
-        setStatsLoading(false);
-      }
     }
   }, []);
 
@@ -668,15 +661,7 @@ export const TechnicianTasksPage: React.FC = () => {
         </div>
       </header>
 
-      {/* 2. OVERVIEW KPI CARDS (CIVIC CLARITY QUICK FILTER) */}
-      <TechnicianOverviewStats
-        stats={stats}
-        statsLoading={statsLoading}
-        statusFilter={statusFilter}
-        onSelectStatus={setStatusFilter}
-      />
-
-      {/* 3. FILTER CONTROLS & SEARCH */}
+      {/* 2. FILTER CONTROLS & SEARCH */}
       <TechnicianFilterBar
         stats={stats}
         statusFilter={statusFilter}
@@ -729,14 +714,7 @@ export const TechnicianTasksPage: React.FC = () => {
               <TechnicianTaskCard
                 key={ticket.id}
                 ticket={ticket}
-                onAccept={(t) => {
-                  setAcceptingTicket(t);
-                  setAcceptError('');
-                }}
-                onOpenMaterials={openMaterialsModal}
-                onOpenComplete={openCompleteModal}
                 onViewDetail={(t) => setViewingDetailTicket(t)}
-                onPreviewMedia={(media) => setPreviewMedia(media)}
               />
             ))}
           </div>
@@ -814,6 +792,20 @@ export const TechnicianTasksPage: React.FC = () => {
       <TicketDetailModal
         ticket={viewingDetailTicket}
         onClose={() => setViewingDetailTicket(null)}
+        onAccept={(t) => {
+          setViewingDetailTicket(null);
+          setAcceptingTicket(t);
+          setAcceptError('');
+        }}
+        onOpenMaterials={(t) => {
+          setViewingDetailTicket(null);
+          openMaterialsModal(t);
+        }}
+        onOpenComplete={(t) => {
+          setViewingDetailTicket(null);
+          openCompleteModal(t);
+        }}
+        onPreviewMedia={(media) => setPreviewMedia(media)}
       />
 
       <MediaPreviewModal

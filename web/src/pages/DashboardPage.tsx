@@ -1,12 +1,9 @@
 import React, { Suspense, useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { getStoredUser, ApiEnvelope } from '../utils/auth';
 import {
-  StatCard,
   Button,
-  Badge,
   AlertBanner,
   FeatureHeader,
   LoadingSpinner,
@@ -29,7 +26,6 @@ const FeedbackManagementPage = React.lazy(() =>
 );
 
 export const DashboardPage: React.FC = () => {
-  const navigate = useNavigate();
   const user = getStoredUser();
   const isBql = user?.role === 'BQL';
   const isAdmin = user?.role === 'ADMIN';
@@ -39,16 +35,10 @@ export const DashboardPage: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [stats, setStats] = useState<DashboardStats>({
-    roomsTotal: 0,
-    roomsOccupied: 0,
-    roomsVacant: 0,
-    roomsMaintenance: 0,
-    residentsTotal: 0,
-    ticketsTotal: 0,
     ticketsPending: 0,
+    ticketsAssigned: 0,
     ticketsInProgress: 0,
-    invoicesTotal: 0,
-    invoicesUnpaid: 0,
+    ticketsNeedCompletion: 0,
     feedbackPending: 0,
   });
 
@@ -84,30 +74,14 @@ export const DashboardPage: React.FC = () => {
       }
 
       const [
-        roomsTotalRes,
-        roomsOccupiedRes,
-        roomsVacantRes,
-        roomsMaintenanceRes,
-        residentsTotalRes,
-        ticketsTotalRes,
-        ticketsInProgressRes,
-        invoicesTotalRes,
-        invoicesUnpaidOnlyRes,
-        invoicesPartialRes,
         urgentTicketsRes,
+        ticketsAssignedRes,
+        ticketsInProgressRes,
         urgentFeedbackRes,
       ] = await Promise.allSettled([
-        axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?status=OCCUPIED&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?status=VACANT&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?status=MAINTENANCE&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.AUTH.RESIDENTS}?page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=IN_PROGRESS&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.INVOICES.LIST}?page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.INVOICES.LIST}?status=UNPAID&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.INVOICES.LIST}?status=PARTIALLY_PAID&page=1&limit=1`),
         axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=PENDING&page=1&limit=5`),
+        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=ASSIGNED&page=1&limit=1`),
+        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=IN_PROGRESS&page=1&limit=1`),
         axiosClient.get(`${API_ENDPOINTS.FEEDBACK.LIST}?isResolved=false&page=1&limit=5`),
       ]);
 
@@ -130,17 +104,9 @@ export const DashboardPage: React.FC = () => {
       };
 
       const allSettledResults = [
-        roomsTotalRes,
-        roomsOccupiedRes,
-        roomsVacantRes,
-        roomsMaintenanceRes,
-        residentsTotalRes,
-        ticketsTotalRes,
-        ticketsInProgressRes,
-        invoicesTotalRes,
-        invoicesUnpaidOnlyRes,
-        invoicesPartialRes,
         urgentTicketsRes,
+        ticketsAssignedRes,
+        ticketsInProgressRes,
         urgentFeedbackRes,
       ];
       const rejectedResults = allSettledResults.filter((r) => r.status === 'rejected');
@@ -152,20 +118,15 @@ export const DashboardPage: React.FC = () => {
         );
       }
 
-      const totalRooms = getTotal(roomsTotalRes);
-      const occupiedRooms = getTotal(roomsOccupiedRes);
+      const ticketsPending = getTotal(urgentTicketsRes);
+      const ticketsAssigned = getTotal(ticketsAssignedRes);
+      const ticketsInProgress = getTotal(ticketsInProgressRes);
 
       setStats({
-        roomsTotal: totalRooms,
-        roomsOccupied: occupiedRooms,
-        roomsVacant: getTotal(roomsVacantRes),
-        roomsMaintenance: getTotal(roomsMaintenanceRes),
-        residentsTotal: getTotal(residentsTotalRes),
-        ticketsTotal: getTotal(ticketsTotalRes),
-        ticketsPending: getTotal(urgentTicketsRes),
-        ticketsInProgress: getTotal(ticketsInProgressRes),
-        invoicesTotal: getTotal(invoicesTotalRes),
-        invoicesUnpaid: getTotal(invoicesUnpaidOnlyRes) + getTotal(invoicesPartialRes),
+        ticketsPending,
+        ticketsAssigned,
+        ticketsInProgress,
+        ticketsNeedCompletion: ticketsPending + ticketsAssigned + ticketsInProgress,
         feedbackPending: getTotal(urgentFeedbackRes),
       });
 
@@ -222,103 +183,13 @@ export const DashboardPage: React.FC = () => {
 
       {errorMsg && <AlertBanner type="error" message={errorMsg} onClose={() => setErrorMsg('')} />}
 
-      {/* 2. Thẻ KPI Tổng Quan 4 Khối Trọng Tâm */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Số lượng căn hộ còn trống"
-          value={stats.roomsVacant}
-          subtitle={`${stats.roomsOccupied} / ${stats.roomsTotal} căn đang ở`}
-          colorScheme="blue"
-          onClick={isBql ? () => navigate('/residents') : undefined}
-          badge={<Badge variant="info">Tổng {stats.roomsTotal} căn</Badge>}
-          icon={
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"
-              />
-            </svg>
-          }
-        />
-
-        <StatCard
-          title="Tổng số cư dân"
-          value={stats.residentsTotal}
-          subtitle="Cư dân trong tòa nhà"
-          colorScheme="cyan"
-          onClick={isBql ? () => navigate('/residents') : undefined}
-          badge={<Badge variant="cyan">Cư dân</Badge>}
-          icon={
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
-              />
-            </svg>
-          }
-        />
-
-        <StatCard
-          title="Sự cố chờ điều phối"
-          value={stats.ticketsPending}
-          subtitle={`Đang xử lý: ${stats.ticketsInProgress} phiếu`}
-          colorScheme={stats.ticketsPending > 0 ? 'orange' : 'emerald'}
-          onClick={isBql ? () => setActiveModal('tickets') : undefined}
-          badge={
-            stats.ticketsPending > 0 ? (
-              <Badge variant="orange" dot>
-                Khẩn cấp
-              </Badge>
-            ) : (
-              <Badge variant="success">Đã gán hết</Badge>
-            )
-          }
-          icon={
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-              />
-            </svg>
-          }
-        />
-
-        <StatCard
-          title="Hóa đơn chưa thanh toán"
-          value={stats.invoicesUnpaid}
-          subtitle={`Tổng số hóa đơn: ${stats.invoicesTotal}`}
-          colorScheme={stats.invoicesUnpaid > 0 ? 'rose' : 'emerald'}
-          onClick={isBql ? () => navigate('/billing') : undefined}
-          badge={
-            stats.invoicesUnpaid > 0 ? (
-              <Badge variant="danger">Chưa nộp</Badge>
-            ) : (
-              <Badge variant="success">Thu đủ</Badge>
-            )
-          }
-          icon={
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2zM10 8.5a.5.5 0 11-1 0 .5.5 0 011 0zm5 5a.5.5 0 11-1 0 .5.5 0 011 0z"
-              />
-            </svg>
-          }
-        />
-      </div>
-
-      {/* 3. Nhiệm Vụ Cần Xử Lý Ngay (mở cửa sổ Modal ngay trên Bàn làm việc tổng quan) */}
+      {/* 2. Nhiệm Vụ Cần Xử Lý Ngay (mở cửa sổ Modal ngay trên Bàn làm việc tổng quan) */}
       <BqlDashboardDetailsSection
         isBql={isBql}
         loading={loading}
+        ticketsPending={stats.ticketsPending}
+        ticketsInProgress={stats.ticketsAssigned + stats.ticketsInProgress}
+        ticketsNeedCompletion={stats.ticketsNeedCompletion}
         urgentTickets={urgentTickets}
         urgentFeedback={urgentFeedback}
         onOpenTicketsModal={() => setActiveModal('tickets')}

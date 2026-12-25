@@ -144,10 +144,12 @@ describe('2. CSS Stylesheet Isolation (Zero Unscoped Shared Collisions)', () => 
 describe('3. Dashboard Role Heading, Favicon & Resident UI Polish', () => {
   it('DASH-ROLE: DashboardPage phân biệt tiêu đề ADMIN và BQL mà vẫn giữ nguyên phân quyền', () => {
     const dashSrc = fs.readFileSync(path.join(webRoot, 'src/pages/DashboardPage.tsx'), 'utf8');
+    const detailsSrc = fs.readFileSync(path.join(webRoot, 'src/pages/dashboard/BqlDashboardDetailsSection.tsx'), 'utf8');
     assert.ok(dashSrc.includes('Bảng Điều Khiển Quản Trị Hệ Thống'));
     assert.ok(dashSrc.includes('Bàn Làm Việc Ban Quản Lý'));
     assert.ok(dashSrc.includes('const isAdmin ='));
-    assert.ok(dashSrc.includes('onClick={isBql ?'));
+    assert.ok(dashSrc.includes('isBql={isBql}'));
+    assert.ok(detailsSrc.includes('{isBql &&'));
   });
 
   it('FAVICON: Tồn tại web/public/favicon.ico, favicon.svg và được khai báo trong index.html', () => {
@@ -189,8 +191,8 @@ describe('3. Dashboard Role Heading, Favicon & Resident UI Polish', () => {
 
     const residentsSrc = fs.readFileSync(path.join(webRoot, 'src/pages/ResidentsPage.tsx'), 'utf8');
     assert.ok(
-      residentsSrc.includes('CreateResidentModal') && residentsSrc.includes('roomId: null'),
-      'ResidentsPage phải hỗ trợ tạo cư dân và gỡ phòng move-out (roomId: null)'
+      !residentsSrc.includes('CreateResidentModal') && residentsSrc.includes('roomId: null'),
+      'ResidentsPage phải bỏ chức năng thêm cư dân mới và vẫn hỗ trợ gỡ phòng move-out (roomId: null)'
     );
 
     const timelineSrc = fs.readFileSync(

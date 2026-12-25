@@ -146,10 +146,10 @@ const baseValidCounts: ModelCounts = {
   rooms: 100,
   users: {
     admin: 1,
-    bql: 2,
+    bql: 1,
     technician: 5,
     resident: 120,
-    total: 128,
+    total: 127,
   },
   tickets: 175,
   invoices: 500,
@@ -194,7 +194,7 @@ runTest('Counts Validator: users.total không khớp tổng các role phải FAI
     ...baseValidCounts,
     users: {
       ...baseValidCounts.users,
-      total: 140, // 1 + 2 + 5 + 120 = 128 !== 140
+      total: 140, // 1 + 1 + 5 + 120 = 127 !== 140
     },
   };
   const result = checkCounts(input);
@@ -209,7 +209,7 @@ runTest('Counts Validator: Một role âm phải FAIL', () => {
     users: {
       ...baseValidCounts.users,
       technician: -1,
-      total: 122, // 1 + 2 + (-1) + 120 = 122
+      total: 121, // 1 + 1 + (-1) + 120 = 121
     },
   };
   const result = checkCounts(input);

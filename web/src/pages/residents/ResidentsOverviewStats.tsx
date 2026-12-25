@@ -10,21 +10,19 @@ export interface ResidentsStatsSnapshot {
 
 interface ResidentsOverviewStatsProps {
   stats: ResidentsStatsSnapshot;
-  onSelectResidentsTab: () => void;
 }
 
 export const ResidentsOverviewStats: React.FC<ResidentsOverviewStatsProps> = ({
   stats,
-  onSelectResidentsTab,
 }) => {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <StatCard
-        title="Tổng số căn hộ"
-        value={stats.totalRooms ?? '-'}
-        subtitle={`Phòng trống: ${stats.vacantRooms ?? 0} căn`}
+        title="Căn hộ còn trống"
+        value={stats.vacantRooms ?? '-'}
+        subtitle="Căn hộ sẵn sàng bàn giao"
         colorScheme="blue"
-        badge={<Badge variant="info">Trống {stats.vacantRooms ?? 0} căn</Badge>}
+        badge={<Badge variant="info">Còn trống</Badge>}
       />
       <StatCard
         title="Căn hộ đang ở"
@@ -50,7 +48,6 @@ export const ResidentsOverviewStats: React.FC<ResidentsOverviewStatsProps> = ({
         subtitle="Cư dân trong tòa nhà"
         colorScheme="sky"
         badge={<Badge variant="sky">Cư dân</Badge>}
-        onClick={onSelectResidentsTab}
       />
     </div>
   );

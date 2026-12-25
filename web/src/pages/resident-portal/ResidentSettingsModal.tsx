@@ -9,46 +9,51 @@ import {
 } from '../../utils/auth';
 import {
   ResidentProfile,
-  getResidentRoomStatusLabel,
   validateResidentPasswordChange,
 } from '../../utils/residentPortal';
 import {
   AlertBanner,
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  FeatureHeader,
   LoadingSpinner,
+  Modal,
 } from '../../components/common';
 
-export const ResidentProfilePage: React.FC = () => {
+interface ResidentSettingsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+type SettingsTab = 'profile' | 'security';
+
+export const ResidentSettingsModal: React.FC<ResidentSettingsModalProps> = ({
+  isOpen,
+  onClose,
+}) => {
   const navigate = useNavigate();
   const isMountedRef = useRef(true);
   const fetchSeqRef = useRef(0);
   const passwordLockRef = useRef(false);
   const passwordAbortRef = useRef<AbortController | null>(null);
 
+  const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
   const [profile, setProfile] = useState<ResidentProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  const [isChangingPassword, setIsChangingPassword] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPasswords, setShowPasswords] = useState(false);
-  const [passwordBusy, setPasswordBusy] = useState(false);
-  const [passwordError, setPasswordError] = useState('');
-  const [passwordNotice, setPasswordNotice] = useState('');
+  const [notice, setNotice] = useState('');
 
   const [isEditingContact, setIsEditingContact] = useState(false);
   const [contactPhone, setContactPhone] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [contactBusy, setContactBusy] = useState(false);
   const [contactError, setContactError] = useState('');
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
 
   const loadProfile = useCallback(async () => {
     const seq = ++fetchSeqRef.current;
@@ -64,12 +69,11 @@ export const ResidentProfilePage: React.FC = () => {
         setContactPhone(res.data.phone || '');
         setContactEmail(res.data.email || '');
       } else {
-        setError('Không thể tải thông tin tài khoản cư dân.');
+        setError('Không thể tải thông tin cá nhân cư dân.');
       }
     } catch (err: unknown) {
       if (seq !== fetchSeqRef.current || !isMountedRef.current) return;
-      const msg = (err as { message?: string })?.message || 'Không thể tải hồ sơ cư dân.';
-      setError(msg);
+      setError((err as { message?: string })?.message || 'Không thể tải thông tin cá nhân.');
     } finally {
       if (seq === fetchSeqRef.current && isMountedRef.current) {
         setLoading(false);
@@ -79,12 +83,58 @@ export const ResidentProfilePage: React.FC = () => {
 
   useEffect(() => {
     isMountedRef.current = true;
-    void loadProfile();
     return () => {
       isMountedRef.current = false;
       passwordAbortRef.current?.abort();
     };
-  }, [loadProfile]);
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab('profile');
+      setNotice('');
+      setError('');
+      setContactError('');
+      setIsEditingContact(false);
+      setPasswordError('');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setShowPasswords(false);
+      void loadProfile();
+    } else {
+      passwordAbortRef.current?.abort();
+    }
+  }, [isOpen, loadProfile]);
+
+  const handleSaveContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (contactBusy) return;
+    setContactBusy(true);
+    setContactError('');
+    setNotice('');
+    try {
+      const res = (await axiosClient.put(API_ENDPOINTS.AUTH.ME, {
+        phone: contactPhone.trim() || null,
+        email: contactEmail.trim() || null,
+      })) as unknown as ApiEnvelope<ResidentProfile>;
+      if (!isMountedRef.current) return;
+      if (res?.data) {
+        setProfile(res.data);
+        setContactPhone(res.data.phone || '');
+        setContactEmail(res.data.email || '');
+      }
+      setIsEditingContact(false);
+      setNotice(res?.message || 'Cập nhật thông tin liên hệ thành công.');
+    } catch (err: unknown) {
+      if (!isMountedRef.current) return;
+      setContactError((err as { message?: string })?.message || 'Không thể cập nhật thông tin liên hệ.');
+    } finally {
+      if (isMountedRef.current) {
+        setContactBusy(false);
+      }
+    }
+  };
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,7 +153,7 @@ export const ResidentProfilePage: React.FC = () => {
     passwordLockRef.current = true;
     setPasswordBusy(true);
     setPasswordError('');
-    setPasswordNotice('');
+    setNotice('');
 
     const abort = new AbortController();
     passwordAbortRef.current = abort;
@@ -121,20 +171,18 @@ export const ResidentProfilePage: React.FC = () => {
 
       if (!isMountedRef.current || abort.signal.aborted) return;
 
-      const notice =
+      const redirectMsg =
         'Đã đổi mật khẩu thành công. Phiên cũ đã được thu hồi, vui lòng đăng nhập lại với mật khẩu mới.';
-      saveAuthRedirectNotice(notice);
+      saveAuthRedirectNotice(redirectMsg);
       clearAuthSession();
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setIsChangingPassword(false);
-      setPasswordNotice(notice);
+      onClose();
       navigate('/login', { replace: true });
     } catch (err: unknown) {
       if (!isMountedRef.current || abort.signal.aborted) return;
-      const msg = (err as { message?: string })?.message || 'Không thể đổi mật khẩu lúc này.';
-      setPasswordError(msg);
+      setPasswordError((err as { message?: string })?.message || 'Không thể đổi mật khẩu lúc này.');
     } finally {
       if (passwordAbortRef.current === abort) {
         passwordAbortRef.current = null;
@@ -146,82 +194,67 @@ export const ResidentProfilePage: React.FC = () => {
     }
   };
 
-  const handleSaveContact = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (contactBusy) return;
-    setContactBusy(true);
-    setContactError('');
-    setPasswordNotice('');
-    try {
-      const res = (await axiosClient.put(API_ENDPOINTS.AUTH.ME, {
-        phone: contactPhone.trim() || null,
-        email: contactEmail.trim() || null,
-      })) as unknown as ApiEnvelope<ResidentProfile>;
-      if (!isMountedRef.current) return;
-      if (res?.data) {
-        setProfile(res.data);
-        setContactPhone(res.data.phone || '');
-        setContactEmail(res.data.email || '');
-      }
-      setIsEditingContact(false);
-      setPasswordNotice(res?.message || 'Cập nhật thông tin liên hệ thành công.');
-    } catch (err: unknown) {
-      if (!isMountedRef.current) return;
-      setContactError((err as { message?: string })?.message || 'Không thể cập nhật thông tin liên hệ.');
-    } finally {
-      if (isMountedRef.current) {
-        setContactBusy(false);
-      }
-    }
-  };
-
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      <FeatureHeader
-        accent="sky"
-        eyebrow="Cổng cư dân"
-        icon=""
-        title="Căn hộ của tôi"
-        description="Thông tin cá nhân, căn hộ đang cư trú và quản lý bảo mật tài khoản"
-      />
+    <Modal
+      isOpen={isOpen}
+      onClose={() => {
+        if (!passwordBusy && !contactBusy) onClose();
+      }}
+      title="Cài đặt tài khoản"
+      description="Quản lý thông tin cá nhân, căn hộ và đổi mật khẩu"
+      maxWidth="lg"
+    >
+      <div className="space-y-4">
+        <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2" role="tablist" aria-label="Cài đặt tài khoản">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'profile'}
+            onClick={() => setActiveTab('profile')}
+            className={`px-4 py-2 rounded-lg text-sm font-semibold min-h-[44px] transition ${
+              activeTab === 'profile'
+                ? 'bg-sky-100 text-sky-900 border border-sky-200'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            Thông tin cá nhân
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'security'}
+            onClick={() => setActiveTab('security')}
+            className={`px-4 py-2 rounded-lg text-sm font-semibold min-h-[44px] transition ${
+              activeTab === 'security'
+                ? 'bg-rose-100 text-rose-900 border border-rose-200'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            Đổi mật khẩu
+          </button>
+        </div>
 
-      {error && (
-        <AlertBanner
-          type="error"
-          message={error}
-          onClose={() => setError('')}
-        />
-      )}
+        {notice && (
+          <AlertBanner type="success" message={notice} onClose={() => setNotice('')} />
+        )}
 
-      {passwordNotice && (
-        <AlertBanner
-          type="success"
-          message={passwordNotice}
-          onClose={() => setPasswordNotice('')}
-        />
-      )}
+        {activeTab === 'profile' && (
+          <div className="space-y-4">
+            {error && <AlertBanner type="error" message={error} onClose={() => setError('')} />}
 
-      {loading && !profile ? (
-        <Card>
-          <CardContent>
-            <div className="py-12 flex justify-center">
-              <LoadingSpinner size="lg" text="Đang tải thông tin cư dân..." />
-            </div>
-          </CardContent>
-        </Card>
-      ) : (
-        profile && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <Card className="border-t-4 border-t-sky-500">
-              <CardHeader className="bg-sky-50/45">
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle>{profile.fullName}</CardTitle>
+            {loading && !profile ? (
+              <div className="py-8 flex justify-center">
+                <LoadingSpinner text="Đang tải thông tin cá nhân..." />
+              </div>
+            ) : profile ? (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                  <h3 className="text-base font-bold text-slate-900">{profile.fullName}</h3>
                   <Badge variant="sky" dot>
                     Cư dân
                   </Badge>
                 </div>
-              </CardHeader>
-              <CardContent>
+
                 <dl className="space-y-3 text-sm">
                   <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
                     <dt className="text-slate-500">Tên đăng nhập</dt>
@@ -237,8 +270,34 @@ export const ResidentProfilePage: React.FC = () => {
                   </div>
                 </dl>
 
+                <div className="rounded-xl bg-blue-50/50 border border-blue-100 p-3.5 space-y-2.5">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-blue-800">
+                    Thông tin căn hộ
+                  </h4>
+                  {profile.room ? (
+                    <dl className="space-y-2 text-sm">
+                      <div className="flex justify-between gap-4 border-b border-blue-100/80 pb-2">
+                        <dt className="text-slate-500">Số phòng</dt>
+                        <dd className="font-bold text-blue-700">Phòng {profile.room.roomNumber}</dd>
+                      </div>
+                      <div className="flex justify-between gap-4 border-b border-blue-100/80 pb-2">
+                        <dt className="text-slate-500">Tầng</dt>
+                        <dd className="font-medium text-slate-800">Tầng {profile.room.floor}</dd>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-slate-500">Diện tích</dt>
+                        <dd className="font-medium text-slate-800">{profile.room.area} m²</dd>
+                      </div>
+                    </dl>
+                  ) : (
+                    <p className="text-sm text-slate-600 leading-relaxed">
+                      Tài khoản của bạn hiện chưa được gắn căn hộ. Vui lòng liên hệ Ban quản lý để được hỗ trợ cập nhật.
+                    </p>
+                  )}
+                </div>
+
                 {!isEditingContact ? (
-                  <div className="mt-4 pt-3 border-t border-slate-100">
+                  <div className="pt-2 flex justify-end gap-2">
                     <Button
                       variant="secondary"
                       size="sm"
@@ -251,16 +310,19 @@ export const ResidentProfilePage: React.FC = () => {
                     >
                       Cập nhật liên hệ
                     </Button>
+                    <Button variant="ghost" size="sm" onClick={onClose}>
+                      Đóng
+                    </Button>
                   </div>
                 ) : (
-                  <form onSubmit={handleSaveContact} className="mt-4 pt-3 border-t border-slate-100 space-y-3">
+                  <form onSubmit={handleSaveContact} className="pt-3 border-t border-slate-100 space-y-3">
                     {contactError && <AlertBanner type="error" message={contactError} />}
                     <div>
-                      <label htmlFor="res-edit-phone" className="block text-xs font-semibold uppercase text-slate-600 mb-1">
+                      <label htmlFor="settings-edit-phone" className="block text-xs font-semibold uppercase text-slate-600 mb-1">
                         Số điện thoại
                       </label>
                       <input
-                        id="res-edit-phone"
+                        id="settings-edit-phone"
                         type="text"
                         value={contactPhone}
                         onChange={(e) => setContactPhone(e.target.value)}
@@ -270,11 +332,11 @@ export const ResidentProfilePage: React.FC = () => {
                       />
                     </div>
                     <div>
-                      <label htmlFor="res-edit-email" className="block text-xs font-semibold uppercase text-slate-600 mb-1">
+                      <label htmlFor="settings-edit-email" className="block text-xs font-semibold uppercase text-slate-600 mb-1">
                         Email
                       </label>
                       <input
-                        id="res-edit-email"
+                        id="settings-edit-email"
                         type="email"
                         value={contactEmail}
                         onChange={(e) => setContactEmail(e.target.value)}
@@ -283,10 +345,7 @@ export const ResidentProfilePage: React.FC = () => {
                         className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-sky-500"
                       />
                     </div>
-                    <div className="flex gap-2">
-                      <Button type="submit" variant="primary" size="sm" isLoading={contactBusy}>
-                        Lưu liên hệ
-                      </Button>
+                    <div className="flex justify-end gap-2 pt-1">
                       <Button
                         type="button"
                         variant="secondary"
@@ -296,73 +355,23 @@ export const ResidentProfilePage: React.FC = () => {
                       >
                         Hủy
                       </Button>
+                      <Button type="submit" variant="primary" size="sm" isLoading={contactBusy}>
+                        Lưu liên hệ
+                      </Button>
                     </div>
                   </form>
                 )}
-              </CardContent>
-            </Card>
-
-            <Card className="border-t-4 border-t-blue-600">
-              <CardHeader className="bg-blue-50/45">
-                <CardTitle className="text-blue-950">Thông tin căn hộ</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {profile.room ? (
-                  <dl className="space-y-3 text-sm">
-                    <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                      <dt className="text-slate-500">Số phòng</dt>
-                      <dd className="font-bold text-blue-700">Phòng {profile.room.roomNumber}</dd>
-                    </div>
-                    <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                      <dt className="text-slate-500">Tầng</dt>
-                      <dd className="font-medium text-slate-800">Tầng {profile.room.floor}</dd>
-                    </div>
-                    <div className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                      <dt className="text-slate-500">Diện tích</dt>
-                      <dd className="font-medium text-slate-800">{profile.room.area} m²</dd>
-                    </div>
-                    <div className="flex justify-between gap-4">
-                      <dt className="text-slate-500">Trạng thái phòng</dt>
-                      <dd className="font-medium text-slate-800">{getResidentRoomStatusLabel(profile.room.status)}</dd>
-                    </div>
-                  </dl>
-                ) : (
-                  <p className="text-sm text-slate-600 leading-relaxed">
-                    Tài khoản của bạn hiện chưa được gắn căn hộ. Vui lòng liên hệ Ban quản lý để được hỗ trợ cập nhật.
-                  </p>
-                )}
-              </CardContent>
-            </Card>
+              </div>
+            ) : null}
           </div>
-        )
-      )}
+        )}
 
-      <Card className="border-t-4 border-t-rose-500">
-        <CardHeader className="bg-rose-50/45">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <CardTitle className="text-rose-950">Bảo mật tài khoản</CardTitle>
-              <p className="text-xs text-slate-500 mt-1">
-                Đổi mật khẩu định kỳ để bảo vệ tài khoản. Sau khi đổi mật khẩu, hệ thống sẽ thu hồi phiên cũ.
-              </p>
-            </div>
-            {!isChangingPassword && (
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setIsChangingPassword(true);
-                  setPasswordError('');
-                }}
-              >
-                Đổi mật khẩu
-              </Button>
-            )}
-          </div>
-        </CardHeader>
+        {activeTab === 'security' && (
+          <form onSubmit={handleChangePassword} className="space-y-4">
+            <p className="text-xs text-slate-500">
+              Đổi mật khẩu định kỳ để bảo vệ tài khoản. Sau khi đổi mật khẩu, hệ thống sẽ thu hồi phiên cũ và yêu cầu đăng nhập lại.
+            </p>
 
-        {isChangingPassword && (
-          <CardContent>
-            <form onSubmit={handleChangePassword} className="space-y-4 max-w-lg">
             {passwordError && (
               <AlertBanner
                 type="error"
@@ -372,11 +381,11 @@ export const ResidentProfilePage: React.FC = () => {
             )}
 
             <div>
-              <label htmlFor="res-current-pw" className="block text-sm font-semibold text-slate-700 mb-1">
+              <label htmlFor="settings-current-pw" className="block text-sm font-semibold text-slate-700 mb-1">
                 Mật khẩu hiện tại
               </label>
               <input
-                id="res-current-pw"
+                id="settings-current-pw"
                 type={showPasswords ? 'text' : 'password'}
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
@@ -388,11 +397,11 @@ export const ResidentProfilePage: React.FC = () => {
             </div>
 
             <div>
-              <label htmlFor="res-new-pw" className="block text-sm font-semibold text-slate-700 mb-1">
+              <label htmlFor="settings-new-pw" className="block text-sm font-semibold text-slate-700 mb-1">
                 Mật khẩu mới (6–100 ký tự, tối đa 72 byte UTF-8)
               </label>
               <input
-                id="res-new-pw"
+                id="settings-new-pw"
                 type={showPasswords ? 'text' : 'password'}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -404,11 +413,11 @@ export const ResidentProfilePage: React.FC = () => {
             </div>
 
             <div>
-              <label htmlFor="res-confirm-pw" className="block text-sm font-semibold text-slate-700 mb-1">
+              <label htmlFor="settings-confirm-pw" className="block text-sm font-semibold text-slate-700 mb-1">
                 Nhập lại mật khẩu mới
               </label>
               <input
-                id="res-confirm-pw"
+                id="settings-confirm-pw"
                 type={showPasswords ? 'text' : 'password'}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -429,31 +438,24 @@ export const ResidentProfilePage: React.FC = () => {
               <span>Hiển thị mật khẩu</span>
             </label>
 
-            <div className="flex flex-wrap gap-3 pt-2">
-              <Button type="submit" variant="primary" isLoading={passwordBusy}>
-                Lưu mật khẩu mới
-              </Button>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <Button
                 type="button"
                 variant="secondary"
                 disabled={passwordBusy}
-                onClick={() => {
-                  setIsChangingPassword(false);
-                  setCurrentPassword('');
-                  setNewPassword('');
-                  setConfirmPassword('');
-                  setPasswordError('');
-                }}
+                onClick={onClose}
               >
-                Hủy
+                Đóng
+              </Button>
+              <Button type="submit" variant="primary" isLoading={passwordBusy}>
+                Lưu mật khẩu mới
               </Button>
             </div>
-            </form>
-          </CardContent>
+          </form>
         )}
-      </Card>
-    </div>
+      </div>
+    </Modal>
   );
 };
 
-export default ResidentProfilePage;
+export default ResidentSettingsModal;

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axiosClient from '../../../api/axiosClient';
 import { API_ENDPOINTS } from '../../../api/endpoints';
 import { ApiEnvelope } from '../../../utils/auth';
+import { fetchAllPaginatedItems } from '../../../utils/apiPagination';
 import {
   RESIDENT_TICKET_STEPS,
   ResidentTicket,
@@ -53,6 +54,8 @@ function statusBadgeVariant(status: string): 'warning' | 'info' | 'primary' | 's
   }
 }
 
+const PAGE_SIZE = 10;
+
 export const TicketTimelineTab: React.FC = () => {
   const isMountedRef = useRef(true);
   const listSeqRef = useRef(0);
@@ -80,14 +83,21 @@ export const TicketTimelineTab: React.FC = () => {
       setError('');
     }
     try {
-      const res = (await axiosClient.get(
-        `${API_ENDPOINTS.TICKETS.MY_TICKETS}?page=${targetPage}&limit=10`
-      )) as unknown as ApiEnvelope<ResidentTicket[]>;
+      const listRes = await fetchAllPaginatedItems<ResidentTicket>(
+        API_ENDPOINTS.TICKETS.MY_TICKETS,
+        undefined,
+        { pageLimit: 50 }
+      );
       if (seq !== listSeqRef.current || !isMountedRef.current) return;
-      setTickets(Array.isArray(res?.data) ? res.data : []);
-      setPage(res?.pagination?.page ?? targetPage);
-      setTotalPages(Math.max(1, res?.pagination?.totalPages ?? 1));
-      setTotal(res?.pagination?.total ?? 0);
+      const historyItems = listRes.items.filter((item) => item.status !== 'COMPLETED');
+      const nextTotal = historyItems.length;
+      const nextTotalPages = Math.max(1, Math.ceil(nextTotal / PAGE_SIZE));
+      const safePage = Math.min(Math.max(1, targetPage), nextTotalPages);
+      const startIdx = (safePage - 1) * PAGE_SIZE;
+      setTickets(historyItems.slice(startIdx, startIdx + PAGE_SIZE));
+      setPage(safePage);
+      setTotalPages(nextTotalPages);
+      setTotal(nextTotal);
     } catch (err: unknown) {
       if (seq !== listSeqRef.current || !isMountedRef.current) return;
       if (!silent) {
@@ -182,7 +192,7 @@ export const TicketTimelineTab: React.FC = () => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-500">
-          Danh sách các phiếu sự cố bạn đã gửi (tự cập nhật mỗi 15 giây).
+          Lịch sử các phiếu sự cố đã gửi và đã nghiệm thu (các phiếu chờ nghiệm thu hiển thị tại mục Nghiệm thu & đánh giá).
         </p>
       </div>
 
@@ -201,8 +211,8 @@ export const TicketTimelineTab: React.FC = () => {
         <Card>
           <CardContent>
             <EmptyState
-              title="Chưa có phiếu sự cố"
-              description="Bạn chưa gửi phiếu báo hỏng nào."
+              title="Chưa có lịch sử sự cố"
+              description="Hiện chưa có phiếu sự cố nào trong lịch sử."
             />
           </CardContent>
         </Card>
@@ -236,7 +246,7 @@ export const TicketTimelineTab: React.FC = () => {
                       size="sm"
                       onClick={() => setSelectedId(ticket.id)}
                     >
-                      Xem tiến độ #{ticket.id}
+                      Xem chi tiết #{ticket.id}
                     </Button>
                     {ticket.status === 'PENDING' && (
                       <Button
@@ -350,9 +360,6 @@ export const TicketTimelineTab: React.FC = () => {
                   );
                 })}
               </div>
-              <p className="text-xs text-slate-500">
-                Các bước mô tả quy trình; chỉ bước hiện tại được xác nhận từ máy chủ.
-              </p>
             </div>
 
             {detailTicket.materials && (

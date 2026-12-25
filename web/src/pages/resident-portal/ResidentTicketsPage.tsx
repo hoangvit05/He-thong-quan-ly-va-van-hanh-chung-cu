@@ -16,7 +16,7 @@ export const ResidentTicketsPage: React.FC = () => {
         eyebrow="Hỗ trợ kỹ thuật"
         icon=""
         title="Hỗ trợ sửa chữa & sự cố"
-        description="Gửi yêu cầu báo hỏng, theo dõi tiến độ kỹ thuật viên và nghiệm thu đóng phiếu"
+        description="Gửi yêu cầu báo hỏng, nghiệm thu đánh giá và xem lịch sử sự cố"
       />
 
       <div className="flex flex-wrap gap-2.5 border-b border-slate-200 pb-3" role="tablist">
@@ -36,19 +36,6 @@ export const ResidentTicketsPage: React.FC = () => {
         <button
           type="button"
           role="tab"
-          aria-selected={activeTab === 'timeline'}
-          onClick={() => setActiveTab('timeline')}
-          className={`px-4 py-2.5 rounded-xl text-sm font-semibold transition min-h-[44px] border ${
-            activeTab === 'timeline'
-              ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-              : 'bg-blue-50/60 text-blue-800 border-blue-200 hover:bg-blue-50'
-          }`}
-        >
-          Theo dõi tiến độ
-        </button>
-        <button
-          type="button"
-          role="tab"
           aria-selected={activeTab === 'rating'}
           onClick={() => setActiveTab('rating')}
           className={`px-4 py-2.5 rounded-xl text-sm font-semibold transition min-h-[44px] border ${
@@ -57,15 +44,28 @@ export const ResidentTicketsPage: React.FC = () => {
               : 'bg-emerald-50/60 text-emerald-800 border-emerald-200 hover:bg-emerald-50'
           }`}
         >
-Nghiệm thu & đánh giá
+          Nghiệm thu & đánh giá
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'timeline'}
+          onClick={() => setActiveTab('timeline')}
+          className={`px-4 py-2.5 rounded-xl text-sm font-semibold transition min-h-[44px] border ${
+            activeTab === 'timeline'
+              ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+              : 'bg-blue-50/60 text-blue-800 border-blue-200 hover:bg-blue-50'
+          }`}
+        >
+          Lịch sử
         </button>
       </div>
 
       {activeTab === 'create' && (
         <CreateTicketTab onGoToTimeline={() => setActiveTab('timeline')} />
       )}
-      {activeTab === 'timeline' && <TicketTimelineTab />}
       {activeTab === 'rating' && <TicketRatingTab />}
+      {activeTab === 'timeline' && <TicketTimelineTab />}
     </div>
   );
 };

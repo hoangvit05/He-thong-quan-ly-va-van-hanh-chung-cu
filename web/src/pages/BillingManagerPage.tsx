@@ -42,7 +42,6 @@ import {
   PayFormData,
   PaymentMethodType,
   RoomOption,
-  VietQrData,
 } from './billing/types';
 import {
   MAX_SAFE_FEE_CENTS,
@@ -56,7 +55,6 @@ import {
   formatCurrency,
 } from './billing/money';
 import { CreateInvoiceModal } from './billing/CreateInvoiceModal';
-import { VietQrModal } from './billing/VietQrModal';
 import { PaymentReconciliationModal } from './billing/PaymentReconciliationModal';
 import { PaymentHistoryModal } from './billing/PaymentHistoryModal';
 import { BillingOverviewStats } from './billing/BillingOverviewStats';
@@ -85,7 +83,6 @@ export const BillingManagerPage: React.FC = () => {
   const invoicesListSeqRef = useRef<number>(0);
   const invoicesStatsSeqRef = useRef<number>(0);
   const roomsOptionsSeqRef = useRef<number>(0);
-  const qrReqSeqRef = useRef<number>(0);
   const createCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const payCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -152,14 +149,6 @@ export const BillingManagerPage: React.FC = () => {
   const [createError, setCreateError] = useState<string>('');
   const [createSuccess, setCreateSuccess] = useState<string>('');
 
-  // STATE: Modal Xem mã VietQR
-  const [isQrModalOpen, setIsQrModalOpen] = useState<boolean>(false);
-  const [qrLoading, setQrLoading] = useState<boolean>(false);
-  const [qrError, setQrError] = useState<string>('');
-  const [qrImageError, setQrImageError] = useState<boolean>(false);
-  const [qrData, setQrData] = useState<VietQrData | null>(null);
-  const [currentQrInvoice, setCurrentQrInvoice] = useState<InvoiceItem | null>(null);
-
   const createSubmittingRef = useRef<boolean>(false);
   const paySubmittingRef = useRef<boolean>(false);
 
@@ -168,7 +157,7 @@ export const BillingManagerPage: React.FC = () => {
   const [payInvoice, setPayInvoice] = useState<InvoiceItem | null>(null);
   const [payFormData, setPayFormData] = useState<PayFormData>({
     paidAmount: '',
-    paymentMethod: 'VIETQR' as PaymentMethodType,
+    paymentMethod: 'BANK_TRANSFER' as PaymentMethodType,
     transactionCode: '',
     note: '',
   });
@@ -509,37 +498,6 @@ export const BillingManagerPage: React.FC = () => {
     }
   };
 
-  // Mở modal VietQR (có sequence guard chống race condition khi chuyển hóa đơn nhanh)
-  const handleOpenVietQrModal = async (invoice: InvoiceItem) => {
-    const reqSeq = ++qrReqSeqRef.current;
-    setCurrentQrInvoice(invoice);
-    setQrData(null);
-    setQrError('');
-    setQrImageError(false);
-    setQrLoading(true);
-    setIsQrModalOpen(true);
-
-    try {
-      const res = (await axiosClient.get(
-        API_ENDPOINTS.INVOICES.VIETQR(invoice.id)
-      )) as unknown as ApiEnvelope<VietQrData>;
-
-      if (reqSeq !== qrReqSeqRef.current || !isMountedRef.current) return;
-      if (res && res.data) {
-        setQrData(res.data);
-      } else {
-        setQrError('Không nhận được dữ liệu mã VietQR từ máy chủ.');
-      }
-    } catch (err: unknown) {
-      if (reqSeq !== qrReqSeqRef.current || !isMountedRef.current) return;
-      setQrError(parseErrorMessage(err, 'Không thể tạo mã VietQR thanh toán.'));
-    } finally {
-      if (reqSeq === qrReqSeqRef.current && isMountedRef.current) {
-        setQrLoading(false);
-      }
-    }
-  };
-
   // Mở modal đối soát thanh toán
   const handleOpenPayModal = (invoice: InvoiceItem) => {
     if (invoice.status === 'PAID') {
@@ -577,7 +535,7 @@ export const BillingManagerPage: React.FC = () => {
     setPayInvoice(invoice);
     setPayFormData({
       paidAmount: remainingAmountStr,
-      paymentMethod: 'VIETQR',
+      paymentMethod: 'BANK_TRANSFER',
       transactionCode: '',
       note: '',
     });
@@ -732,7 +690,7 @@ export const BillingManagerPage: React.FC = () => {
         eyebrow="Tài chính & Kế toán"
         icon=""
         title="Quản Lý Hóa Đơn & Đối Soát Thanh Toán"
-        description="Lập biểu phí định kỳ, kiểm tra thanh toán qua VietQR và đối soát sổ sách kế toán chung cư"
+        description="Lập biểu phí định kỳ và đối soát sổ sách thu phí chung cư"
         actions={
           <Button variant="primary" onClick={handleOpenCreateModal}>
             Lập hóa đơn mới
@@ -779,7 +737,6 @@ export const BillingManagerPage: React.FC = () => {
         hasActiveFilter={Boolean(monthFilter || roomFilter || statusFilter)}
         onResetFilters={resetBillingFilters}
         onOpenCreateModal={handleOpenCreateModal}
-        onOpenVietQrModal={handleOpenVietQrModal}
         onOpenPayModal={handleOpenPayModal}
         onViewPayments={setViewingPaymentsInvoice}
         onPageChange={(p) => fetchInvoices(p)}
@@ -799,21 +756,6 @@ export const BillingManagerPage: React.FC = () => {
         error={createError}
         success={createSuccess}
         calculatedTotalCents={calculatedTotalNewInvoiceCents}
-      />
-
-      <VietQrModal
-        isOpen={isQrModalOpen}
-        onClose={() => {
-          qrReqSeqRef.current++;
-          setIsQrModalOpen(false);
-          setQrLoading(false);
-        }}
-        invoice={currentQrInvoice}
-        loading={qrLoading}
-        error={qrError}
-        imageError={qrImageError}
-        onImageError={() => setQrImageError(true)}
-        qrData={qrData}
       />
 
       <PaymentReconciliationModal

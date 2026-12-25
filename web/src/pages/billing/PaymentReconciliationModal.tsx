@@ -123,7 +123,6 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
             disabled={submitting}
             style={inputStyle}
           >
-            <option value="VIETQR">Quét mã VietQR ngân hàng</option>
             <option value="BANK_TRANSFER">Chuyển khoản trực tiếp</option>
             <option value="CASH">Tiền mặt tại quầy Ban quản lý</option>
           </select>

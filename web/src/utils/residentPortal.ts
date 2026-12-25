@@ -254,6 +254,102 @@ export function formatResidentDateTime(value: string | null | undefined): string
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN');
 }
 
+export type ResidentInvoiceDueState = 'paid' | 'overdue' | 'due_soon' | 'normal' | 'none';
+
+export interface ResidentInvoiceDueInfo {
+  state: ResidentInvoiceDueState;
+  daysDiff: number | null;
+  label: string;
+  shortLabel: string;
+  isAlert: boolean;
+}
+
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Đánh giá thời hạn thanh toán hóa đơn cư dân theo ngày lịch địa phương.
+ * Cảnh báo khung đỏ khi hóa đơn chưa thanh toán đã quá hạn (daysDiff < 0)
+ * hoặc còn tối đa 1 ngày đến hạn kết toán (daysDiff === 0 || daysDiff === 1).
+ */
+export function getResidentInvoiceDueInfo(
+  invoice: Pick<ResidentInvoice, 'status' | 'dueDate'>,
+  now: Date = new Date()
+): ResidentInvoiceDueInfo {
+  if (invoice.status === 'PAID') {
+    return {
+      state: 'paid',
+      daysDiff: null,
+      label: 'Đã hoàn tất thanh toán',
+      shortLabel: 'Đã thanh toán',
+      isAlert: false,
+    };
+  }
+
+  if (!invoice.dueDate) {
+    return {
+      state: 'none',
+      daysDiff: null,
+      label: 'Chưa có hạn thanh toán',
+      shortLabel: 'Chưa thiết lập',
+      isAlert: false,
+    };
+  }
+
+  const due = new Date(invoice.dueDate);
+  if (Number.isNaN(due.getTime())) {
+    return {
+      state: 'none',
+      daysDiff: null,
+      label: 'Chưa có hạn thanh toán',
+      shortLabel: 'Chưa thiết lập',
+      isAlert: false,
+    };
+  }
+
+  const dueUtcDay = Date.UTC(due.getFullYear(), due.getMonth(), due.getDate());
+  const nowUtcDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const daysDiff = Math.round((dueUtcDay - nowUtcDay) / MS_PER_DAY);
+
+  if (daysDiff < 0) {
+    const overdueDays = Math.abs(daysDiff);
+    return {
+      state: 'overdue',
+      daysDiff,
+      label: `Quá hạn thanh toán ${overdueDays} ngày`,
+      shortLabel: `Quá hạn ${overdueDays} ngày`,
+      isAlert: true,
+    };
+  }
+
+  if (daysDiff === 0) {
+    return {
+      state: 'due_soon',
+      daysDiff: 0,
+      label: 'Hết hạn thanh toán hôm nay',
+      shortLabel: 'Hết hạn hôm nay',
+      isAlert: true,
+    };
+  }
+
+  if (daysDiff === 1) {
+    return {
+      state: 'due_soon',
+      daysDiff: 1,
+      label: 'Còn 1 ngày đến hạn thanh toán',
+      shortLabel: 'Còn 1 ngày',
+      isAlert: true,
+    };
+  }
+
+  return {
+    state: 'normal',
+    daysDiff,
+    label: `Còn ${daysDiff} ngày đến hạn thanh toán`,
+    shortLabel: `Còn ${daysDiff} ngày`,
+    isAlert: false,
+  };
+}
+
 export function isSafeHttpsQrUrl(value: string | null | undefined): boolean {
   return typeof value === 'string' && /^https:\/\/[^\s]+$/i.test(value.trim());
 }

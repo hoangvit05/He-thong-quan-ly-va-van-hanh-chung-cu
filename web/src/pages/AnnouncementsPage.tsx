@@ -18,6 +18,7 @@ import {
   PaginationMeta,
   RoomOption,
   ScopeFilterType,
+  TECHNICIAN_NOTIFICATION_TARGET,
 } from './announcements/types';
 import {
   AnnouncementDetailModal,
@@ -63,7 +64,7 @@ export const AnnouncementsPage: React.FC = () => {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
   const [createTitle, setCreateTitle] = useState<string>('');
   const [createContent, setCreateContent] = useState<string>('');
-  const [createScope, setCreateScope] = useState<'ALL' | 'ROOM'>('ALL');
+  const [createScope, setCreateScope] = useState<'ALL' | 'ROOM' | 'TECHNICIAN'>('ALL');
   const [createTargetRoom, setCreateTargetRoom] = useState<string>('');
   const [createSubmitting, setCreateSubmitting] = useState<boolean>(false);
   const [createError, setCreateError] = useState<string>('');
@@ -222,8 +223,17 @@ export const AnnouncementsPage: React.FC = () => {
 
           if (scopeFilter === 'GENERAL') {
             list = list.filter((item) => !item.targetRoom || !item.targetRoom.trim());
+          } else if (scopeFilter === 'TECHNICIAN') {
+            list = list.filter(
+              (item) => item.targetRoom?.trim() === TECHNICIAN_NOTIFICATION_TARGET
+            );
           } else if (scopeFilter === 'TARGETED') {
-            list = list.filter((item) => item.targetRoom && item.targetRoom.trim());
+            list = list.filter(
+              (item) =>
+                item.targetRoom &&
+                item.targetRoom.trim() &&
+                item.targetRoom.trim() !== TECHNICIAN_NOTIFICATION_TARGET
+            );
           }
 
           if (debouncedSearch.trim()) {
@@ -284,7 +294,12 @@ export const AnnouncementsPage: React.FC = () => {
     if (createSubmitting) return;
     setCreateError('');
 
-    const targetRoomVal = createScope === 'ROOM' ? createTargetRoom.trim() : null;
+    const targetRoomVal =
+      createScope === 'TECHNICIAN'
+        ? TECHNICIAN_NOTIFICATION_TARGET
+        : createScope === 'ROOM'
+          ? createTargetRoom.trim()
+          : null;
 
     if (createScope === 'ROOM' && !targetRoomVal) {
       setCreateError('Vui lòng chọn hoặc nhập số căn hộ nhận thông báo.');
@@ -311,9 +326,12 @@ export const AnnouncementsPage: React.FC = () => {
       if (!isMountedRef.current) return;
       setToast({
         type: 'success',
-        message: targetRoomVal
-          ? `Đã phát hành thành công thông báo tới căn hộ [${targetRoomVal}].`
-          : 'Đã phát hành thành công thông báo chung tới toàn bộ cư dân tòa nhà!',
+        message:
+          createScope === 'TECHNICIAN'
+            ? 'Đã phát hành thành công thông báo riêng tới Ban Kỹ Thuật!'
+            : targetRoomVal
+              ? `Đã phát hành thành công thông báo tới căn hộ [${targetRoomVal}].`
+              : 'Đã phát hành thành công thông báo chung tới toàn bộ cư dân tòa nhà!',
       });
       setIsCreateModalOpen(false);
       fetchAnnouncements(1);
@@ -352,7 +370,7 @@ export const AnnouncementsPage: React.FC = () => {
           </span>
           <h1 className="ann-title">Quản Lý & Phát Thông Báo Tòa Nhà</h1>
           <p className="ann-sub">
-            Soạn và gửi thông báo chính thức của Ban Quản Lý tới toàn thể cư dân hoặc từng căn hộ
+            Soạn và gửi thông báo của Ban Quản Lý tới toàn thể cư dân, từng căn hộ hoặc Ban Kỹ Thuật
           </p>
         </div>
         <div>
@@ -387,6 +405,7 @@ export const AnnouncementsPage: React.FC = () => {
             <option value="ALL">Tất cả phạm vi</option>
             <option value="GENERAL">Toàn tòa nhà</option>
             <option value="TARGETED">Riêng căn hộ</option>
+            <option value="TECHNICIAN">Riêng Ban Kỹ Thuật (BKT)</option>
           </select>
         </div>
       </section>
@@ -464,7 +483,11 @@ export const AnnouncementsPage: React.FC = () => {
               >
                 <div className="ann-card-header">
                   <div>
-                    {item.targetRoom && item.targetRoom.trim() ? (
+                    {item.targetRoom?.trim() === TECHNICIAN_NOTIFICATION_TARGET ? (
+                      <span className="scope-badge badge-tech" title="Gửi riêng cho Ban Kỹ Thuật">
+                        Ban Kỹ Thuật (BKT)
+                      </span>
+                    ) : item.targetRoom && item.targetRoom.trim() ? (
                       <span className="scope-badge badge-room" title="Chỉ gửi cho căn hộ này">
                         Căn hộ: P.{item.targetRoom}
                       </span>

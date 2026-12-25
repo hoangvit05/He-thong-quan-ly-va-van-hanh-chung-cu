@@ -35,7 +35,7 @@ export function getRootRedirectPath(role?: AppRole): string {
     case 'TECHNICIAN':
       return '/technician/tasks';
     case 'RESIDENT':
-      return '/resident/profile';
+      return '/resident/notifications';
     default:
       return '/login';
   }

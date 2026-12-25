@@ -259,8 +259,12 @@ runTest('3.1 authorId của Notification tham chiếu đúng tài khoản ADMIN 
   }
 });
 
-runTest('3.2 targetRoom bắt buộc là roomNumber (String), TUYỆT ĐỐI không phải roomId số nguyên', () => {
+runTest('3.2 targetRoom bắt buộc là roomNumber (String) hoặc TECHNICIAN, TUYỆT ĐỐI không phải roomId số nguyên', () => {
   for (const n of notifications) {
+    if (n.targetRoom === 'TECHNICIAN') {
+      assert.strictEqual(n.targetRoomId, null, 'Thông báo gửi Ban Kỹ Thuật phải có targetRoomId = null');
+      continue;
+    }
     if (n.targetRoom !== null) {
       assert.strictEqual(typeof n.targetRoom, 'string', `targetRoom phải là string`);
       assert.ok(
@@ -276,12 +280,16 @@ runTest('3.2 targetRoom bắt buộc là roomNumber (String), TUYỆT ĐỐI kh�
   }
 });
 
-runTest('3.3 Có đầy đủ cả thông báo chung (targetRoom = null) và thông báo riêng (targetRoom !== null)', () => {
+runTest('3.3 Có đầy đủ cả 3 phạm vi: toàn tòa nhà (null), riêng phòng và riêng Ban Kỹ Thuật (TECHNICIAN)', () => {
   const generalNotifs = notifications.filter((n) => n.targetRoom === null);
-  const specificNotifs = notifications.filter((n) => n.targetRoom !== null);
+  const specificNotifs = notifications.filter(
+    (n) => n.targetRoom !== null && n.targetRoom !== 'TECHNICIAN'
+  );
+  const techNotifs = notifications.filter((n) => n.targetRoom === 'TECHNICIAN');
 
   assert.ok(generalNotifs.length > 0, 'Phải có thông báo chung toàn tòa nhà (targetRoom = null)');
   assert.ok(specificNotifs.length > 0, 'Phải có thông báo gửi riêng theo phòng (targetRoom !== null)');
+  assert.ok(techNotifs.length > 0, 'Phải có thông báo gửi riêng cho Ban Kỹ Thuật (targetRoom = TECHNICIAN)');
 });
 
 runTest('3.4 Notification không chứa trường updatedAt (chuẩn Prisma schema)', () => {

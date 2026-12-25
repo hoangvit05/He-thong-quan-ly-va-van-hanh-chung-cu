@@ -1,5 +1,5 @@
 import React from 'react';
-import { NotificationItem, RoomOption } from './types';
+import { NotificationItem, RoomOption, TECHNICIAN_NOTIFICATION_TARGET } from './types';
 
 // =========================================================================
 // 1. MODAL SOẠN & PHÁT HÀNH THÔNG BÁO MỚI
@@ -11,8 +11,8 @@ interface CreateAnnouncementModalProps {
   onSubmit: (e: React.FormEvent) => void;
   title: string;
   onChangeTitle: (value: string) => void;
-  scope: 'ALL' | 'ROOM';
-  onChangeScope: (value: 'ALL' | 'ROOM') => void;
+  scope: 'ALL' | 'ROOM' | 'TECHNICIAN';
+  onChangeScope: (value: 'ALL' | 'ROOM' | 'TECHNICIAN') => void;
   targetRoom: string;
   onChangeTargetRoom: (value: string) => void;
   content: string;
@@ -83,7 +83,7 @@ export const CreateAnnouncementModal: React.FC<CreateAnnouncementModalProps> = (
               <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#0f172a', marginBottom: '0.375rem' }}>
                 Phạm vi người nhận: *
               </label>
-              <div style={{ display: 'flex', gap: '1rem', marginTop: '0.25rem' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginTop: '0.25rem' }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', fontSize: '0.9375rem', cursor: 'pointer' }}>
                   <input
                     type="radio"
@@ -101,6 +101,15 @@ export const CreateAnnouncementModal: React.FC<CreateAnnouncementModalProps> = (
                     onChange={() => onChangeScope('ROOM')}
                   />
                   Gửi riêng 1 căn hộ cụ thể
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', fontSize: '0.9375rem', cursor: 'pointer' }}>
+                  <input
+                    type="radio"
+                    name="scope"
+                    checked={scope === 'TECHNICIAN'}
+                    onChange={() => onChangeScope('TECHNICIAN')}
+                  />
+                  Gửi riêng Ban Kỹ Thuật (BKT)
                 </label>
               </div>
             </div>
@@ -149,7 +158,11 @@ export const CreateAnnouncementModal: React.FC<CreateAnnouncementModalProps> = (
               <textarea
                 className="form-textarea"
                 style={{ minHeight: '140px', resize: 'vertical', fontFamily: 'inherit' }}
-                placeholder="Nhập nội dung thông báo đầy đủ, rõ ràng cho cư dân..."
+                placeholder={
+                  scope === 'TECHNICIAN'
+                    ? 'Nhập nội dung thông báo chỉ đạo, lịch trực hoặc lưu ý dành riêng cho Ban Kỹ Thuật...'
+                    : 'Nhập nội dung thông báo đầy đủ, rõ ràng cho cư dân...'
+                }
                 value={content}
                 onChange={(e) => onChangeContent(e.target.value)}
                 maxLength={5000}
@@ -225,7 +238,11 @@ export const AnnouncementDetailModal: React.FC<AnnouncementDetailModalProps> = (
         <div className="modal-body">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              {item.targetRoom ? (
+              {item.targetRoom === TECHNICIAN_NOTIFICATION_TARGET ? (
+                <span className="scope-badge badge-tech">
+                  Gửi riêng: Ban Kỹ Thuật (BKT)
+                </span>
+              ) : item.targetRoom ? (
                 <span className="scope-badge badge-room">
                   Gửi riêng: Căn hộ P.{item.targetRoom}
                 </span>

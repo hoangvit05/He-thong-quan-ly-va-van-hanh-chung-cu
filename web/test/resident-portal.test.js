@@ -36,6 +36,7 @@ const {
   validateResidentFeedbackInput,
   validateResidentRatingInput,
   getResidentTicketStatusLabel,
+  getResidentInvoiceDueInfo,
 } = await import('../src/utils/residentPortal.ts');
 
 const {
@@ -138,10 +139,13 @@ describe('Resident Portal Helpers & Security Contracts', () => {
   it('RP-06: Kiểm tra hợp đồng bảo mật nguồn 5 trang Cổng cư dân Web', () => {
     const readPage = (rel) => fs.readFileSync(path.join(webRoot, 'src/pages/resident-portal', rel), 'utf8');
 
-    const profileSrc = readPage('ResidentProfilePage.tsx');
-    assert.ok(profileSrc.includes('API_ENDPOINTS.AUTH.ME'));
-    assert.ok(profileSrc.includes('API_ENDPOINTS.AUTH.CHANGE_PASSWORD'));
-    assert.ok(profileSrc.includes('clearAuthSession'));
+    const settingsSrc = readPage('ResidentSettingsModal.tsx');
+    assert.ok(settingsSrc.includes('API_ENDPOINTS.AUTH.ME'));
+    assert.ok(settingsSrc.includes('Thông tin căn hộ'));
+    assert.ok(settingsSrc.includes('Số phòng'));
+    assert.ok(!settingsSrc.includes('Trạng thái phòng'));
+    assert.ok(settingsSrc.includes('API_ENDPOINTS.AUTH.CHANGE_PASSWORD'));
+    assert.ok(settingsSrc.includes('clearAuthSession'));
 
     const createTicketSrc = readPage('tickets/CreateTicketTab.tsx');
     assert.ok(createTicketSrc.includes("purpose: 'tickets'"));
@@ -167,5 +171,54 @@ describe('Resident Portal Helpers & Security Contracts', () => {
     const noticesSrc = readPage('ResidentNotificationsPage.tsx');
     assert.ok(noticesSrc.includes('API_ENDPOINTS.NOTIFICATIONS.LIST'));
     assert.ok(noticesSrc.includes('useResidentNotificationSocket'));
+    assert.ok(noticesSrc.includes('setSelectedNotice(notice)'));
+    assert.ok(!noticesSrc.includes('Đọc thông báo'));
+  });
+
+  it('RP-07: getResidentInvoiceDueInfo cảnh báo khung đỏ khi quá hạn hoặc cách tối đa 1 ngày kết toán', () => {
+    const now = new Date(2026, 11, 25, 14, 0, 0); // 25/12/2026
+
+    const paidOverdue = getResidentInvoiceDueInfo(
+      { status: 'PAID', dueDate: new Date(2026, 9, 15, 23, 59, 59).toISOString() },
+      now
+    );
+    assert.strictEqual(paidOverdue.state, 'paid');
+    assert.strictEqual(paidOverdue.isAlert, false);
+
+    const overdue = getResidentInvoiceDueInfo(
+      { status: 'UNPAID', dueDate: new Date(2026, 11, 20, 23, 59, 59).toISOString() },
+      now
+    );
+    assert.strictEqual(overdue.state, 'overdue');
+    assert.strictEqual(overdue.daysDiff, -5);
+    assert.strictEqual(overdue.isAlert, true);
+
+    const dueToday = getResidentInvoiceDueInfo(
+      { status: 'UNPAID', dueDate: new Date(2026, 11, 25, 23, 59, 59).toISOString() },
+      now
+    );
+    assert.strictEqual(dueToday.state, 'due_soon');
+    assert.strictEqual(dueToday.daysDiff, 0);
+    assert.strictEqual(dueToday.isAlert, true);
+
+    const dueTomorrow = getResidentInvoiceDueInfo(
+      { status: 'PARTIALLY_PAID', dueDate: new Date(2026, 11, 26, 8, 0, 0).toISOString() },
+      now
+    );
+    assert.strictEqual(dueTomorrow.state, 'due_soon');
+    assert.strictEqual(dueTomorrow.daysDiff, 1);
+    assert.strictEqual(dueTomorrow.isAlert, true);
+
+    const dueLater = getResidentInvoiceDueInfo(
+      { status: 'UNPAID', dueDate: new Date(2026, 11, 27, 8, 0, 0).toISOString() },
+      now
+    );
+    assert.strictEqual(dueLater.state, 'normal');
+    assert.strictEqual(dueLater.daysDiff, 2);
+    assert.strictEqual(dueLater.isAlert, false);
+
+    const noDue = getResidentInvoiceDueInfo({ status: 'UNPAID', dueDate: null }, now);
+    assert.strictEqual(noDue.state, 'none');
+    assert.strictEqual(noDue.isAlert, false);
   });
 });

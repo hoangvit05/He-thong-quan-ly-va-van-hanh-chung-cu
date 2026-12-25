@@ -91,16 +91,61 @@ Mở trình duyệt tại: **`http://localhost:3000`**
 
 ---
 
-## 4. Tài khoản 4 Actor (do Dataset Seed tạo sẵn)
+## 4. Tài khoản & Dataset đã đồng bộ (tất cả mật khẩu đều là `111`)
 
-| Actor | Vai trò hiển thị | Tài khoản | Mật khẩu |
-| :--- | :--- | :--- | :--- |
-| `ADMIN` | Quản trị | `ad111` | `111` |
-| `BQL` | Ban quản lý | `bql111` | `111` |
-| `TECHNICIAN` | Kỹ thuật viên | `bkt111` | `111` |
-| `RESIDENT` | Cư dân đã duyệt | `cd111` | `111` |
+> **Lưu ý:** 100% tài khoản trong Dataset Seed (**127 tài khoản**: 1 ADMIN, 1 BQL, 5 TECHNICIAN, 120 RESIDENT) đều dùng chung mật khẩu kiểm thử **`111`**, đã kích hoạt và phê duyệt sẵn (`isApproved = true`, `isActive = true`). Tuyệt đối không dùng các tài khoản/mật khẩu này cho Production.
 
-> **Ghi chú:** Các tài khoản phụ khác do Dataset Seed tạo (`bql_02`, `technician_02`–`technician_05`, `cudan_<phòng>_<stt>`) cũng dùng chung mật khẩu kiểm thử `111`. Chỉ dùng các tài khoản và mật khẩu này trong môi trường kiểm thử/demo cục bộ — tuyệt đối không dùng cho Production.
+### 4.1. Bộ 4 tài khoản DEMO chính
+
+| Actor | Vai trò | Họ và tên | Tài khoản | Mật khẩu | Dữ liệu liên kết sẵn |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `ADMIN` | Quản trị viên | Quản Trị Viên Hệ Thống | `ad111` | `111` | Quản lý toàn bộ 127 tài khoản, 13 thông báo đã gửi, 18 phản hồi góp ý |
+| `BQL` | Ban quản lý (duy nhất) | Nguyễn Thị Thanh Mai | `bql111` | `111` | Quản lý căn hộ, cư dân, điều phối sự cố, hóa đơn, 12 thông báo, 12 phản hồi góp ý |
+| `TECHNICIAN` | Kỹ thuật viên | Lê Văn Kỹ Thuật | `bkt111` | `111` | Được phân công **33 phiếu sự cố** |
+| `RESIDENT` | Cư dân (Phòng `101`, Tầng `1`) | Trần Thị Cường | `cd111` | `111` | **3 phiếu sự cố**, **2 góp ý**, **5 hóa đơn** |
+
+### 4.2. Toàn bộ 7 tài khoản nhân sự (ADMIN / BQL / TECHNICIAN)
+
+| ID | Tài khoản | Mật khẩu | Vai trò | Họ và tên | Phiếu được gán / Thông báo / Phản hồi |
+| :---: | :--- | :---: | :--- | :--- | :--- |
+| `1` | `ad111` | `111` | `ADMIN` | Quản Trị Viên Hệ Thống | 13 thông báo · 18 phản hồi góp ý |
+| `2` | `bql111` | `111` | `BQL` | Nguyễn Thị Thanh Mai | 12 thông báo · 12 phản hồi góp ý |
+| `3` | `bkt111` | `111` | `TECHNICIAN` | Lê Văn Kỹ Thuật | **33 phiếu** |
+| `4` | `technician_02` | `111` | `TECHNICIAN` | Phạm Hữu Điện | **26 phiếu** |
+| `5` | `technician_03` | `111` | `TECHNICIAN` | Vũ Minh Nước | **38 phiếu** |
+| `6` | `technician_04` | `111` | `TECHNICIAN` | Hoàng Đình Thang | **30 phiếu** |
+| `7` | `technician_05` | `111` | `TECHNICIAN` | Đỗ Quang Lạnh | **20 phiếu** |
+
+### 4.3. Tài khoản Cư dân (120 tài khoản — tất cả mật khẩu `111`)
+
+- Tài khoản chính: **`cd111`** (Phòng `101`, Tầng `1`, mật khẩu `111`).
+- 119 tài khoản còn lại theo quy tắc: **`cudan_<số_phòng>_<stt>`** (ví dụ: `cudan_102_1`, `cudan_102_2`, `cudan_104_1`, `cudan_106_1`, ...), tất cả mật khẩu **`111`**, đã phê duyệt 100% và gắn với căn hộ đang ở (`OCCUPIED`).
+
+| Tài khoản | Mật khẩu | Họ và tên | Căn hộ | Tầng |
+| :--- | :---: | :--- | :---: | :---: |
+| `cd111` | `111` | Trần Thị Cường | `101` | `1` |
+| `cudan_102_1` | `111` | Dương Đình Vy | `102` | `1` |
+| `cudan_102_2` | `111` | Võ Ngọc Long | `102` | `1` |
+| `cudan_104_1` | `111` | Đoàn Anh An | `104` | `1` |
+| `cudan_104_2` | `111` | Võ Hữu Linh | `104` | `1` |
+| `cudan_106_1` | `111` | Đỗ Minh Giang | `106` | `1` |
+| `cudan_106_2` | `111` | Dương Kim Quân | `106` | `1` |
+| `cudan_107_1` | `111` | Hồ Thu Lan | `107` | `1` |
+| `cudan_107_2` | `111` | Võ Hồng Hương | `107` | `1` |
+| `cudan_108_1` | `111` | Hoàng Hữu Hùng | `108` | `1` |
+| `cudan_108_2` | `111` | Lê Anh Sơn | `108` | `1` |
+| `cudan_109_1` | `111` | Nguyễn Hải Phong | `109` | `1` |
+
+### 4.4. Quy mô & chuẩn logic Dataset (`seed = 20261111`)
+
+- **Room:** `100` căn hộ (`OCCUPIED` / `VACANT` / `MAINTENANCE`)
+- **User:** `127` tài khoản (100% mật khẩu `111`, 0 tài khoản chưa duyệt, 0 tài khoản khóa; **chỉ 1 tài khoản BQL: `bql111`**)
+- **Ticket:** `175` phiếu (11 hạng mục, **đã bỏ PCCC**; `cd111` có 3 phiếu gốc liên kết trực tiếp với `bkt111`)
+- **Invoice:** `500` hóa đơn (chỉ 2 trạng thái `PAID` / `UNPAID`, **0 hóa đơn `PARTIALLY_PAID`**; cột `otherFee` hiển thị là **Tiền điện**)
+- **Payment:** `444` giao dịch (chỉ `BANK_TRANSFER` / `CASH`, **0 giao dịch `VIETQR`**)
+- **Feedback:** `40` góp ý (`cd111` có 2 góp ý sẵn)
+- **Notification:** `25` thông báo (gồm **5 thông báo nội bộ BQL → Ban Kỹ Thuật** cho toàn bộ tài khoản BKT và 20 thông báo toàn tòa nhà / riêng căn hộ)
+- **MediaAsset:** `0` (Zero-Asset Policy)
 
 ---
 

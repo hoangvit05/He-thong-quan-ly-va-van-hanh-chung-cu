@@ -108,10 +108,10 @@ runTest('User Test 1: Có đúng 1 ADMIN', () => {
   assert.strictEqual(admins.length, 1, `Phải có đúng 1 ADMIN (nhận ${admins.length})`);
 });
 
-// 2. Có đúng 2 BQL
-runTest('User Test 2: Có đúng 2 BQL', () => {
+// 2. Có đúng 1 BQL
+runTest('User Test 2: Có đúng 1 BQL', () => {
   const bqlList = defaultUsers.filter((u) => u.role === Role.BQL);
-  assert.strictEqual(bqlList.length, 2, `Phải có đúng 2 BQL (nhận ${bqlList.length})`);
+  assert.strictEqual(bqlList.length, 1, `Phải có đúng 1 BQL (nhận ${bqlList.length})`);
 });
 
 // 3. Có đúng 5 TECHNICIAN
@@ -166,7 +166,7 @@ runTest('User Test 6.2 (Privacy): Không email nào sử dụng @chungcu.vn và 
 // 7. Staff luôn có roomId null
 runTest('User Test 7: Nhân sự tòa nhà (ADMIN, BQL, TECHNICIAN) bắt buộc có roomId = null', () => {
   const staff = defaultUsers.filter((u) => u.role !== Role.RESIDENT);
-  assert.strictEqual(staff.length, 8, 'Tổng nhân sự phải bằng 1 + 2 + 5 = 8');
+  assert.strictEqual(staff.length, 7, 'Tổng nhân sự phải bằng 1 + 1 + 5 = 7');
   for (const s of staff) {
     assert.strictEqual(s.roomId, null, `Nhân sự ${s.username} (${s.role}) không được có roomId`);
     assert.strictEqual(s.isApproved, true, `Nhân sự ${s.username} phải có isApproved = true`);

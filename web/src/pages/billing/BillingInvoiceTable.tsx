@@ -21,7 +21,6 @@ interface BillingInvoiceTableProps {
   hasActiveFilter: boolean;
   onResetFilters: () => void;
   onOpenCreateModal: () => void;
-  onOpenVietQrModal: (invoice: InvoiceItem) => void;
   onOpenPayModal: (invoice: InvoiceItem) => void;
   onViewPayments: (invoice: InvoiceItem) => void;
   onPageChange: (page: number) => void;
@@ -47,7 +46,6 @@ export const BillingInvoiceTable: React.FC<BillingInvoiceTableProps> = ({
   hasActiveFilter,
   onResetFilters,
   onOpenCreateModal,
-  onOpenVietQrModal,
   onOpenPayModal,
   onViewPayments,
   onPageChange,
@@ -110,7 +108,7 @@ export const BillingInvoiceTable: React.FC<BillingInvoiceTableProps> = ({
                   <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
                     Trạng thái
                   </th>
-                  <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', textAlign: 'right' }}>
+                  <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', textAlign: 'center', width: '204px', whiteSpace: 'nowrap' }}>
                     Thao tác
                   </th>
                 </tr>
@@ -175,36 +173,43 @@ export const BillingInvoiceTable: React.FC<BillingInvoiceTableProps> = ({
                         {renderStatusBadge(inv.status)}
                       </td>
 
-                      <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle', textAlign: 'right' }}>
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', flexWrap: 'nowrap' }}>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => onOpenVietQrModal(inv)}
-                            title="Xem mã VietQR ngân hàng"
-                          >
-                            VietQR
-                          </Button>
-                          {inv.status !== 'PAID' && (
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              onClick={() => onOpenPayModal(inv)}
-                              title="Đối soát và ghi nhận thu tiền"
-                            >
-                              Thu tiền
-                            </Button>
-                          )}
-                          {inv.payments && inv.payments.length > 0 && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => onViewPayments(inv)}
-                              title="Xem lịch sử các đợt nộp tiền"
-                            >
-                              Lịch sử
-                            </Button>
-                          )}
+                      <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle' }}>
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '92px 80px',
+                            gap: '0.5rem',
+                            alignItems: 'center',
+                            justifyContent: 'end',
+                            marginLeft: 'auto',
+                          }}
+                        >
+                          <div>
+                            {inv.status !== 'PAID' ? (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                className="w-full whitespace-nowrap"
+                                onClick={() => onOpenPayModal(inv)}
+                                title="Đối soát và ghi nhận thu tiền"
+                              >
+                                Thu tiền
+                              </Button>
+                            ) : null}
+                          </div>
+                          <div>
+                            {inv.payments && inv.payments.length > 0 ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="w-full whitespace-nowrap"
+                                onClick={() => onViewPayments(inv)}
+                                title="Xem lịch sử các đợt nộp tiền"
+                              >
+                                Lịch sử
+                              </Button>
+                            ) : null}
+                          </div>
                         </div>
                       </td>
                     </tr>

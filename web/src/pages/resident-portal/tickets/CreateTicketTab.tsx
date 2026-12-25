@@ -37,6 +37,8 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
+  const [selectedCategoryId, setSelectedCategoryId] = useState('');
+  const [customCategory, setCustomCategory] = useState('');
   const [description, setDescription] = useState('');
   const [isCommonArea, setIsCommonArea] = useState(false);
 
@@ -290,7 +292,7 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
             message={`Đã tiếp nhận phiếu báo hỏng #${receipt.id}. ${
               receipt.isDuplicate
                 ? 'Có sự cố tương tự trong 24 giờ qua; phiếu vẫn được lưu và gắn cờ để Ban quản lý kiểm tra.'
-                : 'Bạn có thể theo dõi tiến độ xử lý tại mục Theo dõi tiến độ.'
+                : 'Bạn có thể theo dõi tại mục Lịch sử.'
             }`}
           />
           <div className="flex flex-wrap gap-3">
@@ -298,7 +300,7 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
               variant="primary"
               onClick={onGoToTimeline}
             >
-              Xem tiến độ xử lý
+              Xem lịch sử sự cố
             </Button>
             <Button
               variant="secondary"
@@ -306,6 +308,8 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
                 setReceipt(null);
                 setTitle('');
                 setCategory('');
+                setSelectedCategoryId('');
+                setCustomCategory('');
                 setDescription('');
                 setIsCommonArea(false);
                 setSubmitError('');
@@ -353,18 +357,29 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
         </div>
 
         <div>
-          <label htmlFor="res-ticket-category" className="block text-sm font-semibold text-slate-700 mb-1">
+          <label
+            htmlFor={selectedCategoryId === 'other' ? 'res-ticket-category' : undefined}
+            className="block text-sm font-semibold text-slate-700 mb-1"
+          >
             Danh mục sự cố <span className="text-rose-500">*</span>
           </label>
           <div className="flex flex-wrap gap-2 mb-2">
             {TICKET_CATEGORIES.map((cat) => {
-              const isSelected = category.trim().toLowerCase() === cat.value.toLowerCase();
+              const isSelected = selectedCategoryId === cat.id;
               return (
                 <button
                   key={cat.id}
                   type="button"
                   disabled={submitting}
-                  onClick={() => setCategory(cat.value)}
+                  onClick={() => {
+                    if (cat.id === 'other') {
+                      setSelectedCategoryId('other');
+                      setCategory(customCategory);
+                    } else {
+                      setSelectedCategoryId(cat.id);
+                      setCategory(cat.value);
+                    }
+                  }}
                   className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition min-h-[36px] ${
                     isSelected
                       ? 'bg-indigo-600 text-white border-indigo-600'
@@ -377,17 +392,23 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
               );
             })}
           </div>
-          <input
-            id="res-ticket-category"
-            type="text"
-            required
-            maxLength={50}
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            disabled={submitting}
-            placeholder="Chọn nhanh ở trên hoặc nhập hạng mục (tối đa 50 ký tự)..."
-            className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
-          />
+          {selectedCategoryId === 'other' && (
+            <input
+              id="res-ticket-category"
+              type="text"
+              required
+              autoFocus
+              maxLength={50}
+              value={customCategory}
+              onChange={(e) => {
+                setCustomCategory(e.target.value);
+                setCategory(e.target.value);
+              }}
+              disabled={submitting}
+              placeholder="Nhập hạng mục sự cố khác (tối đa 50 ký tự)..."
+              className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          )}
         </div>
 
         <div>
