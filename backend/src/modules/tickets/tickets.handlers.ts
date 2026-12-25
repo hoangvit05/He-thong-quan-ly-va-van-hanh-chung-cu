@@ -19,6 +19,7 @@ import {
   expandTicketCategoryFilterTerms,
 } from './tickets.validator';
 import { verifyTicketMediaOwnership } from '../media/media.service';
+import { emitActivityEvent } from '../notifications/notifications.socket';
 
 // =========================================================================
 // 1. LẤY DANH SÁCH PHIẾU BÁO HỎNG (Có phân trang, bộ lọc và phân quyền xem)
@@ -376,6 +377,32 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
 
       return updatedTicket;
     });
+
+    try {
+      const roomLabel = updated.room?.roomNumber ? `Phòng ${updated.room.roomNumber}` : 'Khu vực chung';
+      emitActivityEvent(
+        {
+          staffAll: true,
+          userIds: [updated.residentId, ...(updated.technicianId ? [updated.technicianId] : [])],
+        },
+        {
+          id: `ticket-${updated.id}-${updated.updatedAt ? new Date(updated.updatedAt).toISOString() : Date.now()}`,
+          type: 'TICKET_UPDATED',
+          title: `Cập nhật phiếu #${updated.id}: ${String(updated.title || updated.category || '').slice(0, 55)}`,
+          description: `${roomLabel} · Trạng thái: ${status}`,
+          createdAt: updated.updatedAt ? new Date(updated.updatedAt).toISOString() : new Date().toISOString(),
+          actorUserId: currentUser.id,
+          targetPathByRole: {
+            ADMIN: '/dashboard',
+            BQL: '/tickets/dispatch',
+            TECHNICIAN: '/technician/tasks',
+            RESIDENT: '/resident/tickets',
+          },
+        }
+      );
+    } catch {
+      // Non-blocking activity emission
+    }
 
     res.json({ success: true, data: updated, message: `Cập nhật trạng thái thành công: ${status}` });
   } catch (error: any) {

@@ -12,6 +12,7 @@ import {
   validateTicketInput,
 } from '../tickets.validator';
 import { verifyTicketMediaOwnership } from '../../media/media.service';
+import { emitActivityEvent } from '../../notifications/notifications.socket';
 
 // Bộ nhớ đệm Debounce chống gửi lặp đồng thời (Concurrent Double-Click / Race Condition Prevention)
 const recentSubmissions = new Map<string, number>();
@@ -318,6 +319,32 @@ export async function createTicketHandler(req: Request, res: Response) {
     }
     if (registeredDebounce && idempotentOutcome.statusCode >= 400 && debounceKey) {
       recentSubmissions.delete(debounceKey);
+    }
+
+    if (!idempotentOutcome.replayed && idempotentOutcome.statusCode === 201) {
+      try {
+        const created = (idempotentOutcome.body as any)?.data;
+        if (created?.id) {
+          const roomLabel = created.room?.roomNumber ? `Phòng ${created.room.roomNumber}` : 'Khu vực chung';
+          emitActivityEvent(
+            { staffAll: true },
+            {
+              id: `ticket-${created.id}-${created.createdAt || Date.now()}`,
+              type: 'TICKET_CREATED',
+              title: `Phiếu sự cố mới #${created.id}: ${String(created.title || created.category || '').slice(0, 60)}`,
+              description: `${roomLabel} · ${created.resident?.fullName || 'Cư dân'}`,
+              createdAt: created.createdAt ? new Date(created.createdAt).toISOString() : new Date().toISOString(),
+              actorUserId: actingUserId,
+              targetPathByRole: {
+                ADMIN: '/dashboard',
+                BQL: '/tickets/dispatch',
+              },
+            }
+          );
+        }
+      } catch {
+        // Non-blocking activity emission
+      }
     }
 
     return res.status(idempotentOutcome.statusCode).json(idempotentOutcome.body);

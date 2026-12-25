@@ -12,6 +12,7 @@ import {
   validateCreateInvoiceInput,
   validatePaymentUpdateInput,
 } from '../invoices.validator';
+import { emitActivityEvent } from '../../notifications/notifications.socket';
 
 // =========================================================================
 // 2. BQL LẬP BIỂU PHÍ ĐỊNH KỲ THÁNG MỚI
@@ -87,6 +88,25 @@ export async function createInvoiceHandler(req: Request, res: Response) {
         },
         include: { room: true },
       });
+
+      try {
+        emitActivityEvent(
+          { roomId: newInvoice.roomId },
+          {
+            id: `invoice-${newInvoice.id}`,
+            type: 'INVOICE_CREATED',
+            title: `Hóa đơn mới tháng ${normalizedMonth}`,
+            description: `Phòng ${room.roomNumber} · Tổng tiền: ${Number(newInvoice.totalAmount).toLocaleString('vi-VN')} ₫`,
+            createdAt: newInvoice.createdAt ? new Date(newInvoice.createdAt).toISOString() : new Date().toISOString(),
+            actorUserId: req.user?.id ?? null,
+            targetPathByRole: {
+              RESIDENT: '/resident/invoices',
+            },
+          }
+        );
+      } catch {
+        // Non-blocking activity emission
+      }
 
       res.status(201).json({
         success: true,
@@ -283,6 +303,33 @@ export async function updateInvoicePaymentHandler(req: Request, res: Response) {
       res.setHeader?.('Idempotency-Replayed', 'true');
     } else if (idempotentOutcome.retryAfterSeconds) {
       res.setHeader?.('Retry-After', String(idempotentOutcome.retryAfterSeconds));
+    }
+
+    if (!idempotentOutcome.replayed && idempotentOutcome.statusCode === 200) {
+      try {
+        const inv = (idempotentOutcome.body as any)?.data;
+        if (inv?.id && inv?.roomId) {
+          const roomLabel = inv.room?.roomNumber ? `Phòng ${inv.room.roomNumber}` : 'Căn hộ';
+          emitActivityEvent(
+            { roomId: inv.roomId, staffAll: true },
+            {
+              id: `payment-inv-${inv.id}-${Date.now()}`,
+              type: 'PAYMENT_RECORDED',
+              title: `Cập nhật thanh toán ${roomLabel} kỳ ${inv.month || ''}`,
+              description: `Trạng thái: ${inv.status || ''}`,
+              createdAt: new Date().toISOString(),
+              actorUserId: actingUserId,
+              targetPathByRole: {
+                ADMIN: '/dashboard',
+                BQL: '/billing',
+                RESIDENT: '/resident/invoices',
+              },
+            }
+          );
+        }
+      } catch {
+        // Non-blocking activity emission
+      }
     }
 
     return res.status(idempotentOutcome.statusCode).json(idempotentOutcome.body);

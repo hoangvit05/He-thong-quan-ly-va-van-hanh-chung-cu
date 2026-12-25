@@ -54,14 +54,17 @@ export const AppLayout: React.FC = () => {
       <Sidebar
         isMobileOpen={isMobileMenuOpen}
         onCloseMobile={() => setIsMobileMenuOpen(false)}
-        onOpenResidentSettings={
-          activeRole === 'RESIDENT' ? () => setIsResidentSettingsOpen(true) : undefined
-        }
       />
 
       {/* 2. Khung nội dung chính */}
       <div className="flex-1 flex flex-col min-w-0">
-        <Header variant="app" onToggleMobile={() => setIsMobileMenuOpen((prev) => !prev)} />
+        <Header
+          variant="app"
+          onToggleMobile={() => setIsMobileMenuOpen((prev) => !prev)}
+          onOpenSettings={
+            activeRole === 'RESIDENT' ? () => setIsResidentSettingsOpen(true) : undefined
+          }
+        />
         <main className="flex-1 p-4 md:p-6 lg:p-8 overflow-y-auto">
           <Suspense fallback={<RouteLoadingFallback />}>
             {/* Key theo user/role/epoch giúp remount sạch mọi trang, polling, timer và Socket khi chuyển phiên */}
@@ -70,31 +73,12 @@ export const AppLayout: React.FC = () => {
         </main>
       </div>
 
-      {/* Nút bánh răng Cài đặt nổi góc dưới bên trái trên mobile/tablet cho Cư dân */}
+      {/* Modal Cài đặt tài khoản cho Cư dân (mở từ biểu tượng bánh răng góc trên bên phải) */}
       {activeRole === 'RESIDENT' && (
-        <>
-          <button
-            type="button"
-            onClick={() => setIsResidentSettingsOpen(true)}
-            aria-label="Mở cài đặt tài khoản"
-            title="Cài đặt tài khoản"
-            className="lg:hidden fixed bottom-4 left-4 z-30 w-12 h-12 rounded-full bg-slate-900 text-sky-400 hover:bg-slate-800 hover:text-white shadow-lg border border-slate-700 flex items-center justify-center transition"
-          >
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
-              />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-          </button>
-
-          <ResidentSettingsModal
-            isOpen={isResidentSettingsOpen}
-            onClose={() => setIsResidentSettingsOpen(false)}
-          />
-        </>
+        <ResidentSettingsModal
+          isOpen={isResidentSettingsOpen}
+          onClose={() => setIsResidentSettingsOpen(false)}
+        />
       )}
     </div>
   );

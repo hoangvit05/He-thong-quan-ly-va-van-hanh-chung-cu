@@ -9,7 +9,7 @@ import {
   validateUpdateAdminUserInput,
   validateAdminResetPasswordInput,
 } from '../users.validator';
-import { disconnectUserSockets } from '../../notifications/notifications.socket';
+import { disconnectUserSockets, emitActivityEvent } from '../../notifications/notifications.socket';
 
 /**
  * POST /api/admin/users
@@ -56,6 +56,26 @@ export async function createStaffUserHandler(req: Request, res: Response) {
         createdAt: true,
       },
     });
+
+    try {
+      emitActivityEvent(
+        { staffAll: true },
+        {
+          id: `user-${newUser.id}`,
+          type: 'USER_CREATED',
+          title: `Tài khoản mới: ${String(newUser.fullName || '').slice(0, 50)}`,
+          description: `${newUser.username} · Vai trò: ${newUser.role}`,
+          createdAt: newUser.createdAt ? new Date(newUser.createdAt).toISOString() : new Date().toISOString(),
+          actorUserId: req.user?.id ?? null,
+          targetPathByRole: {
+            ADMIN: '/dashboard',
+            BQL: '/residents',
+          },
+        }
+      );
+    } catch {
+      // Non-blocking activity emission
+    }
 
     return res.status(201).json({
       success: true,

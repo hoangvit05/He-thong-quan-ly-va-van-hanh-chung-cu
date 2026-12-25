@@ -645,4 +645,34 @@ describe('2. MEDIA ACCESS RESOLUTION & SOURCE SECURITY CONTRACTS (PHASE B)', () 
     assert.strictEqual(desc.deliveryType, 'authenticated');
     assert.strictEqual(desc.publicId, 'apartment/tickets/tickets_u4_1798203551265_39fd6ffdf089');
   });
+
+  it('MU-12: SecureMediaViewer & CreateTicketTab hỗ trợ click để phóng to ảnh (Lightbox Portal)', () => {
+    const viewerSrc = fs.readFileSync(
+      path.join(webRoot, 'src/components/common/SecureMediaViewer.tsx'),
+      'utf8'
+    );
+    assert.strictEqual(viewerSrc.includes('export const ImageLightbox'), true);
+    assert.strictEqual(viewerSrc.includes('createPortal'), true);
+    assert.strictEqual(viewerSrc.includes('stopImmediatePropagation'), true);
+    const zoomInMatches = viewerSrc.match(/cursor:\s*'zoom-in'/g) || [];
+    assert.strictEqual(
+      zoomInMatches.length >= 2,
+      true,
+      'Cả chế độ compact và non-compact phải có cursor: zoom-in'
+    );
+    const titleMatches = viewerSrc.match(/Bấm để phóng to ảnh/g) || [];
+    assert.strictEqual(
+      titleMatches.length >= 2,
+      true,
+      'Cả chế độ compact và non-compact phải có title Bấm để phóng to ảnh'
+    );
+
+    const createTabSrc = fs.readFileSync(
+      path.join(webRoot, 'src/pages/resident-portal/tickets/CreateTicketTab.tsx'),
+      'utf8'
+    );
+    assert.strictEqual(createTabSrc.includes('ImageLightbox'), true);
+    assert.strictEqual(createTabSrc.includes('cursor-zoom-in'), true);
+    assert.strictEqual(createTabSrc.includes('Bấm để phóng to ảnh'), true);
+  });
 });

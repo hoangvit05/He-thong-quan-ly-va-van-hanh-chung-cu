@@ -1275,6 +1275,53 @@ async function runTests() {
   }
 
   // -------------------------------------------------------------------
+  // NHÓM 12: KIỂM THỬ ACTIVITY FEED (GET /api/notifications/activity)
+  // -------------------------------------------------------------------
+  console.log('\n12. Kiểm thử Activity Feed cho chuông thông báo 4 actor:');
+  {
+    const unauthAct = await invokeRootApp({
+      method: 'GET',
+      url: '/api/notifications/activity',
+    });
+    assert(unauthAct.statusCode === 401, 'GET /api/notifications/activity từ chối khi thiếu token (401)');
+
+    const origUserFind = prisma.user.findUnique;
+    const origUserFindMany = prisma.user.findMany;
+    const origTicketFindMany = prisma.ticket.findMany;
+    const origNotifFindMany = prisma.notification.findMany;
+    try {
+      (prisma.user as any).findUnique = async ({ where }: any) => {
+        if (where?.id === 701) {
+          return { id: 701, role: Role.ADMIN, username: 'ad_act', fullName: 'Admin', roomId: null, isApproved: true, isActive: true, tokenVersion: 0 };
+        }
+        return null;
+      };
+      (prisma.user as any).findMany = async () => [
+        { id: 88, fullName: 'User Mới', username: 'new88', role: Role.RESIDENT, createdAt: new Date() },
+      ];
+      (prisma.ticket as any).findMany = async () => [];
+      (prisma.notification as any).findMany = async () => [
+        { id: 99, title: 'Tin mới', content: 'Nội dung', targetRoom: null, authorId: 2, createdAt: new Date() },
+      ];
+      const adminTok = generateTestToken({ id: 701, role: Role.ADMIN, username: 'ad_act', fullName: 'Admin' });
+      const actRes = await invokeRootApp({
+        method: 'GET',
+        url: '/api/notifications/activity?limit=10',
+        headers: { authorization: `Bearer ${adminTok}` },
+      });
+      assert(
+        actRes.statusCode === 200 && Array.isArray(actRes.body?.data) && actRes.body.data.length === 2,
+        'GET /api/notifications/activity trả về 200 và danh sách hoạt động cho ADMIN'
+      );
+    } finally {
+      prisma.user.findUnique = origUserFind;
+      prisma.user.findMany = origUserFindMany;
+      prisma.ticket.findMany = origTicketFindMany;
+      prisma.notification.findMany = origNotifFindMany;
+    }
+  }
+
+  // -------------------------------------------------------------------
   // TỔNG KẾT
   // -------------------------------------------------------------------
   console.log('\n======================================================');

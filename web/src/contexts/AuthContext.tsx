@@ -78,6 +78,12 @@ function isPathAllowedForRole(role: AppRole, rawPath: string): boolean {
   if (!pathname || pathname === '/' || pathname === '/login' || pathname === '/unauthorized') {
     return false;
   }
+  if (pathname === '/notifications') {
+    return true;
+  }
+  if (pathname === '/account' && role !== 'RESIDENT') {
+    return true;
+  }
   return MENU_ITEMS.some((item) => item.path === pathname && item.roles.includes(role));
 }
 

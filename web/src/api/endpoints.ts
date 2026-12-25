@@ -65,6 +65,7 @@ export const API_ENDPOINTS = {
   NOTIFICATIONS: {
     CREATE: '/api/notifications',
     LIST: '/api/notifications',
+    ACTIVITY: '/api/notifications/activity',
   },
 
   // 6. Phân hệ Tải lên & Truy cập Media Cloudinary có chữ ký

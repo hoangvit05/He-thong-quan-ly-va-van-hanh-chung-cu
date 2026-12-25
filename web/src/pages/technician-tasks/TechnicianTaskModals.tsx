@@ -767,8 +767,17 @@ export const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({ previewMed
   if (!previewMedia) return null;
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="preview-modal-title">
-      <div className="modal-card" style={{ maxWidth: '700px' }}>
+    <div
+      className="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="preview-modal-title"
+      style={{ zIndex: 1100 }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="modal-card" style={{ maxWidth: 'min(92vw, 1100px)' }}>
         <div className="modal-header">
           <h2 id="preview-modal-title" className="modal-title">
             {previewMedia.title}
@@ -790,7 +799,7 @@ export const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({ previewMed
               autoPlay={false}
               style={{
                 maxWidth: '100%',
-                maxHeight: '70vh',
+                maxHeight: '80vh',
                 borderRadius: '0.5rem',
                 border: '1px solid #e2e8f0',
                 backgroundColor: '#0f172a',
@@ -802,7 +811,7 @@ export const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({ previewMed
               alt={previewMedia.title}
               style={{
                 maxWidth: '100%',
-                maxHeight: '70vh',
+                maxHeight: '80vh',
                 objectFit: 'contain',
                 borderRadius: '0.5rem',
                 border: '1px solid #e2e8f0',

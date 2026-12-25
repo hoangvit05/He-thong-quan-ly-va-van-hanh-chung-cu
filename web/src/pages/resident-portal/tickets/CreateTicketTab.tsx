@@ -22,7 +22,15 @@ import {
   validateResidentTicketInput,
 } from '../../../utils/residentPortal';
 import { TICKET_CATEGORIES } from '../../../constants/ticketCategories';
-import { AlertBanner, Button, Card, CardContent, CardHeader, CardTitle } from '../../../components/common';
+import {
+  AlertBanner,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  ImageLightbox,
+} from '../../../components/common';
 
 interface CreateTicketTabProps {
   onGoToTimeline: () => void;
@@ -59,6 +67,7 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
 
   const [attachments, setAttachments] = useState<ImageUploadItem[]>([]);
   const [selectionError, setSelectionError] = useState('');
+  const [zoomedPreview, setZoomedPreview] = useState<{ src: string; alt: string } | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -602,13 +611,19 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
                           : 'bg-slate-50 border-slate-200'
                       }`}
                     >
-                      <div className="relative h-32 w-full overflow-hidden rounded-md bg-slate-900 flex items-center justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setZoomedPreview({ src: item.previewUrl, alt: item.file.name })}
+                        title="Bấm để phóng to ảnh"
+                        aria-label={`Phóng to ${item.file.name}`}
+                        className="relative h-32 w-full overflow-hidden rounded-md bg-slate-900 flex items-center justify-center cursor-zoom-in p-0 border-0"
+                      >
                         <img
                           src={item.previewUrl}
                           alt={`Xem trước ${item.file.name}`}
                           className="h-full w-full object-cover"
                         />
-                      </div>
+                      </button>
 
                       <div className="flex items-center justify-between gap-2">
                         <span
@@ -683,6 +698,13 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
           </div>
         </form>
       </CardContent>
+
+      <ImageLightbox
+        isOpen={Boolean(zoomedPreview)}
+        src={zoomedPreview?.src ?? ''}
+        alt={zoomedPreview?.alt ?? ''}
+        onClose={() => setZoomedPreview(null)}
+      />
     </Card>
   );
 };

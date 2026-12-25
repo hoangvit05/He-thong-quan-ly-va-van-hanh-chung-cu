@@ -4,6 +4,7 @@ import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { parsePositiveInt } from '../../../common/utils/validation';
 import { validateRatingInput } from '../tickets.validator';
+import { emitActivityEvent } from '../../notifications/notifications.socket';
 
 // =========================================================================
 // 5. BAN QUẢN LÝ GÁN VIỆC CHO THỢ KỸ THUẬT (ACID Transaction + FOR UPDATE)
@@ -62,6 +63,32 @@ export async function assignTicketHandler(req: Request, res: Response) {
         },
       });
     });
+
+    try {
+      const roomLabel = updated.room?.roomNumber ? `Phòng ${updated.room.roomNumber}` : 'Khu vực chung';
+      emitActivityEvent(
+        {
+          userIds: [
+            ...(updated.technicianId ? [updated.technicianId] : []),
+            updated.residentId,
+          ],
+        },
+        {
+          id: `ticket-assigned-${updated.id}-${updated.updatedAt ? new Date(updated.updatedAt).toISOString() : Date.now()}`,
+          type: 'TICKET_ASSIGNED',
+          title: `Phân công phiếu #${updated.id}: ${String(updated.title || updated.category || '').slice(0, 55)}`,
+          description: `${roomLabel} · Kỹ thuật: ${updated.technician?.fullName || 'Chưa rõ'}`,
+          createdAt: updated.updatedAt ? new Date(updated.updatedAt).toISOString() : new Date().toISOString(),
+          actorUserId: req.user?.id ?? null,
+          targetPathByRole: {
+            TECHNICIAN: '/technician/tasks',
+            RESIDENT: '/resident/tickets',
+          },
+        }
+      );
+    } catch {
+      // Non-blocking activity emission
+    }
 
     res.json({
       success: true,
@@ -142,6 +169,30 @@ export async function rateTicketHandler(req: Request, res: Response) {
         },
       });
     });
+
+    try {
+      emitActivityEvent(
+        {
+          staffAll: true,
+          userIds: updated.technicianId ? [updated.technicianId] : [],
+        },
+        {
+          id: `ticket-rated-${updated.id}`,
+          type: 'TICKET_RATED',
+          title: `Đánh giá nghiệm thu phiếu #${updated.id}: ${Number(rating)}/5 sao`,
+          description: ratingComment ? String(ratingComment).trim().slice(0, 80) : 'Cư dân đã nghiệm thu hoàn tất.',
+          createdAt: updated.updatedAt ? new Date(updated.updatedAt).toISOString() : new Date().toISOString(),
+          actorUserId: currentUser.id,
+          targetPathByRole: {
+            ADMIN: '/dashboard',
+            BQL: '/tickets/dispatch',
+            TECHNICIAN: '/technician/tasks',
+          },
+        }
+      );
+    } catch {
+      // Non-blocking activity emission
+    }
 
     res.json({
       success: true,

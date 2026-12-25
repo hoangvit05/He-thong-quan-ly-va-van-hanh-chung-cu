@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   AlertBanner,
   Badge,
@@ -177,7 +177,6 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
   onClose,
   onAssign,
 }) => {
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   if (!isOpen || !ticket) return null;
   const incidentMediaUrls = getTicketIncidentMediaUrls(ticket);
 
@@ -343,7 +342,6 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
                   mediaUrl={url}
                   alt={`Hiện trường sự cố #${ticket.id} (${idx + 1}/${incidentMediaUrls.length})`}
                   compact={incidentMediaUrls.length > 1}
-                  onOpenPreview={(resolvedUrl) => setPreviewUrl(resolvedUrl)}
                 />
               ))}
             </div>
@@ -368,41 +366,6 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
           </Button>
         </div>
       </div>
-
-      {previewUrl && (
-        <Modal
-          isOpen={true}
-          onClose={() => setPreviewUrl(null)}
-          title={`Ảnh hiện trường sự cố #${ticket.id}`}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', alignItems: 'center' }}>
-            <img
-              src={previewUrl}
-              alt={`Ảnh phóng to sự cố #${ticket.id}`}
-              style={{
-                maxWidth: '100%',
-                maxHeight: '70vh',
-                objectFit: 'contain',
-                borderRadius: '0.5rem',
-                border: '1px solid #e2e8f0',
-              }}
-            />
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <a
-                href={previewUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
-              >
-                Mở trong thẻ mới
-              </a>
-              <Button variant="primary" size="sm" onClick={() => setPreviewUrl(null)}>
-                Đóng
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
     </Modal>
   );
 };

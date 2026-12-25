@@ -44,9 +44,27 @@ interface StaffProfileData {
 
 export const AccountSecurityPage: React.FC = () => {
   const navigate = useNavigate();
-  const { clearActiveSession } = useAuth();
+  const { isTestMode, logoutActiveSlot, logoutAllSlots, clearActiveSession } = useAuth();
   const isMountedRef = useRef(true);
   const fetchSeqRef = useRef(0);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    if (loggingOut || passwordBusy || contactBusy) return;
+    setLoggingOut(true);
+    try {
+      if (isTestMode) {
+        await logoutAllSlots();
+      } else {
+        await logoutActiveSlot();
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setLoggingOut(false);
+      }
+      navigate('/login', { replace: true });
+    }
+  };
 
   const [profile, setProfile] = useState<StaffProfileData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -322,6 +340,36 @@ export const AccountSecurityPage: React.FC = () => {
           </div>
         )
       )}
+
+      <Card className="border-t-4 border-t-rose-400">
+        <CardContent>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Phiên đăng nhập</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isTestMode
+                  ? 'Thoát khỏi chế độ DEMO và quay lại màn hình đăng nhập.'
+                  : 'Đăng xuất an toàn khỏi tài khoản hiện tại trên thiết bị này.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={loggingOut || passwordBusy || contactBusy}
+              onClick={() => void handleLogout()}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-4 py-2 rounded-lg transition min-h-[42px] shadow-sm disabled:opacity-60"
+            >
+              <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
+                />
+              </svg>
+              <span>{isTestMode ? 'Thoát DEMO' : 'Đăng xuất'}</span>
+            </button>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 };

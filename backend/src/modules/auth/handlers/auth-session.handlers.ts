@@ -11,7 +11,7 @@ import {
   recordAccountLoginFailure,
 } from '../../../common/middleware/rate-limit';
 import { comparePassword, hashPassword, normalizePhone } from '../../../common/utils/security';
-import { disconnectUserSockets } from '../../notifications/notifications.socket';
+import { disconnectUserSockets, emitActivityEvent } from '../../notifications/notifications.socket';
 import { validateLoginInput, validateRegisterInput } from '../auth.validator';
 
 // Precomputed dummy bcrypt hash để triệt tiêu chênh lệch thời gian xử lý (Anti-Timing Attack)
@@ -268,6 +268,26 @@ export async function registerResidentHandler(req: Request, res: Response) {
         },
       },
     });
+
+    try {
+      emitActivityEvent(
+        { staffAll: true },
+        {
+          id: `user-${createdUser.id}`,
+          type: 'USER_CREATED',
+          title: `Cư dân đăng ký mới: ${String(createdUser.fullName || '').slice(0, 50)}`,
+          description: `${createdUser.username}${createdUser.room?.roomNumber ? ` · Phòng ${createdUser.room.roomNumber}` : ''}`,
+          createdAt: createdUser.createdAt ? new Date(createdUser.createdAt).toISOString() : new Date().toISOString(),
+          actorUserId: createdUser.id,
+          targetPathByRole: {
+            ADMIN: '/dashboard',
+            BQL: '/residents',
+          },
+        }
+      );
+    } catch {
+      // Non-blocking activity emission
+    }
 
     return res.status(201).json({
       success: true,

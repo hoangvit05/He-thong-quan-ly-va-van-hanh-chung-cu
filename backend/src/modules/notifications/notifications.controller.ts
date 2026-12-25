@@ -18,6 +18,7 @@ import {
   validateNotificationQuery,
 } from './notifications.validator';
 import { NotificationService, TECHNICIAN_NOTIFICATION_TARGET } from './notifications.service';
+import { getRecentActivityForUser } from './activity.service';
 
 const router = Router();
 
@@ -74,6 +75,37 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
           : 'Lỗi máy chủ khi tải danh sách thông báo.',
     };
     return res.status(statusCode).json(response);
+  }
+});
+
+/**
+ * GET /api/notifications/activity
+ * Danh sách hoạt động mới nhất (cho chuông thông báo góc trên bên phải của cả 4 vai trò)
+ */
+router.get('/activity', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const user = req.user!;
+    const rawLimit = Number(req.query.limit);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, Math.floor(rawLimit))) : 20;
+    const items = await getRecentActivityForUser(
+      { id: user.id, role: user.role, roomId: user.roomId },
+      limit
+    );
+    return res.status(200).json({
+      success: true,
+      data: items,
+      message: 'Lấy danh sách hoạt động mới thành công.',
+    });
+  } catch (err: any) {
+    console.error(
+      '[Notifications Controller Error - GET /activity]:',
+      sanitizeForLog(String(err?.message || 'Unknown error'))
+    );
+    return res.status(500).json({
+      success: false,
+      data: null,
+      message: 'Lỗi máy chủ khi tải thông báo hoạt động.',
+    });
   }
 });
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import axiosClient from '../../api/axiosClient';
 import { API_ENDPOINTS } from '../../api/endpoints';
 import {
@@ -6,6 +7,193 @@ import {
   formatMediaWorkflowError,
   resolveDisplayMediaUrl,
 } from '../../utils/mediaUpload';
+
+export interface ImageLightboxProps {
+  isOpen: boolean;
+  src: string;
+  alt: string;
+  onClose: () => void;
+}
+
+/**
+ * Hộp thoại phóng to ảnh toàn màn hình (Lightbox) dùng Portal.
+ * Chặn phím Escape ở capture phase để không vô tình đóng Modal cha.
+ */
+export const ImageLightbox: React.FC<ImageLightboxProps> = ({ isOpen, src, alt, onClose }) => {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!isOpen || !src) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [isOpen, src]);
+
+  if (!isOpen || !src) return null;
+
+  const lightboxNode = (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={alt || 'Ảnh phóng to'}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 9999,
+        backgroundColor: 'rgba(15, 23, 42, 0.88)',
+        backdropFilter: 'blur(4px)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '1rem',
+        gap: '0.75rem',
+      }}
+    >
+      <div
+        style={{
+          width: '100%',
+          maxWidth: '92vw',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '1rem',
+        }}
+      >
+        <div
+          style={{
+            color: '#f8fafc',
+            fontSize: '0.9375rem',
+            fontWeight: 600,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {alt}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Đóng ảnh phóng to"
+          style={{
+            width: '36px',
+            height: '36px',
+            borderRadius: '9999px',
+            border: '1px solid rgba(255, 255, 255, 0.25)',
+            backgroundColor: 'rgba(15, 23, 42, 0.6)',
+            color: '#ffffff',
+            fontSize: '1.25rem',
+            lineHeight: 1,
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+          }}
+        >
+          ×
+        </button>
+      </div>
+
+      <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          maxWidth: '92vw',
+          maxHeight: '80vh',
+          width: '100%',
+        }}
+      >
+        <img
+          src={src}
+          alt={alt}
+          style={{
+            maxWidth: '92vw',
+            maxHeight: '80vh',
+            objectFit: 'contain',
+            borderRadius: '0.5rem',
+            boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5)',
+            backgroundColor: '#0f172a',
+          }}
+        />
+      </div>
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '0.75rem',
+          flexWrap: 'wrap',
+        }}
+      >
+        <a
+          href={src}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            minHeight: '36px',
+            padding: '0.375rem 0.875rem',
+            borderRadius: '0.5rem',
+            border: '1px solid rgba(255, 255, 255, 0.3)',
+            backgroundColor: 'rgba(255, 255, 255, 0.1)',
+            color: '#f8fafc',
+            fontSize: '0.8125rem',
+            fontWeight: 600,
+            textDecoration: 'none',
+          }}
+        >
+          Mở trong thẻ mới
+        </a>
+        <button
+          type="button"
+          onClick={onClose}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            minHeight: '36px',
+            padding: '0.375rem 1rem',
+            borderRadius: '0.5rem',
+            border: 'none',
+            backgroundColor: '#ffffff',
+            color: '#0f172a',
+            fontSize: '0.8125rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          Đóng
+        </button>
+      </div>
+    </div>
+  );
+
+  if (typeof document === 'undefined') {
+    return lightboxNode;
+  }
+
+  return createPortal(lightboxNode, document.body);
+};
 
 export interface SecureMediaViewerProps {
   mediaUrl: string;
@@ -31,6 +219,7 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [reloadTick, setReloadTick] = useState<number>(0);
+  const [lightboxOpen, setLightboxOpen] = useState<boolean>(false);
   const isMountedRef = useRef<boolean>(true);
 
   useEffect(() => {
@@ -45,6 +234,7 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
       setLoading(true);
       setErrorMsg('');
       setResolvedUrl('');
+      setLightboxOpen(false);
 
       try {
         const result = await resolveDisplayMediaUrl(mediaUrl, {
@@ -205,53 +395,107 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
     );
   }
 
+  const handleImageClick = () => {
+    if (onOpenPreview) {
+      onOpenPreview(resolvedUrl, 'image');
+    } else {
+      setLightboxOpen(true);
+    }
+  };
+
   if (compact) {
     return (
+      <>
+        <button
+          type="button"
+          onClick={handleImageClick}
+          title="Bấm để phóng to ảnh"
+          aria-label={`Phóng to ${alt}`}
+          style={{
+            width: '88px',
+            height: '88px',
+            borderRadius: '0.5rem',
+            overflow: 'hidden',
+            border: '1px solid #cbd5e1',
+            padding: 0,
+            background: '#f8fafc',
+            cursor: 'zoom-in',
+            display: 'inline-flex',
+          }}
+        >
+          <img
+            src={resolvedUrl}
+            alt={alt}
+            onError={() => setErrorMsg('Không thể tải ảnh đính kèm. Vui lòng thử lại.')}
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+        </button>
+        {!onOpenPreview && (
+          <ImageLightbox
+            isOpen={lightboxOpen}
+            src={resolvedUrl}
+            alt={alt}
+            onClose={() => setLightboxOpen(false)}
+          />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <>
       <button
         type="button"
-        onClick={() => onOpenPreview?.(resolvedUrl, 'image')}
-        title={onOpenPreview ? 'Bấm để xem ảnh phóng to' : undefined}
+        onClick={handleImageClick}
+        title="Bấm để phóng to ảnh"
+        aria-label={`Phóng to ${alt}`}
         style={{
-          width: '88px',
-          height: '88px',
+          width: '100%',
+          position: 'relative',
+          padding: 0,
+          cursor: 'zoom-in',
           borderRadius: '0.5rem',
           overflow: 'hidden',
-          border: '1px solid #cbd5e1',
-          padding: 0,
-          background: '#f8fafc',
-          cursor: onOpenPreview ? 'pointer' : 'default',
-          display: 'inline-flex',
+          border: '1px solid #e2e8f0',
+          maxHeight,
+          backgroundColor: '#0f172a',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
         }}
       >
         <img
           src={resolvedUrl}
           alt={alt}
           onError={() => setErrorMsg('Không thể tải ảnh đính kèm. Vui lòng thử lại.')}
-          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          style={{ maxWidth: '100%', maxHeight, objectFit: 'contain' }}
         />
+        <span
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            right: '0.5rem',
+            bottom: '0.5rem',
+            padding: '0.2rem 0.5rem',
+            borderRadius: '9999px',
+            backgroundColor: 'rgba(15, 23, 42, 0.72)',
+            color: '#f8fafc',
+            fontSize: '0.7rem',
+            fontWeight: 600,
+            pointerEvents: 'none',
+          }}
+        >
+          Phóng to
+        </span>
       </button>
-    );
-  }
-
-  return (
-    <div
-      style={{
-        borderRadius: '0.5rem',
-        overflow: 'hidden',
-        border: '1px solid #e2e8f0',
-        maxHeight,
-        backgroundColor: '#0f172a',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <img
-        src={resolvedUrl}
-        alt={alt}
-        onError={() => setErrorMsg('Không thể tải ảnh đính kèm. Vui lòng thử lại.')}
-        style={{ maxWidth: '100%', maxHeight, objectFit: 'contain' }}
-      />
-    </div>
+      {!onOpenPreview && (
+        <ImageLightbox
+          isOpen={lightboxOpen}
+          src={resolvedUrl}
+          alt={alt}
+          onClose={() => setLightboxOpen(false)}
+        />
+      )}
+    </>
   );
 };
