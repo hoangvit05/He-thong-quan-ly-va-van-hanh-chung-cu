@@ -13,6 +13,7 @@ export interface TicketPayloadSignatureInput {
   description: string;
   roomId?: null;
   mediaUrl?: string;
+  mediaUrls?: string[];
 }
 
 export interface PendingTicketIdempotencyEntry {
@@ -149,12 +150,17 @@ export function clearAllWebIdempotencyKeys(): void {
 }
 
 export function computeTicketPayloadFingerprint(input: TicketPayloadSignatureInput): string {
+  const normalizedMediaUrls =
+    Array.isArray(input.mediaUrls) && input.mediaUrls.length > 0
+      ? input.mediaUrls.map((u) => String(u || '').trim()).filter(Boolean)
+      : undefined;
   const normalized = {
     title: input.title ? input.title.trim() : null,
     category: String(input.category || '').trim(),
     description: String(input.description || '').trim(),
     roomId: input.roomId === null ? null : undefined,
     mediaUrl: input.mediaUrl ? input.mediaUrl.trim() : null,
+    ...(normalizedMediaUrls ? { mediaUrls: normalizedMediaUrls } : {}),
   };
   return JSON.stringify(normalized);
 }

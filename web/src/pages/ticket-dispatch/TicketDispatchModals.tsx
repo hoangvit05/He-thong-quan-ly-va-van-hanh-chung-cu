@@ -8,6 +8,7 @@ import {
   SecureMediaViewer,
 } from '../../components/common';
 import { formatTicketCategoryLabel } from '../../constants/ticketCategories';
+import { getTicketIncidentMediaUrls } from '../../utils/mediaUpload';
 import {
   TechnicianUser,
   TicketItem,
@@ -177,6 +178,7 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
   onAssign,
 }) => {
   if (!isOpen || !ticket) return null;
+  const incidentMediaUrls = getTicketIncidentMediaUrls(ticket);
 
   return (
     <Modal
@@ -326,15 +328,23 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
           )}
         </div>
 
-        {isSafeMediaUrl(ticket.mediaUrl) && (
+        {incidentMediaUrls.length > 0 && (
           <div>
             <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem', marginBottom: '0.375rem' }}>
-              Tệp hiện trường sự cố do cư dân gửi:
+              {incidentMediaUrls.length > 1
+                ? `Ảnh hiện trường sự cố do cư dân gửi (${incidentMediaUrls.length} ảnh):`
+                : 'Ảnh hiện trường sự cố do cư dân gửi:'}
             </span>
-            <SecureMediaViewer
-              mediaUrl={ticket.mediaUrl!}
-              alt={`Hiện trường sự cố #${ticket.id}`}
-            />
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+              {incidentMediaUrls.map((url, idx) => (
+                <SecureMediaViewer
+                  key={`${ticket.id}-incident-${idx}-${url}`}
+                  mediaUrl={url}
+                  alt={`Hiện trường sự cố #${ticket.id} (${idx + 1}/${incidentMediaUrls.length})`}
+                  compact={incidentMediaUrls.length > 1}
+                />
+              ))}
+            </div>
           </div>
         )}
 

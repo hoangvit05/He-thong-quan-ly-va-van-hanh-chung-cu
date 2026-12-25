@@ -41,6 +41,35 @@ export interface NotificationPayload {
   createdAt: Date | string;
 }
 
+export interface ActivityEventPayload {
+  id: string;
+  type:
+    | 'TICKET_CREATED'
+    | 'TICKET_ASSIGNED'
+    | 'TICKET_UPDATED'
+    | 'TICKET_RATED'
+    | 'FEEDBACK_CREATED'
+    | 'FEEDBACK_REPLIED'
+    | 'INVOICE_CREATED'
+    | 'PAYMENT_RECORDED'
+    | 'NOTIFICATION_POSTED'
+    | 'USER_CREATED';
+  title: string;
+  description: string;
+  createdAt: string;
+  actorUserId?: number | null;
+  targetPathByRole?: Partial<Record<Role, string>>;
+}
+
+export interface ActivityEventTargets {
+  staffAll?: boolean;
+  technicianAll?: boolean;
+  buildingAll?: boolean;
+  userIds?: number[];
+  roomId?: number | null;
+  roomNumber?: string | null;
+}
+
 const MAX_SOCKETS_PER_USER = 10;
 let ioInstance: SocketIOServer | null = null;
 let expirySweepTimer: NodeJS.Timeout | null = null;
@@ -407,6 +436,40 @@ export async function renameSocketRoom(
 }
 
 /**
+ * Phát sự kiện thay đổi hoạt động mới (activity:new) tới đúng phòng Socket.IO (không trùng lặp).
+ */
+export function emitActivityEvent(
+  targets: ActivityEventTargets,
+  payload: ActivityEventPayload
+): void {
+  if (!ioInstance) {
+    return;
+  }
+
+  const rooms = new Set<string>();
+  if (targets.buildingAll) rooms.add('building:all');
+  if (targets.staffAll) rooms.add('staff:all');
+  if (targets.technicianAll) rooms.add('technician:all');
+  if (targets.roomId) rooms.add(`room:id:${targets.roomId}`);
+  if (targets.roomNumber) rooms.add(`room:${targets.roomNumber}`);
+  if (Array.isArray(targets.userIds)) {
+    for (const uid of targets.userIds) {
+      if (Number.isInteger(uid) && uid > 0) {
+        rooms.add(`user:${uid}`);
+      }
+    }
+  }
+
+  if (rooms.size === 0) return;
+
+  let broadcaster: any = ioInstance;
+  for (const room of rooms) {
+    broadcaster = broadcaster.to(room);
+  }
+  broadcaster.emit('activity:new', payload);
+}
+
+/**
  * Phát sự kiện thông báo mới (notification:new) tới đúng phạm vi được phép.
  * Ưu tiên room:id:<targetRoomId> (bất biến theo ID phòng), giữ tương thích room:<targetRoom> khi không có targetRoomId.
  */
@@ -416,8 +479,9 @@ export function emitNewNotification(notification: NotificationPayload): void {
   }
 
   const eventName = 'notification:new';
+  const isTechTarget = notification.targetRoom === 'TECHNICIAN' && !notification.targetRoomId;
 
-  if (notification.targetRoom === 'TECHNICIAN' && !notification.targetRoomId) {
+  if (isTechTarget) {
     ioInstance
       .to('technician:all')
       .to('staff:all')
@@ -435,4 +499,37 @@ export function emitNewNotification(notification: NotificationPayload): void {
   } else {
     ioInstance.to('building:all').emit(eventName, notification);
   }
+
+  const createdIso =
+    notification.createdAt instanceof Date
+      ? notification.createdAt.toISOString()
+      : String(notification.createdAt || new Date().toISOString());
+
+  emitActivityEvent(
+    isTechTarget
+      ? { technicianAll: true, staffAll: true }
+      : notification.targetRoomId
+      ? { roomId: notification.targetRoomId, staffAll: true }
+      : notification.targetRoom
+      ? { roomNumber: notification.targetRoom, staffAll: true }
+      : { buildingAll: true },
+    {
+      id: `notif-${notification.id}`,
+      type: 'NOTIFICATION_POSTED',
+      title: `Thông báo: ${String(notification.title || '').slice(0, 60)}`,
+      description: isTechTarget
+        ? 'Gửi Ban Kỹ Thuật'
+        : notification.targetRoom
+        ? `Gửi phòng ${notification.targetRoom}`
+        : String(notification.content || '').slice(0, 80),
+      createdAt: createdIso,
+      actorUserId: notification.authorId ?? null,
+      targetPathByRole: {
+        ADMIN: '/dashboard',
+        BQL: '/announcements',
+        TECHNICIAN: '/technician/notifications',
+        RESIDENT: '/resident/notifications',
+      },
+    }
+  );
 }

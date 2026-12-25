@@ -31,6 +31,8 @@ export interface TicketItem {
   category: string;
   description: string;
   mediaUrl?: string | null;
+  mediaUrls?: string[];
+  mediaAssets?: Array<{ id?: number; publicId?: string; url: string; resourceType?: string; purpose?: string }>;
   completedMediaUrl?: string | null;
   status: TicketStatusType;
   roomId?: number | null;

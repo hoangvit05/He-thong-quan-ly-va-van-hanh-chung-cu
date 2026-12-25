@@ -15,6 +15,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 import { MENU_ITEMS } from '../src/constants/menu.ts';
+import {
+  countUnreadActivities,
+  formatRelativeTimeVi,
+  isActivityItemUnread,
+} from '../src/utils/activityNotifications.ts';
 import { getRootRedirectPath, WEB_PORTAL_ROLES } from '../src/utils/auth.ts';
 
 describe('1. DESIGN SYSTEM & SHARED COMPONENTS INTEGRITY', () => {
@@ -134,8 +139,27 @@ describe('2. DASHBOARD BQL CALCULATIONS & STATE MANAGEMENT', () => {
 });
 
 describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
-  it('MN-01: MENU_ITEMS có đúng 11 danh mục chức năng phân quyền (7 nhân sự + 4 cư dân)', () => {
-    assert.strictEqual(MENU_ITEMS.length, 11);
+  it('MN-01: MENU_ITEMS có đúng 10 danh mục chức năng phân quyền (6 nhân sự + 4 cư dân)', () => {
+    assert.strictEqual(MENU_ITEMS.length, 10);
+  });
+
+  it('MN-01B: activityNotifications đếm đúng chưa đọc, bỏ qua thao tác của chính mình và format thời gian', () => {
+    const now = Date.parse('2026-12-25T12:00:00.000Z');
+    const readState = { lastReadAt: '2026-12-25T10:00:00.000Z', readIds: ['a2'] };
+    const items = [
+      { id: 'a1', createdAt: '2026-12-25T11:30:00.000Z', actorUserId: 9 },
+      { id: 'a2', createdAt: '2026-12-25T11:45:00.000Z', actorUserId: 9 },
+      { id: 'a3', createdAt: '2026-12-25T11:50:00.000Z', actorUserId: 2 },
+      { id: 'a4', createdAt: '2026-12-25T09:00:00.000Z', actorUserId: 9 },
+    ];
+    assert.strictEqual(isActivityItemUnread(items[0], 2, readState), true);
+    assert.strictEqual(isActivityItemUnread(items[1], 2, readState), false);
+    assert.strictEqual(isActivityItemUnread(items[2], 2, readState), false);
+    assert.strictEqual(isActivityItemUnread(items[3], 2, readState), false);
+    assert.strictEqual(countUnreadActivities(items, 2, readState), 1);
+    assert.strictEqual(formatRelativeTimeVi('2026-12-25T11:59:30.000Z', now), 'Vừa xong');
+    assert.strictEqual(formatRelativeTimeVi('2026-12-25T11:45:00.000Z', now), '15 phút trước');
+    assert.strictEqual(formatRelativeTimeVi('2026-12-25T10:00:00.000Z', now), '2 giờ trước');
   });
 
   it('MN-02: Route /dashboard được cấp quyền cho cả BQL và ADMIN', () => {

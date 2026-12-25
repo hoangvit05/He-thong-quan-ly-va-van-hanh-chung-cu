@@ -12,11 +12,14 @@ import {
   sanitizeMaterials,
 } from '../../common/utils/validation';
 import {
+  TICKET_MEDIA_ASSETS_INCLUDE,
+  attachTicketMediaUrls,
   isValidTicketStatus,
   canTransitionTicketStatus,
   expandTicketCategoryFilterTerms,
 } from './tickets.validator';
 import { verifyTicketMediaOwnership } from '../media/media.service';
+import { emitActivityEvent } from '../notifications/notifications.socket';
 
 // =========================================================================
 // 1. LẤY DANH SÁCH PHIẾU BÁO HỎNG (Có phân trang, bộ lọc và phân quyền xem)
@@ -133,6 +136,7 @@ export async function listTicketsHandler(req: Request, res: Response) {
           room: true,
           resident: { select: { id: true, fullName: true, phone: true, email: true } },
           technician: { select: { id: true, fullName: true, phone: true } },
+          mediaAssets: TICKET_MEDIA_ASSETS_INCLUDE,
         },
         orderBy: { createdAt: 'desc' },
         skip,
@@ -144,7 +148,7 @@ export async function listTicketsHandler(req: Request, res: Response) {
 
     res.json({
       success: true,
-      data: tickets,
+      data: tickets.map((t) => attachTicketMediaUrls(t)),
       pagination: {
         page: pageNum,
         limit: limitNum,
@@ -177,6 +181,7 @@ export async function getTicketDetailHandler(req: Request, res: Response) {
         room: true,
         resident: { select: { id: true, fullName: true, phone: true, email: true, roomId: true } },
         technician: { select: { id: true, fullName: true, phone: true } },
+        mediaAssets: TICKET_MEDIA_ASSETS_INCLUDE,
       },
     });
 
@@ -230,7 +235,11 @@ export async function getTicketDetailHandler(req: Request, res: Response) {
       responseTicket = { ...ticket, resident: safeResident };
     }
 
-    res.json({ success: true, data: responseTicket, message: 'Chi tiết phiếu sự cố và tiến độ xử lý' });
+    res.json({
+      success: true,
+      data: attachTicketMediaUrls(responseTicket),
+      message: 'Chi tiết phiếu sự cố và tiến độ xử lý',
+    });
   } catch (error: any) {
     console.error('[Tickets Controller Error - GET /:id]:', sanitizeForLog(String(error?.message || error)));
     res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lấy chi tiết phiếu sự cố.' });
@@ -368,6 +377,32 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
 
       return updatedTicket;
     });
+
+    try {
+      const roomLabel = updated.room?.roomNumber ? `Phòng ${updated.room.roomNumber}` : 'Khu vực chung';
+      emitActivityEvent(
+        {
+          staffAll: true,
+          userIds: [updated.residentId, ...(updated.technicianId ? [updated.technicianId] : [])],
+        },
+        {
+          id: `ticket-${updated.id}-${updated.updatedAt ? new Date(updated.updatedAt).toISOString() : Date.now()}`,
+          type: 'TICKET_UPDATED',
+          title: `Cập nhật phiếu #${updated.id}: ${String(updated.title || updated.category || '').slice(0, 55)}`,
+          description: `${roomLabel} · Trạng thái: ${status}`,
+          createdAt: updated.updatedAt ? new Date(updated.updatedAt).toISOString() : new Date().toISOString(),
+          actorUserId: currentUser.id,
+          targetPathByRole: {
+            ADMIN: '/dashboard',
+            BQL: '/tickets/dispatch',
+            TECHNICIAN: '/technician/tasks',
+            RESIDENT: '/resident/tickets',
+          },
+        }
+      );
+    } catch {
+      // Non-blocking activity emission
+    }
 
     res.json({ success: true, data: updated, message: `Cập nhật trạng thái thành công: ${status}` });
   } catch (error: any) {

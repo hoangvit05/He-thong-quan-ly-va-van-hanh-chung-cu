@@ -45,6 +45,11 @@ const {
   clearAllWebIdempotencyKeys,
 } = await import('../src/utils/idempotency.ts');
 
+const {
+  MAX_RESIDENT_TICKET_IMAGES,
+  getTicketIncidentMediaUrls,
+} = await import('../src/utils/mediaUpload.ts');
+
 describe('Resident Portal Helpers & Security Contracts', () => {
   beforeEach(() => {
     globalThis.sessionStorage.clear();
@@ -162,7 +167,7 @@ describe('Resident Portal Helpers & Security Contracts', () => {
     const invoicesSrc = readPage('ResidentInvoicesPage.tsx');
     assert.ok(invoicesSrc.includes('API_ENDPOINTS.INVOICES.MY_INVOICE'));
     assert.ok(invoicesSrc.includes('API_ENDPOINTS.INVOICES.VIETQR'));
-    assert.ok(invoicesSrc.includes('qrData.bankId') && invoicesSrc.includes('qrData.transferContent'));
+    assert.ok(invoicesSrc.includes('qrData.bankId') && invoicesSrc.includes('qrData.accountName') && invoicesSrc.includes('/vietqr-bql.png'));
 
     const feedbackSrc = readPage('ResidentFeedbackPage.tsx');
     assert.ok(feedbackSrc.includes('API_ENDPOINTS.FEEDBACK.MY_FEEDBACK'));
@@ -220,5 +225,65 @@ describe('Resident Portal Helpers & Security Contracts', () => {
     const noDue = getResidentInvoiceDueInfo({ status: 'UNPAID', dueDate: null }, now);
     assert.strictEqual(noDue.state, 'none');
     assert.strictEqual(noDue.isAlert, false);
+  });
+
+  it('RP-08: Cư dân chỉ được upload tối đa 5 ảnh (không video, chú thích Giới hạn 5 ảnh.) và BQL/Kỹ thuật xem đủ nhiều ảnh', () => {
+    assert.strictEqual(MAX_RESIDENT_TICKET_IMAGES, 5);
+
+    const createTicketSrc = fs.readFileSync(
+      path.join(webRoot, 'src/pages/resident-portal/tickets/CreateTicketTab.tsx'),
+      'utf8'
+    );
+    assert.ok(createTicketSrc.includes('Giới hạn 5 ảnh.'), 'Thiếu chú thích "Giới hạn 5 ảnh."');
+    assert.ok(createTicketSrc.includes('multiple'), 'Input file phải bật multiple để chọn nhiều ảnh');
+    assert.ok(createTicketSrc.includes('accept="image/jpeg,image/png,image/webp"'), 'Chỉ cho phép ảnh JPG/PNG/WebP');
+    assert.ok(!createTicketSrc.includes('video/mp4'), 'Không được chấp nhận video/mp4 ở form cư dân');
+    assert.ok(!createTicketSrc.includes('video/quicktime'), 'Không được chấp nhận video/quicktime ở form cư dân');
+    assert.ok(!createTicketSrc.includes('5 MB'), 'Phải bỏ dòng chú thích dung lượng 5 MB');
+    assert.ok(!createTicketSrc.includes('20 MB'), 'Phải bỏ dòng chú thích dung lượng 20 MB');
+    assert.ok(!createTicketSrc.includes('10 MB'), 'Phải bỏ dòng chú thích dung lượng 10 MB');
+
+    const img1 = 'https://res.cloudinary.com/demo/image/authenticated/v1/apartment/tickets/a.jpg';
+    const img2 = 'https://res.cloudinary.com/demo/image/authenticated/v1/apartment/tickets/b.png';
+    const img3 = 'https://res.cloudinary.com/demo/image/authenticated/v1/apartment/tickets/c.webp';
+    const mat1 = 'https://res.cloudinary.com/demo/image/authenticated/v1/apartment/materials/m.jpg';
+
+    const merged = getTicketIncidentMediaUrls({
+      mediaUrl: img1,
+      mediaUrls: [img1, img2],
+      mediaAssets: [
+        { url: img2, purpose: 'tickets' },
+        { url: img3, purpose: 'tickets' },
+        { url: mat1, purpose: 'materials' },
+      ],
+    });
+    assert.deepStrictEqual(merged, [img1, img2, img3]);
+
+    const keyA = getOrCreateTicketIdempotencyKey(99, {
+      title: 'Sự cố nước',
+      category: 'Nước',
+      description: 'Rò rỉ ống nước nhà vệ sinh',
+      mediaUrl: img1,
+      mediaUrls: [img1],
+    });
+    const keyB = getOrCreateTicketIdempotencyKey(99, {
+      title: 'Sự cố nước',
+      category: 'Nước',
+      description: 'Rò rỉ ống nước nhà vệ sinh',
+      mediaUrl: img1,
+      mediaUrls: [img1, img2],
+    });
+    assert.notStrictEqual(keyA, keyB, 'Thay đổi danh sách ảnh phải tạo Idempotency-Key mới');
+    clearTicketIdempotencyKey(99);
+
+    for (const rel of [
+      'src/pages/ticket-dispatch/TicketDispatchModals.tsx',
+      'src/pages/technician-tasks/TechnicianTaskModals.tsx',
+      'src/pages/resident-portal/tickets/TicketTimelineTab.tsx',
+    ]) {
+      const src = fs.readFileSync(path.join(webRoot, rel), 'utf8');
+      assert.ok(src.includes('getTicketIncidentMediaUrls'), `${rel} phải dùng getTicketIncidentMediaUrls`);
+      assert.ok(src.includes('SecureMediaViewer'), `${rel} phải dùng SecureMediaViewer`);
+    }
   });
 });

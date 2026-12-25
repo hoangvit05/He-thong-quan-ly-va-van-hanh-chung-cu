@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axiosClient from '../../api/axiosClient';
 import { API_ENDPOINTS } from '../../api/endpoints';
+import { useAuth } from '../../contexts/AuthContext';
 import {
   ApiEnvelope,
   clearAuthSession,
@@ -31,10 +32,30 @@ export const ResidentSettingsModal: React.FC<ResidentSettingsModalProps> = ({
   onClose,
 }) => {
   const navigate = useNavigate();
+  const { isTestMode, logoutActiveSlot, logoutAllSlots } = useAuth();
   const isMountedRef = useRef(true);
   const fetchSeqRef = useRef(0);
   const passwordLockRef = useRef(false);
   const passwordAbortRef = useRef<AbortController | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    if (loggingOut || passwordBusy || contactBusy) return;
+    setLoggingOut(true);
+    try {
+      if (isTestMode) {
+        await logoutAllSlots();
+      } else {
+        await logoutActiveSlot();
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setLoggingOut(false);
+      }
+      onClose();
+      navigate('/login', { replace: true });
+    }
+  };
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
   const [profile, setProfile] = useState<ResidentProfile | null>(null);
@@ -453,6 +474,27 @@ export const ResidentSettingsModal: React.FC<ResidentSettingsModalProps> = ({
             </div>
           </form>
         )}
+
+        <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-3">
+          <span className="text-xs text-slate-500">
+            {isTestMode ? 'Đang ở chế độ DEMO' : 'Kết thúc phiên đăng nhập hiện tại'}
+          </span>
+          <button
+            type="button"
+            disabled={loggingOut || passwordBusy || contactBusy}
+            onClick={() => void handleLogout()}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3.5 py-2 rounded-lg transition min-h-[38px] disabled:opacity-60"
+          >
+            <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
+              />
+            </svg>
+            <span>{isTestMode ? 'Thoát DEMO' : 'Đăng xuất'}</span>
+          </button>
+        </div>
       </div>
     </Modal>
   );

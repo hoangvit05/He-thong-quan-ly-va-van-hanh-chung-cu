@@ -11,7 +11,6 @@ import {
   formatResidentMoney,
   friendlyVietQrError,
   getResidentInvoiceDueInfo,
-  isSafeHttpsQrUrl,
   normalizeResidentMonth,
 } from '../../utils/residentPortal';
 import {
@@ -26,6 +25,13 @@ import {
   Modal,
   Pagination,
 } from '../../components/common';
+
+function formatBankName(bankId?: string | null): string {
+  const raw = (bankId || '').trim();
+  if (!raw) return 'Vietcombank';
+  if (raw.toUpperCase() === 'VCB') return 'Vietcombank';
+  return raw;
+}
 
 function invoiceBadgeVariant(
   status: string,
@@ -443,11 +449,11 @@ export const ResidentInvoicesPage: React.FC = () => {
 
                 {!qrData.isFullyPaid && (
                   <>
-                    {isSafeHttpsQrUrl(qrData.vietQrUrl) && !qrImageError ? (
+                    {!qrImageError ? (
                       <div className="flex justify-center p-3 bg-white rounded-xl border border-slate-200">
                         <img
-                          src={qrData.vietQrUrl!}
-                          alt="Mã VietQR thanh toán hóa đơn"
+                          src="/vietqr-bql.png"
+                          alt="Mã QR thanh toán hóa đơn"
                           onError={() => setQrImageError(true)}
                           className="w-64 h-64 object-contain"
                         />
@@ -455,40 +461,20 @@ export const ResidentInvoicesPage: React.FC = () => {
                     ) : (
                       <AlertBanner
                         type="warning"
-                        message="Chưa tải được ảnh VietQR. Vui lòng dùng thông tin chuyển khoản thủ công bên dưới."
+                        message="Chưa tải được ảnh mã QR."
                       />
                     )}
 
                     <dl className="space-y-1.5 text-sm bg-slate-50 p-3 rounded-lg border border-slate-200">
-                      {qrData.bankId && (
-                        <div className="flex justify-between gap-2">
-                          <dt className="text-slate-500">Ngân hàng</dt>
-                          <dd className="font-semibold">{qrData.bankId}</dd>
-                        </div>
-                      )}
-                      {qrData.accountNo && (
-                        <div className="flex justify-between gap-2">
-                          <dt className="text-slate-500">Số tài khoản</dt>
-                          <dd className="font-mono font-semibold">{qrData.accountNo}</dd>
-                        </div>
-                      )}
-                      {qrData.accountName && (
-                        <div className="flex justify-between gap-2">
-                          <dt className="text-slate-500">Chủ tài khoản</dt>
-                          <dd className="font-semibold">{qrData.accountName}</dd>
-                        </div>
-                      )}
-                      {qrData.transferContent && (
-                        <div className="flex justify-between gap-2">
-                          <dt className="text-slate-500">Nội dung CK</dt>
-                          <dd className="font-mono font-semibold text-indigo-700">{qrData.transferContent}</dd>
-                        </div>
-                      )}
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-slate-500">Ngân hàng</dt>
+                        <dd className="font-semibold">{formatBankName(qrData.bankId)}</dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-slate-500">Chủ tài khoản</dt>
+                        <dd className="font-semibold">{qrData.accountName || 'DAO TRUNG HIEU'}</dd>
+                      </div>
                     </dl>
-
-                    <p className="text-xs text-slate-500 leading-relaxed">
-                      Quét mã để điền thông tin chuyển khoản. Hóa đơn chỉ được cập nhật trạng thái sau khi Ban quản lý đối soát và xác nhận giao dịch thực tế.
-                    </p>
                   </>
                 )}
               </div>

@@ -10,6 +10,7 @@ import {
   getResidentTicketStatusLabel,
 } from '../../../utils/residentPortal';
 import { formatTicketCategoryLabel } from '../../../constants/ticketCategories';
+import { getTicketIncidentMediaUrls } from '../../../utils/mediaUpload';
 import {
   AlertBanner,
   Badge,
@@ -369,12 +370,28 @@ export const TicketTimelineTab: React.FC = () => {
               </div>
             )}
 
-            {detailTicket.mediaUrl && /^https?:\/\//i.test(detailTicket.mediaUrl) && (
-              <div>
-                <div className="text-xs font-semibold text-slate-600 mb-1">Ảnh/video hiện trạng bạn gửi</div>
-                <SecureMediaViewer mediaUrl={detailTicket.mediaUrl} alt={`Hiện trạng #${detailTicket.id}`} />
-              </div>
-            )}
+            {(() => {
+              const incidentMediaUrls = getTicketIncidentMediaUrls(detailTicket);
+              if (incidentMediaUrls.length === 0) return null;
+              return (
+                <div>
+                  <div className="text-xs font-semibold text-slate-600 mb-1">
+                    {incidentMediaUrls.length > 1
+                      ? `Ảnh hiện trạng bạn gửi (${incidentMediaUrls.length} ảnh)`
+                      : 'Ảnh hiện trạng bạn gửi'}
+                  </div>
+                  <div className={`grid gap-2 ${incidentMediaUrls.length > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+                    {incidentMediaUrls.map((url, idx) => (
+                      <SecureMediaViewer
+                        key={`${detailTicket.id}-incident-${idx}-${url}`}
+                        mediaUrl={url}
+                        alt={`Hiện trạng #${detailTicket.id} (${idx + 1}/${incidentMediaUrls.length})`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {detailTicket.completedMediaUrl && /^https?:\/\//i.test(detailTicket.completedMediaUrl) && (
               <div>

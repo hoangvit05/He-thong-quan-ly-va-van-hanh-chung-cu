@@ -9,6 +9,9 @@ import {
   validateTicketInput,
   validateRatingInput,
   expandTicketCategoryFilterTerms,
+  MAX_TICKET_IMAGES,
+  extractNormalizedTicketMediaUrls,
+  attachTicketMediaUrls,
 } from './tickets.validator';
 import { isValidMediaUrl, sanitizeMaterials, containsBase64Payload } from '../../common/utils/validation';
 import ticketsRouter from './tickets.controller';
@@ -442,6 +445,7 @@ async function runAsyncTests() {
   const originalMediaAssetFindFirst = (prisma as any).mediaAsset?.findFirst;
   const originalMediaAssetUpdateMany = (prisma as any).mediaAsset?.updateMany;
   let capturedMediaUpdateWhere: any = null;
+  let capturedMediaUpdateCalls: any[] = [];
 
   (prisma.user as any).findUnique = async ({ where }: any) => {
     if (where.id === 10) return { id: 10, role: Role.RESIDENT, username: 'res10', fullName: 'Cư Dân Có Phòng', roomId: 101, isApproved: true };
@@ -476,6 +480,7 @@ async function runAsyncTests() {
       mediaAsset: {
         updateMany: async (args: any) => {
           capturedMediaUpdateWhere = args?.where;
+          capturedMediaUpdateCalls.push(args?.where);
           return { count: 1 };
         },
       },
@@ -887,6 +892,135 @@ async function runAsyncTests() {
     body: { rating: 5 },
   });
   assert(bqlRateRes.statusCode === 403, 'POST /:id/rate chặn BQL tự đánh giá sự cố thay cư dân (403 Forbidden)');
+
+  // -------------------------------------------------------------------------
+  // 9. KIỂM THỬ ĐÍNH KÈM NHIỀU ẢNH TRÊN PHIẾU SỰ CỐ (TỐI ĐA 5 ẢNH)
+  // -------------------------------------------------------------------------
+  console.log('\n9. Kiểm thử Multi-Image Ticket (Tối đa 5 ảnh & tương thích ngược):');
+  const validFiveUrls = [1, 2, 3, 4, 5].map(
+    (n) => `https://res.cloudinary.com/${activeCloudName}/image/authenticated/v1/apartment/tickets/img_${n}.jpg`
+  );
+  const sixUrls = [
+    ...validFiveUrls,
+    `https://res.cloudinary.com/${activeCloudName}/image/authenticated/v1/apartment/tickets/img_6.jpg`,
+  ];
+  assert(MAX_TICKET_IMAGES === 5, 'Hằng số MAX_TICKET_IMAGES bằng 5');
+  assert(
+    validateTicketInput({
+      category: 'Nước',
+      description: 'Rò rỉ nước dưới bồn rửa chén',
+      mediaUrls: validFiveUrls,
+    }).isValid,
+    'validateTicketInput chấp nhận mediaUrls gồm 5 URL hợp lệ'
+  );
+  assert(
+    !validateTicketInput({
+      category: 'Nước',
+      description: 'Rò rỉ nước dưới bồn rửa chén',
+      mediaUrls: sixUrls,
+    }).isValid,
+    'validateTicketInput từ chối mediaUrls vượt quá 5 ảnh'
+  );
+  assert(
+    !validateTicketInput({
+      category: 'Nước',
+      description: 'Rò rỉ nước dưới bồn rửa chén',
+      mediaUrl: `https://res.cloudinary.com/${activeCloudName}/image/authenticated/v1/apartment/tickets/extra.jpg`,
+      mediaUrls: validFiveUrls,
+    }).isValid,
+    'validateTicketInput từ chối khi tổng mediaUrl + mediaUrls vượt quá 5 ảnh'
+  );
+  assert(
+    !validateTicketInput({
+      category: 'Nước',
+      description: 'Rò rỉ nước dưới bồn rửa chén',
+      mediaUrls: `https://res.cloudinary.com/${activeCloudName}/image/authenticated/v1/apartment/tickets/img_1.jpg`,
+    }).isValid,
+    'validateTicketInput từ chối mediaUrls không phải mảng'
+  );
+  assert(
+    !validateTicketInput({
+      category: 'Nước',
+      description: 'Rò rỉ nước dưới bồn rửa chén',
+      mediaUrls: ['data:image/png;base64,iVBORw0KGgo='],
+    }).isValid,
+    'validateTicketInput từ chối URL Base64 trong mediaUrls'
+  );
+
+  const normalizedMixed = extractNormalizedTicketMediaUrls({
+    mediaUrl: validFiveUrls[0],
+    mediaUrls: [validFiveUrls[0], ` ${validFiveUrls[1]} `, validFiveUrls[2]],
+  });
+  assert(
+    normalizedMixed.length === 3 && normalizedMixed[0] === validFiveUrls[0] && normalizedMixed[1] === validFiveUrls[1],
+    'extractNormalizedTicketMediaUrls loại trùng và giữ thứ tự chính xác'
+  );
+
+  const mergedWithAssets = attachTicketMediaUrls({
+    id: 50,
+    mediaUrl: validFiveUrls[0],
+    mediaAssets: [
+      { url: validFiveUrls[0], purpose: 'tickets', isConfirmed: true },
+      { url: validFiveUrls[1], purpose: 'tickets', isConfirmed: true },
+      { url: `https://res.cloudinary.com/${activeCloudName}/image/authenticated/v1/apartment/materials/mat_1.jpg`, purpose: 'materials', isConfirmed: true },
+      { url: validFiveUrls[2], purpose: 'tickets', isConfirmed: false },
+    ],
+  });
+  assert(
+    mergedWithAssets.mediaUrls.length === 2 &&
+      mergedWithAssets.mediaUrls[0] === validFiveUrls[0] &&
+      mergedWithAssets.mediaUrls[1] === validFiveUrls[1],
+    'attachTicketMediaUrls hợp nhất mediaUrl + mediaAssets (chỉ purpose=tickets và isConfirmed=true)'
+  );
+
+  const mergedNoAssets = attachTicketMediaUrls({
+    id: 51,
+    mediaUrl: validFiveUrls[0],
+  });
+  assert(
+    mergedNoAssets.mediaUrls.length === 1 && mergedNoAssets.mediaUrls[0] === validFiveUrls[0],
+    'attachTicketMediaUrls tương thích ngược khi không có mediaAssets'
+  );
+
+  // Kiểm thử tạo ticket với 3 ảnh qua createTicketHandler & atomic claim
+  capturedMediaUpdateCalls = [];
+  const origMediaFindFirst = (prisma.mediaAsset as any).findFirst;
+  try {
+    const assetByUrl = new Map<string, number>([
+      [validFiveUrls[0], 301],
+      [validFiveUrls[1], 302],
+      [validFiveUrls[2], 303],
+    ]);
+    (prisma.mediaAsset as any).findFirst = async (args: any) => {
+      const id = assetByUrl.get(args?.where?.url);
+      if (!id) return null;
+      return { id, uploaderId: 10, purpose: 'tickets', isConfirmed: true, ticketId: null };
+    };
+    const multiCreateRes = await invokeTicketsRouter({
+      method: 'POST',
+      url: '/',
+      user: { id: 10, role: Role.RESIDENT, roomId: 101 },
+      body: {
+        category: 'Multi-Img',
+        description: 'Sự cố kèm 3 hình ảnh hiện trạng',
+        mediaUrls: [validFiveUrls[0], validFiveUrls[1], validFiveUrls[2]],
+      },
+    });
+    const multiClaimedIds = capturedMediaUpdateCalls.map((w) => w?.id);
+    assert(
+      multiCreateRes.statusCode === 201 &&
+        multiCreateRes.body?.data?.mediaUrl === validFiveUrls[0] &&
+        Array.isArray(multiCreateRes.body?.data?.mediaUrls) &&
+        multiCreateRes.body.data.mediaUrls.length === 3 &&
+        multiClaimedIds.length === 3 &&
+        multiClaimedIds.includes(301) &&
+        multiClaimedIds.includes(302) &&
+        multiClaimedIds.includes(303),
+      'POST /api/tickets hỗ trợ mảng mediaUrls (3 ảnh), gán mediaUrl đầu tiên và claim đủ 3 MediaAsset'
+    );
+  } finally {
+    (prisma.mediaAsset as any).findFirst = origMediaFindFirst;
+  }
 
   // Phục hồi nguyên trạng các stub
   (prisma as any).$transaction = originalTx;

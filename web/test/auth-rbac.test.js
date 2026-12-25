@@ -304,11 +304,11 @@ describe('2. Role-Based Access Control (RBAC) & Route Guards', () => {
     assert.strictEqual(getRootRedirectPath(undefined), '/login');
   });
 
-  it('TC20: Kiểm tra MENU_ITEMS production - Có 7 mục nhân sự và 4 mục cư dân, tách biệt vai trò chặt chẽ', () => {
-    assert.strictEqual(MENU_ITEMS.length, 11);
+  it('TC20: Kiểm tra MENU_ITEMS production - Có 6 mục nhân sự và 4 mục cư dân, tách biệt vai trò chặt chẽ', () => {
+    assert.strictEqual(MENU_ITEMS.length, 10);
     const staffItems = MENU_ITEMS.filter((item) => !item.roles.includes('RESIDENT'));
     const residentItems = MENU_ITEMS.filter((item) => item.roles.includes('RESIDENT'));
-    assert.strictEqual(staffItems.length, 7);
+    assert.strictEqual(staffItems.length, 6);
     assert.strictEqual(residentItems.length, 4);
     MENU_ITEMS.forEach((item) => {
       assert.strictEqual(
@@ -1152,10 +1152,17 @@ describe('6. Unified Web Portal - PortalMode & Multi-Actor Session Vault (Prompt
       assert(headerSrc.includes(`'${actor}'`) || headerSrc.includes(`>${actor}<`), `Header phải có nút ${actor}`);
     }
     assert(headerSrc.includes('switchActor'), 'Header phải gọi switchActor từ AuthContext');
-    assert(headerSrc.includes('logoutActiveSlot'), 'Header phải gọi logoutActiveSlot');
+    assert(headerSrc.includes('NotificationBell'), 'Header phải hiển thị chuông NotificationBell');
+    assert(headerSrc.includes('aria-label="Cài đặt"'), 'Header phải có nút bánh răng Cài đặt góc trên bên phải');
+
+    const accountSrc = readSrc('pages/AccountSecurityPage.tsx');
+    assert(accountSrc.includes('logoutActiveSlot'), 'Đăng xuất nhân sự phải nằm trong AccountSecurityPage');
+    const residentSettingsSrc = readSrc('pages/resident-portal/ResidentSettingsModal.tsx');
+    assert(residentSettingsSrc.includes('logoutActiveSlot'), 'Đăng xuất cư dân phải nằm trong ResidentSettingsModal');
 
     const sidebarSrc = readSrc('components/Layout/Sidebar.tsx');
     assert(sidebarSrc.includes('useAuth'), 'Sidebar phải dùng AuthContext');
+    assert(sidebarSrc.includes('activeUser?.fullName'), 'Sidebar phải hiển thị tên người dùng ở góc trên bên trái');
     assert(!sidebarSrc.includes('BQL CHUNG CƯ'), 'Sidebar không được hardcode thương hiệu BQL CHUNG CƯ cho mọi actor');
 
     const layoutSrc = readSrc('components/Layout/AppLayout.tsx');
@@ -1193,5 +1200,29 @@ describe('6. Unified Web Portal - PortalMode & Multi-Actor Session Vault (Prompt
     assert.strictEqual(getPortalMode(), 'real');
     assert.strictEqual(getStoredToken(), 'real-jwt-admin');
     assert.strictEqual(readTestSessionVault().slots.BQL, undefined);
+  });
+
+  it('TC53: Trung tâm thông báo (/notifications) hỗ trợ cả 4 vai trò với nút Đi tới bên phải khung chi tiết', async () => {
+    const { getActivitySeeAllPath, getActivityTypeLabel } = await import(
+      '../src/utils/activityNotifications.ts'
+    );
+    for (const role of ['ADMIN', 'BQL', 'TECHNICIAN', 'RESIDENT']) {
+      assert.strictEqual(getActivitySeeAllPath(role), '/notifications');
+    }
+    assert.strictEqual(getActivityTypeLabel('TICKET_CREATED'), 'Sự cố kỹ thuật');
+
+    const routesSrc = fs.readFileSync(path.join(__dirname, '../src/routes/AppRoutes.tsx'), 'utf8');
+    assert(routesSrc.includes('path="/notifications"'), 'AppRoutes phải có route /notifications');
+    assert(routesSrc.includes('NotificationsCenterPage'), 'AppRoutes phải lazy-load NotificationsCenterPage');
+
+    const pageSrc = fs.readFileSync(
+      path.join(__dirname, '../src/pages/NotificationsCenterPage.tsx'),
+      'utf8'
+    );
+    assert(pageSrc.includes('Đi tới'), 'Phải có nút Đi tới');
+    assert(pageSrc.includes('navigate(selectedItem.targetPath)'), 'Nút Đi tới phải điều hướng tới targetPath');
+
+    const authCtxSrc = fs.readFileSync(path.join(__dirname, '../src/contexts/AuthContext.tsx'), 'utf8');
+    assert(authCtxSrc.includes("pathname === '/notifications'"), 'AuthContext phải cho phép đường dẫn /notifications');
   });
 });

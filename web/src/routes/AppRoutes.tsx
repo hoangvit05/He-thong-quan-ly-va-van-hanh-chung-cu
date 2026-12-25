@@ -33,6 +33,9 @@ const TechnicianNotificationsPage = React.lazy(() =>
 const AccountSecurityPage = React.lazy(() =>
   import('../pages/AccountSecurityPage').then((m) => ({ default: m.AccountSecurityPage }))
 );
+const NotificationsCenterPage = React.lazy(() =>
+  import('../pages/NotificationsCenterPage').then((m) => ({ default: m.NotificationsCenterPage }))
+);
 const ResidentTicketsPage = React.lazy(() =>
   import('../pages/resident-portal/ResidentTicketsPage').then((m) => ({ default: m.ResidentTicketsPage }))
 );
@@ -89,6 +92,9 @@ export const AppRoutes: React.FC = () => {
             <Route path="/technician/tasks" element={<TechnicianTasksPage />} />
             <Route path="/technician/notifications" element={<TechnicianNotificationsPage />} />
           </Route>
+
+          {/* Tuyến đường Trung tâm thông báo dùng chung cho cả 4 vai trò */}
+          <Route path="/notifications" element={<NotificationsCenterPage />} />
 
           {/* Tuyến đường Tài khoản & Đổi mật khẩu dành cho nhân sự (ADMIN, BQL, TECHNICIAN) */}
           <Route element={<RequireRole allowedRoles={['ADMIN', 'BQL', 'TECHNICIAN']} />}>

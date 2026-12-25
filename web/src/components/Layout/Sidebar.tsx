@@ -7,13 +7,18 @@ import { useAuth } from '../../contexts/AuthContext';
 export interface SidebarProps {
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
-  onOpenResidentSettings?: () => void;
 }
+
+const ROLE_DOT_CLASS: Record<AppRole, string> = {
+  ADMIN: 'bg-rose-400',
+  BQL: 'bg-indigo-400',
+  TECHNICIAN: 'bg-emerald-400',
+  RESIDENT: 'bg-sky-400',
+};
 
 export const Sidebar: React.FC<SidebarProps> = ({
   isMobileOpen = false,
   onCloseMobile,
-  onOpenResidentSettings,
 }) => {
   const { activeUser, activeRole } = useAuth();
   const userRole = (activeRole || '') as AppRole;
@@ -38,6 +43,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const actorTheme = getActorTheme(userRole);
   const roleLabel = getRoleDisplayName(userRole);
+  const displayName = activeUser?.fullName || activeUser?.username || 'Chưa đăng nhập';
+  const dotClass = ROLE_DOT_CLASS[userRole] || 'bg-slate-400';
 
   return (
     <>
@@ -60,7 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className={`h-1.5 w-full shrink-0 ${actorTheme.sidebarTopAccent}`} />
 
         <div className="flex-1 flex flex-col p-4 min-h-0">
-          {/* Header thương hiệu thay đổi động theo active role */}
+          {/* Header Sidebar: Hiển thị trực tiếp tên người dùng & vai trò cho cả 4 actor */}
           <div
             className={`flex items-center justify-between mb-5 px-3 py-3 rounded-xl border ${actorTheme.sidebarHeaderBg}`}
           >
@@ -71,13 +78,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {actorTheme.shortCode}
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-black text-white tracking-wide truncate">
-                  {actorTheme.portalTitle}
-                </div>
                 <div
-                  className={`text-[11px] font-semibold uppercase tracking-widest truncate ${actorTheme.sidebarSubtitleColor}`}
+                  className="text-sm font-bold text-white tracking-tight truncate"
+                  title={displayName}
                 >
-                  {actorTheme.portalSubtitle}
+                  {displayName}
+                </div>
+                <div className="mt-1">
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${actorTheme.rolePillClass}`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
+                    <span>{roleLabel}</span>
+                  </span>
                 </div>
               </div>
             </div>
@@ -152,44 +165,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             ))}
           </nav>
-
-          {/* Footer Sidebar: Thông tin phiên làm việc */}
-          <div className="mt-auto pt-4 border-t border-slate-800 px-2 text-xs text-slate-400 space-y-3">
-            {userRole === 'RESIDENT' && onOpenResidentSettings && (
-              <button
-                type="button"
-                onClick={() => {
-                  onCloseMobile?.();
-                  onOpenResidentSettings();
-                }}
-                aria-label="Mở cài đặt tài khoản"
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-200 bg-slate-800/80 hover:bg-slate-700 hover:text-white border border-slate-700 transition min-h-[44px]"
-              >
-                <svg className="w-5 h-5 shrink-0 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
-                  />
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                </svg>
-                <span>Cài đặt</span>
-              </button>
-            )}
-            <div>
-              <div className="font-semibold text-slate-200 truncate">
-                {activeUser?.fullName || activeUser?.username || 'Chưa đăng nhập'}
-              </div>
-              <div className="flex items-center justify-between gap-2 mt-1">
-                <span className="text-[11px] text-slate-400 truncate">Vai trò:</span>
-                <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border ${actorTheme.rolePillClass}`}
-                >
-                  {roleLabel}
-                </span>
-              </div>
-            </div>
-          </div>
         </div>
       </aside>
     </>

@@ -74,14 +74,6 @@ export const MENU_ITEMS: MenuItem[] = [
     group: 'Tài chính & Giao tiếp',
     badgeIcon: '',
   },
-  {
-    title: 'Tài khoản & Bảo mật',
-    path: '/account',
-    roles: ['ADMIN', 'BQL', 'TECHNICIAN'],
-    accent: 'violet',
-    group: 'Cá nhân',
-    badgeIcon: '',
-  },
   // Menu dành riêng cho Cư dân (RESIDENT)
   {
     title: 'Bảng tin tòa nhà',

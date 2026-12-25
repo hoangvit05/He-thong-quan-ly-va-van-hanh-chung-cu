@@ -8,6 +8,7 @@ import {
   validateReplyInput,
   validateStatusInput,
 } from '../feedback.validator';
+import { emitActivityEvent } from '../../notifications/notifications.socket';
 
 // =========================================================================
 // 1. CƯ DÂN GỬI PHẢN ÁNH / GÓP Ý MỚI
@@ -85,6 +86,27 @@ export async function createFeedbackHandler(req: Request, res: Response) {
       },
     });
 
+    try {
+      const roomLabel = newFeedback.room?.roomNumber ? `Phòng ${newFeedback.room.roomNumber}` : 'Chung';
+      emitActivityEvent(
+        { staffAll: true },
+        {
+          id: `feedback-${newFeedback.id}`,
+          type: 'FEEDBACK_CREATED',
+          title: `Góp ý mới: ${String(newFeedback.title || '').slice(0, 60)}`,
+          description: `${roomLabel} · ${newFeedback.resident?.fullName || 'Cư dân'}`,
+          createdAt: newFeedback.createdAt ? new Date(newFeedback.createdAt).toISOString() : new Date().toISOString(),
+          actorUserId: effectiveResidentId,
+          targetPathByRole: {
+            ADMIN: '/dashboard',
+            BQL: '/feedback',
+          },
+        }
+      );
+    } catch {
+      // Non-blocking activity emission
+    }
+
     res.status(201).json({
       success: true,
       data: newFeedback,
@@ -157,6 +179,27 @@ export async function replyFeedbackHandler(req: Request, res: Response) {
         data: null,
         message: 'Không tìm thấy phản ánh cần phản hồi.',
       });
+    }
+
+    try {
+      emitActivityEvent(
+        { userIds: [updatedFeedback.residentId] },
+        {
+          id: `feedback-reply-${updatedFeedback.id}`,
+          type: 'FEEDBACK_REPLIED',
+          title: `Phản hồi góp ý: ${String(updatedFeedback.title || '').slice(0, 60)}`,
+          description: String(updatedFeedback.reply || '').slice(0, 80),
+          createdAt: updatedFeedback.repliedAt
+            ? new Date(updatedFeedback.repliedAt).toISOString()
+            : new Date().toISOString(),
+          actorUserId: req.user!.id,
+          targetPathByRole: {
+            RESIDENT: '/resident/feedback',
+          },
+        }
+      );
+    } catch {
+      // Non-blocking activity emission
     }
 
     res.json({
