@@ -676,13 +676,11 @@ export const TechnicianTasksPage: React.FC = () => {
       <div className="technician-tasks-list-container">
         {loading ? (
           <div className="state-empty-box">
-            <div style={{ fontSize: '2rem' }}></div>
             <h2 className="state-empty-title">Đang tải danh sách công việc kỹ thuật...</h2>
             <p className="state-empty-desc">Vui lòng chờ trong giây lát.</p>
           </div>
         ) : tableError ? (
           <div className="state-empty-box" style={{ borderColor: '#fca5a5', background: '#fef2f2' }}>
-            <div style={{ fontSize: '2rem' }}></div>
             <h2 className="state-empty-title" style={{ color: '#991b1b' }}>
               Không thể tải dữ liệu
             </h2>
@@ -700,7 +698,6 @@ export const TechnicianTasksPage: React.FC = () => {
           </div>
         ) : tickets.length === 0 ? (
           <div className="state-empty-box">
-            <div style={{ fontSize: '2.5rem' }}></div>
             <h2 className="state-empty-title">Không có sự cố nào cần xử lý</h2>
             <p className="state-empty-desc">
               {statusFilter !== 'ALL' || categoryFilter || debouncedSearch

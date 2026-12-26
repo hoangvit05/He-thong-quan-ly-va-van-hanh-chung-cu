@@ -172,7 +172,6 @@ export const DashboardPage: React.FC = () => {
       <FeatureHeader
         accent="indigo"
         eyebrow="Ban Quản Lý Tòa Nhà"
-        icon=""
         title={isAdmin ? 'Bảng Điều Khiển Quản Trị Hệ Thống' : 'Bàn Làm Việc Ban Quản Lý'}
         description={
           isAdmin

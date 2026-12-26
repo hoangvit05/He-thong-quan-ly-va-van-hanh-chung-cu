@@ -694,7 +694,6 @@ export const BillingManagerPage: React.FC = () => {
       <FeatureHeader
         accent="emerald"
         eyebrow="Tài chính & Kế toán"
-        icon=""
         title="Quản Lý Hóa Đơn & Đối Soát Thanh Toán"
         description="Lập biểu phí định kỳ và đối soát sổ sách thu phí chung cư"
         actions={

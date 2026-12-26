@@ -14,7 +14,6 @@ export const ResidentTicketsPage: React.FC = () => {
       <FeatureHeader
         accent="orange"
         eyebrow="Hỗ trợ kỹ thuật"
-        icon=""
         title="Hỗ trợ sửa chữa & sự cố"
         description="Gửi yêu cầu báo hỏng, nghiệm thu đánh giá và xem lịch sử sự cố"
       />

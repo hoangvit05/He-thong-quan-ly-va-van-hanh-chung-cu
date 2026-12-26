@@ -432,13 +432,11 @@ export const AnnouncementsPage: React.FC = () => {
         )}
         {loading ? (
           <div className="state-empty-box">
-            <div style={{ fontSize: '2rem' }}></div>
             <h2 className="state-empty-title">Đang tải danh sách thông báo tòa nhà...</h2>
             <p className="state-empty-desc">Vui lòng chờ trong giây lát.</p>
           </div>
         ) : errorMsg ? (
           <div className="state-empty-box" style={{ borderColor: '#fca5a5', background: '#fef2f2' }}>
-            <div style={{ fontSize: '2rem' }}></div>
             <h2 className="state-empty-title" style={{ color: '#991b1b' }}>
               Không thể tải dữ liệu thông báo
             </h2>
@@ -456,7 +454,6 @@ export const AnnouncementsPage: React.FC = () => {
           </div>
         ) : announcements.length === 0 ? (
           <div className="state-empty-box">
-            <div style={{ fontSize: '2.5rem' }}></div>
             <h2 className="state-empty-title">Không tìm thấy thông báo nào</h2>
             <p className="state-empty-desc">
               {scopeFilter !== 'ALL' || debouncedSearch

@@ -187,7 +187,6 @@ export const AccountSecurityPage: React.FC = () => {
       <FeatureHeader
         accent="violet"
         eyebrow="Cá nhân & Bảo mật"
-        icon=""
         title="Tài khoản & Bảo mật"
         description="Cập nhật thông tin liên hệ cá nhân và thay đổi mật khẩu đăng nhập"
       />

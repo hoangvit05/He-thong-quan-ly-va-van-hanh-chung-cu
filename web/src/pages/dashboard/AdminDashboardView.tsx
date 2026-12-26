@@ -138,7 +138,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       <FeatureHeader
         accent="rose"
         eyebrow="Quản trị hệ thống"
-        icon=""
         title={title}
         description="Mô hình Quản trị hệ thống tách bạch: giám sát tài khoản toàn hệ thống và phân quyền nhân sự (không can thiệp hóa đơn/vận hành Ban quản lý)."
       />

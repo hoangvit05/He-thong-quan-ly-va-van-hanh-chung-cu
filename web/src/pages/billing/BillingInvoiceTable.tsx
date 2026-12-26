@@ -29,8 +29,9 @@ interface BillingInvoiceTableProps {
 const renderStatusBadge = (status: InvoiceStatusType) => {
   switch (status) {
     case 'UNPAID':
-    case 'PARTIALLY_PAID':
       return <Badge variant="warning">Chưa nộp</Badge>;
+    case 'PARTIALLY_PAID':
+      return <Badge variant="sky">Thanh toán một phần</Badge>;
     case 'PAID':
       return <Badge variant="success">Đã hoàn thành thanh toán</Badge>;
     default:

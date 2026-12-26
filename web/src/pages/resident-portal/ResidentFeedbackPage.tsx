@@ -129,7 +129,6 @@ export const ResidentFeedbackPage: React.FC = () => {
       <FeatureHeader
         accent="violet"
         eyebrow="Hòm thư góp ý"
-        icon=""
         title="Góp ý của tôi"
         description="Gửi ý kiến đóng góp, phản ánh dịch vụ tới Ban Quản Lý và theo dõi phản hồi"
       />

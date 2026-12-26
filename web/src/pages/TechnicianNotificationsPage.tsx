@@ -64,7 +64,6 @@ export const TechnicianNotificationsPage: React.FC = () => {
       <FeatureHeader
         accent="emerald"
         eyebrow="Thông báo từ BQL"
-        icon=""
         title="Thông báo từ BQL"
         description="Các thông báo, chỉ đạo và lưu ý công việc từ Ban Quản Lý gửi riêng cho Ban Kỹ Thuật"
       />

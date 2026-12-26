@@ -592,7 +592,6 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
           {ticket.materials && (
             <div className="task-materials-box">
               <div className="task-materials-title">
-                <span></span>
                 <span>Danh mục vật tư thay thế:</span>
               </div>
               <p className="task-materials-content">{ticket.materials}</p>

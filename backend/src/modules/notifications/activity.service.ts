@@ -101,6 +101,16 @@ export async function getRecentActivityForUser(
     for (const t of tickets) {
       const roomLabel = t.room?.roomNumber ? `Phòng ${t.room.roomNumber}` : 'Khu vực chung';
       const statusLabel = TICKET_STATUS_VI[t.status] || t.status;
+      const ticketActorUserId =
+        t.status === 'PENDING'
+          ? t.residentId
+          : t.status === 'ASSIGNED'
+          ? user.id
+          : t.status === 'IN_PROGRESS' || t.status === 'COMPLETED'
+          ? t.technicianId ?? null
+          : t.status === 'CLOSED'
+          ? t.residentId
+          : null;
       items.push({
         id: `ticket-${t.id}-${safeIso(t.updatedAt)}`,
         type: t.status === 'PENDING' ? 'TICKET_CREATED' : 'TICKET_UPDATED',
@@ -108,7 +118,7 @@ export async function getRecentActivityForUser(
         description: `${roomLabel} · ${statusLabel} · ${t.resident?.fullName || 'Cư dân'}`,
         detail: String(t.description || '').trim() || `${roomLabel} · ${statusLabel}`,
         createdAt: safeIso(t.updatedAt),
-        actorUserId: t.status === 'PENDING' ? t.residentId : null,
+        actorUserId: ticketActorUserId,
         targetPath: '/tickets/dispatch',
       });
     }
@@ -138,7 +148,7 @@ export async function getRecentActivityForUser(
         description: `Số tiền: ${formattedAmount} ₫`,
         detail: `Đã ghi nhận thanh toán ${formattedAmount} ₫ cho ${roomLabel}${monthLabel}.`,
         createdAt: safeIso(pay.paidAt),
-        actorUserId: null,
+        actorUserId: user.id,
         targetPath: '/billing',
       });
     }

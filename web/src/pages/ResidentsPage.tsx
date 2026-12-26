@@ -660,7 +660,6 @@ export const ResidentsPage: React.FC = () => {
       <FeatureHeader
         accent="blue"
         eyebrow="Vận hành tòa nhà"
-        icon=""
         title="Quản Lý Căn Hộ & Cư Dân"
         description="Theo dõi danh mục căn hộ, tình trạng sử dụng và danh sách cư dân tòa nhà."
       />
