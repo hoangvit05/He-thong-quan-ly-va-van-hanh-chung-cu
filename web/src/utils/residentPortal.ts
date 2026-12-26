@@ -121,7 +121,7 @@ export const RESIDENT_TICKET_STEPS: { status: ResidentTicketStatus; label: strin
 
 export const RESIDENT_INVOICE_STATUS_LABELS: Record<string, string> = {
   UNPAID: 'Chưa thanh toán',
-  PARTIALLY_PAID: 'Chưa thanh toán',
+  PARTIALLY_PAID: 'Thanh toán một phần',
   PAID: 'Đã hoàn thành thanh toán',
 };
 

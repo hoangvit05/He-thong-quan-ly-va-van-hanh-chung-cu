@@ -79,6 +79,7 @@ export async function assignTicketHandler(req: Request, res: Response) {
           type: 'TICKET_ASSIGNED',
           title: `Phân công phiếu #${updated.id}: ${String(updated.title || updated.category || '').slice(0, 55)}`,
           description: `${roomLabel} · Kỹ thuật: ${updated.technician?.fullName || 'Chưa rõ'}`,
+          detail: `${roomLabel} · Đã phân công kỹ thuật viên ${updated.technician?.fullName || 'Chưa rõ'}.`,
           createdAt: updatedIso,
           actorUserId: req.user?.id ?? null,
           targetPathByRole: {
@@ -183,6 +184,9 @@ export async function rateTicketHandler(req: Request, res: Response) {
           type: 'TICKET_RATED',
           title: `Đánh giá nghiệm thu phiếu #${updated.id}: ${Number(rating)}/5 sao`,
           description: ratingComment ? String(ratingComment).trim().slice(0, 80) : 'Cư dân đã nghiệm thu hoàn tất.',
+          detail: ratingComment
+            ? `Đánh giá ${Number(rating)}/5 sao: ${String(ratingComment).trim()}`
+            : `Cư dân đã nghiệm thu hoàn tất với đánh giá ${Number(rating)}/5 sao.`,
           createdAt: ratedIso,
           actorUserId: currentUser.id,
           targetPathByRole: {

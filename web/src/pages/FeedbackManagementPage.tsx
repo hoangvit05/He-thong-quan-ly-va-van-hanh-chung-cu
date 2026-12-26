@@ -451,13 +451,11 @@ export const FeedbackManagementPage: React.FC = () => {
       <div className="feedback-list-container">
         {loading ? (
           <div className="state-empty-box">
-            <div style={{ fontSize: '2rem' }}></div>
             <h2 className="state-empty-title">Đang tải danh sách hòm thư góp ý...</h2>
             <p className="state-empty-desc">Vui lòng chờ trong giây lát.</p>
           </div>
         ) : errorMsg ? (
           <div className="state-empty-box" style={{ borderColor: '#fca5a5', background: '#fef2f2' }}>
-            <div style={{ fontSize: '2rem' }}></div>
             <h2 className="state-empty-title" style={{ color: '#991b1b' }}>
               Không thể tải dữ liệu hòm thư góp ý
             </h2>
@@ -475,7 +473,6 @@ export const FeedbackManagementPage: React.FC = () => {
           </div>
         ) : feedbacks.length === 0 ? (
           <div className="state-empty-box">
-            <div style={{ fontSize: '2.5rem' }}></div>
             <h2 className="state-empty-title">Không có phản ánh nào</h2>
             <p className="state-empty-desc">
               {statusFilter !== 'ALL' || debouncedSearch

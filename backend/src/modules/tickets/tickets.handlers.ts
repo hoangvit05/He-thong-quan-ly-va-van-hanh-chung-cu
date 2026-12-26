@@ -21,6 +21,14 @@ import {
 import { verifyTicketMediaOwnership } from '../media/media.service';
 import { emitActivityEvent } from '../notifications/notifications.socket';
 
+const TICKET_STATUS_VI: Record<string, string> = {
+  PENDING: 'Chờ tiếp nhận',
+  ASSIGNED: 'Đã phân công',
+  IN_PROGRESS: 'Đang sửa chữa',
+  COMPLETED: 'Chờ nghiệm thu',
+  CLOSED: 'Đã đóng',
+};
+
 // =========================================================================
 // 1. LẤY DANH SÁCH PHIẾU BÁO HỎNG (Có phân trang, bộ lọc và phân quyền xem)
 // GET /api/tickets hoặc GET /api/technician/tickets
@@ -380,17 +388,20 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
 
     try {
       const roomLabel = updated.room?.roomNumber ? `Phòng ${updated.room.roomNumber}` : 'Khu vực chung';
+      const updatedIso = updated.updatedAt ? new Date(updated.updatedAt).toISOString() : new Date().toISOString();
+      const statusLabel = TICKET_STATUS_VI[status] || status;
       emitActivityEvent(
         {
           staffAll: true,
           userIds: [updated.residentId, ...(updated.technicianId ? [updated.technicianId] : [])],
         },
         {
-          id: `ticket-${updated.id}-${updated.updatedAt ? new Date(updated.updatedAt).toISOString() : Date.now()}`,
+          id: `ticket-${updated.id}-${updatedIso}`,
           type: 'TICKET_UPDATED',
           title: `Cập nhật phiếu #${updated.id}: ${String(updated.title || updated.category || '').slice(0, 55)}`,
-          description: `${roomLabel} · Trạng thái: ${status}`,
-          createdAt: updated.updatedAt ? new Date(updated.updatedAt).toISOString() : new Date().toISOString(),
+          description: `${roomLabel} · ${statusLabel}`,
+          detail: `${roomLabel} · Trạng thái: ${statusLabel}`,
+          createdAt: updatedIso,
           actorUserId: currentUser.id,
           targetPathByRole: {
             ADMIN: '/dashboard',
